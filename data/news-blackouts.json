@@ -1,0 +1,9 @@
+{
+  "description": "High-impact USD macro events (UTC ISO timestamps). Layer 1 blocks XAUUSD & BTCUSD signals +/-30 minutes around each event.",
+  "bufferMinutes": 30,
+  "events": [
+    { "name": "US CPI Release (Example)", "utc": "2026-12-10T13:30:00Z", "impact": "HIGH" },
+    { "name": "FOMC Rate Decision (Example)", "utc": "2026-12-16T19:00:00Z", "impact": "HIGH" },
+    { "name": "US Non-Farm Payrolls (Example)", "utc": "2027-01-08T13:30:00Z", "impact": "HIGH" }
+  ]
+}

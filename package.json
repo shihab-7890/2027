@@ -1,0 +1,41 @@
+{
+  "name": "finage-desk-nextjs",
+  "version": "1.1.0",
+  "private": true,
+  "description": "Lean Event-Driven Finage Trading Co-Pilot (4-Layer Human-Desk Architecture for XAUUSD & BTCUSD)",
+  "engines": {
+    "node": ">=20.9.0"
+  },
+  "scripts": {
+    "dev": "next dev -p 3000 -H 0.0.0.0",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "check": "tsc --noEmit && next build",
+    "download:history": "tsx src/cli/download-history.ts",
+    "backtest": "tsx src/cli/backtest.ts",
+    "backtest:demo": "tsx src/cli/backtest.ts --demo",
+    "verify": "tsx scripts/verify-system.ts"
+  },
+  "dependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "better-sqlite3": "^13.2.0",
+    "lightweight-charts": "^5.4.0",
+    "lucide-react": "^1.96.0",
+    "next": "^16.5.3",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "ws": "^8.18.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "@types/ws": "^8.18.1",
+    "postcss": "^8.5.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^5.8.3"
+  }
+}

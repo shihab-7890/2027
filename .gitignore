@@ -1,0 +1,11 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+data/*.sqlite
+data/*.sqlite-wal
+data/*.sqlite-shm
+data/*.jsonl.gz
+data/*.jsonl.gz.tmp
+data/*.csv

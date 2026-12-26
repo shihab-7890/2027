@@ -15,6 +15,18 @@
     "download:history": "tsx src/cli/download-history.ts",
     "backtest": "tsx src/cli/backtest.ts",
     "backtest:demo": "tsx src/cli/backtest.ts --demo",
+    "baseline": "tsx src/cli/baseline-report.ts",
+    "baseline:demo": "tsx src/cli/baseline-report.ts --demo",
+    "phase3:ablate": "tsx src/cli/phase3-ablations.ts",
+    "phase3:ablate:demo": "tsx src/cli/phase3-ablations.ts --demo",
+    "ablate:phase4": "tsx src/cli/ablate-phase4.ts",
+    "ablate:phase4:demo": "tsx src/cli/ablate-phase4.ts --demo",
+    "validate:phase5": "tsx src/cli/validate-phase5.ts",
+    "validate:phase5:demo": "tsx src/cli/validate-phase5.ts --demo",
+    "ablate:scalp-v2": "tsx src/cli/ablate-scalp-v2.ts",
+    "ablate:scalp-v2:demo": "tsx src/cli/ablate-scalp-v2.ts --demo",
+    "ablate:high-wr": "tsx src/cli/ablate-high-wr.ts",
+    "ablate:v4": "tsx src/cli/ablate-v4.ts",
     "verify": "tsx scripts/verify-system.ts"
   },
   "dependencies": {

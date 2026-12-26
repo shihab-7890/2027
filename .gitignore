@@ -9,3 +9,4 @@ data/*.sqlite-shm
 data/*.jsonl.gz
 data/*.jsonl.gz.tmp
 data/*.csv
+reports/

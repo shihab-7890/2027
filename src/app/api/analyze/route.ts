@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import type { Instrument, TradingMode } from "@/core/types";
+import type { AutoApprovePolicy, Instrument, ScalpModel, TradingMode } from "@/core/types";
 import {
   AnalyzeInputError,
   getDeskRuntime,
@@ -18,6 +18,10 @@ export async function POST(request: Request) {
     endDate?: unknown;
     source?: unknown;
     forceRefresh?: unknown;
+    useBaseline?: unknown;
+    scalpVariant?: unknown;
+    autoApprovePolicy?: unknown;
+    cleanOldRecords?: unknown;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -71,6 +75,54 @@ export async function POST(request: Request) {
   }
   const source: DataSourceRequest = rawSource;
   const forceRefresh = body.forceRefresh === true;
+  const useBaseline = body.useBaseline === true;
+  const cleanOldRecords = body.cleanOldRecords === undefined ? undefined : body.cleanOldRecords !== false;
+
+  let scalpVariant: ScalpModel | undefined;
+  if (body.scalpVariant !== undefined && body.scalpVariant !== null && body.scalpVariant !== "") {
+    if (typeof body.scalpVariant !== "string") {
+      return NextResponse.json({ error: "scalpVariant must be a string" }, { status: 400 });
+    }
+    const v = body.scalpVariant.toUpperCase();
+    if (
+      v !== "V4_MULTI_PLAYBOOK_5M" &&
+      v !== "V4_MULTI_PLAYBOOK_15M" &&
+      v !== "EXTERNAL_SWEEP_V1" &&
+      v !== "REVERSAL_TIGHT_15R" &&
+      v !== "TREND_PULLBACK_FVG" &&
+      v !== "HYBRID_DUAL_SCALP" &&
+      v !== "HIGH_WR_15M_PULLBACK" &&
+      v !== "HIGH_WR_15M_DUAL"
+    ) {
+      return NextResponse.json(
+        {
+          error:
+            "scalpVariant must be V4_MULTI_PLAYBOOK_5M, V4_MULTI_PLAYBOOK_15M, HIGH_WR_15M_PULLBACK, HIGH_WR_15M_DUAL, HYBRID_DUAL_SCALP, TREND_PULLBACK_FVG, REVERSAL_TIGHT_15R, or EXTERNAL_SWEEP_V1",
+        },
+        { status: 400 }
+      );
+    }
+    scalpVariant = v;
+  }
+
+  let autoApprovePolicy: AutoApprovePolicy | undefined;
+  if (
+    body.autoApprovePolicy !== undefined &&
+    body.autoApprovePolicy !== null &&
+    body.autoApprovePolicy !== ""
+  ) {
+    if (typeof body.autoApprovePolicy !== "string") {
+      return NextResponse.json({ error: "autoApprovePolicy must be a string" }, { status: 400 });
+    }
+    const p = body.autoApprovePolicy.toUpperCase();
+    if (p !== "AUTO_A_PLUS_A" && p !== "MANUAL_ONLY") {
+      return NextResponse.json(
+        { error: "autoApprovePolicy must be AUTO_A_PLUS_A or MANUAL_ONLY" },
+        { status: 400 }
+      );
+    }
+    autoApprovePolicy = p;
+  }
 
   try {
     const result = await getDeskRuntime().analyze({
@@ -81,6 +133,10 @@ export async function POST(request: Request) {
       endDate,
       source,
       forceRefresh,
+      useBaseline,
+      scalpVariant,
+      autoApprovePolicy,
+      ...(cleanOldRecords !== undefined ? { cleanOldRecords } : {}),
     });
     return NextResponse.json(result);
   } catch (err) {

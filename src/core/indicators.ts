@@ -1,4 +1,90 @@
-import type { Candle } from "./types";
+import type { Candle, CostModel, Instrument } from "./types";
+
+/**
+ * Compute dynamic round-trip trading cost in price units per 1 unit of asset.
+ * Supports both fixed-unit costs (XAUUSD) and percentage fees/slippage (BTCUSD) so
+ * backtest stress multipliers scale every cost component accurately.
+ */
+export function estimateRoundTripCost(
+  instrument: Instrument,
+  entryPrice: number,
+  costs: CostModel,
+  liveSpread?: number,
+  entryType: "MARKET" | "LIMIT" = "MARKET"
+): {
+  spread: number;
+  roundTripCost: number;
+  perSideSlippage: number;
+  entryEmbeddedCost: number;
+  remainingExitCost: number;
+} {
+  const spread = liveSpread !== undefined && liveSpread > 0 ? liveSpread : costs.spread;
+  const halfSpread = spread / 2;
+
+  if (
+    instrument === "BTCUSD" ||
+    costs.feePctPerSide !== undefined ||
+    costs.makerFeePctPerSide !== undefined ||
+    costs.slippagePctPerSide !== undefined
+  ) {
+    const takerFeePct = costs.feePctPerSide ?? 0.0006;
+    const makerFeePct = costs.makerFeePctPerSide ?? Math.min(takerFeePct, 0.0002);
+    const slipPct = costs.slippagePctPerSide ?? 0.0003;
+    const perSideSlippage = entryPrice * slipPct;
+
+    if (entryType === "LIMIT") {
+      // Passive resting LIMIT entry: maker fee on entry (0 entry slip), taker fee + exit slip on exit
+      const variableRoundTrip = entryPrice * (makerFeePct + takerFeePct + slipPct);
+      const roundTripCost = spread + variableRoundTrip;
+      const entryEmbeddedCost = halfSpread;
+      const remainingExitCost = Math.max(0, roundTripCost - entryEmbeddedCost);
+      return {
+        spread,
+        roundTripCost,
+        perSideSlippage,
+        entryEmbeddedCost,
+        remainingExitCost,
+      };
+    }
+
+    const variableRoundTrip = entryPrice * 2 * (takerFeePct + slipPct);
+    const roundTripCost = spread + variableRoundTrip;
+    const entryEmbeddedCost = halfSpread + perSideSlippage;
+    const remainingExitCost = Math.max(0, roundTripCost - entryEmbeddedCost);
+    return {
+      spread,
+      roundTripCost,
+      perSideSlippage,
+      entryEmbeddedCost,
+      remainingExitCost,
+    };
+  }
+
+  if (entryType === "LIMIT") {
+    // FX/Metals passive LIMIT: half-spread on entry (0 entry slip), half-spread + round-trip comm + exit slip on exit
+    const roundTripCost = spread + costs.commissionPerUnit + costs.slippagePerSide;
+    const entryEmbeddedCost = halfSpread;
+    const remainingExitCost = Math.max(0, roundTripCost - entryEmbeddedCost);
+    return {
+      spread,
+      roundTripCost,
+      perSideSlippage: costs.slippagePerSide,
+      entryEmbeddedCost,
+      remainingExitCost,
+    };
+  }
+
+  const roundTripCost = spread + costs.commissionPerUnit + 2 * costs.slippagePerSide;
+  const entryEmbeddedCost = halfSpread + costs.slippagePerSide;
+  const remainingExitCost = Math.max(0, roundTripCost - entryEmbeddedCost);
+  return {
+    spread,
+    roundTripCost,
+    perSideSlippage: costs.slippagePerSide,
+    entryEmbeddedCost,
+    remainingExitCost,
+  };
+}
 
 export interface CandleGeometry {
   range: number;
@@ -153,6 +239,53 @@ export function extractAlternatingSwings(pivots: readonly ConfirmedPivot[]): Con
     }
   }
   return swings;
+}
+
+/**
+ * Causal SMA-seeded Exponential Moving Average series over candle closes.
+ * Returns null prior to index (period - 1).
+ */
+export function computeEmaSeries(candles: readonly Candle[], period = 20): (number | null)[] {
+  const n = candles.length;
+  const out: (number | null)[] = new Array(n).fill(null);
+  if (period <= 0 || n < period) return out;
+
+  let sum = 0;
+  for (let i = 0; i < period; i++) sum += candles[i].close;
+  let ema = sum / period;
+  out[period - 1] = ema;
+
+  const k = 2 / (period + 1);
+  for (let i = period; i < n; i++) {
+    ema = candles[i].close * k + ema * (1 - k);
+    out[i] = ema;
+  }
+  return out;
+}
+
+export function getLatestEma(candles: readonly Candle[], period = 20): number | null {
+  if (period <= 0 || candles.length < period) return null;
+  const series = computeEmaSeries(candles, period);
+  return series[series.length - 1] ?? null;
+}
+
+/**
+ * Causal rolling Average Daily Range (ADR) across prior completed 1d candles only.
+ * Never includes the unfinished live day. Requires >= 2 completed daily bars.
+ */
+export function computeRollingAdr(dailyCandles: readonly Candle[], period = 10): number | null {
+  if (period <= 0 || dailyCandles.length < 2) return null;
+  const start = Math.max(0, dailyCandles.length - period);
+  let sum = 0;
+  let count = 0;
+  for (let i = start; i < dailyCandles.length; i++) {
+    const r = dailyCandles[i].high - dailyCandles[i].low;
+    if (Number.isFinite(r) && r > 0) {
+      sum += r;
+      count += 1;
+    }
+  }
+  return count >= 2 ? sum / count : null;
 }
 
 export function roundToTick(price: number, tickSize: number): number {

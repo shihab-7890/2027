@@ -43,6 +43,10 @@ export interface Candle {
   volume: number;
   /** True if one or more expected constituent 1m bars were missing */
   hasGap?: boolean;
+  /** Fraction (0..1] of expected constituent 1m bars present in this derived candle */
+  completeness?: number;
+  /** True if this bucket finalized late because its final constituent minute was missing */
+  missingFinalMinute?: boolean;
 }
 
 export interface MagnetLevel {
@@ -73,6 +77,8 @@ export interface CostModel {
   slippagePerSide: number;
   /** Percentage taker fee per side as decimal, e.g. 0.0006 = 0.06% (used for Crypto like BTCUSD) */
   feePctPerSide?: number;
+  /** Percentage maker fee per side as decimal for passive LIMIT entries, e.g. 0.0002 = 0.02% (used for Crypto like BTCUSD) */
+  makerFeePctPerSide?: number;
   /** Percentage slippage per side as decimal, e.g. 0.0003 = 0.03% (used for Crypto like BTCUSD) */
   slippagePctPerSide?: number;
   tickSize: number;
@@ -100,6 +106,97 @@ export interface PendingSweep {
 
 export type HumanDecision = "PENDING" | "APPROVED" | "VETOED";
 export type TradeOutcome = "OPEN" | "WIN" | "LOSS" | "BREAKEVEN" | "EXPIRED" | "SKIPPED";
+export type SetupGrade = "A+" | "A" | "B" | "C";
+export type DeskRecommendation = "AUTO_APPROVE" | "HUMAN_REVIEW" | "AUTO_VETO";
+export type AutoApprovePolicy = "AUTO_A_PLUS_A" | "MANUAL_ONLY";
+
+export type DeskMentalState =
+  | "CALM"
+  | "POST_WIN_COOLDOWN"
+  | "POST_LOSS_COOLDOWN"
+  | "PROFIT_PROTECTED"
+  | "TILT_LOCKED"
+  | "DAILY_DD_LOCKED"
+  | "FRIDAY_CUTOFF";
+
+export type PsychologyBlockReason =
+  | "PSYCH_TILT_CONSECUTIVE_LOSS_LOCK"
+  | "PSYCH_DAILY_DRAWDOWN_LOCK"
+  | "PSYCH_MAX_DAILY_TRADES"
+  | "PSYCH_DAILY_PROFIT_PROTECT"
+  | "PSYCH_POST_LOSS_COOLDOWN"
+  | "PSYCH_POST_WIN_COOLDOWN"
+  | "PSYCH_FRIDAY_ROLLOVER_CUTOFF"
+  | "PSYCH_ADR_EXHAUSTED_FOMO"
+  | "PSYCH_OVEREXTENDED_CHASE"
+  | "PSYCH_CLIMAX_CANDLE_TRAP"
+  | "PSYCH_PREMIUM_DISCOUNT_VIOLATION"
+  | "PSYCH_NONE";
+
+export type PlaybookId =
+  | "TREND_VALUE_PULLBACK"
+  | "SESSION_BOS_CONTINUATION"
+  | "RANGE_SWEEP_REVERSION";
+
+export type ExecutionRegime =
+  | "TREND_BULL"
+  | "TREND_BEAR"
+  | "CLEAN_RANGE"
+  | "UNTRADEABLE_NOISE";
+
+export type SetupArchetype =
+  | "VALUE_SWEEP_RECLAIM"
+  | "FVG_TREND_CONTINUATION"
+  | "EXTERNAL_SWEEP"
+  | PlaybookId;
+
+export interface DeskPsychologyConfig {
+  maxConsecutiveLosses: number;
+  dailyMaxLossR: number;
+  maxDailyTrades: number;
+  dailyProfitTargetStopR: number;
+  postLossCooldownMinutes: number;
+  postWinCooldownMinutes: number;
+  maxAdrConsumptionBeforeEntry: number;
+  maxDistanceFromEma20Atr: number;
+  maxTriggerBarRangeAtr: number;
+  fridayHardCutoffUtcHour: number;
+  dealingRangeLookbackBars: number;
+}
+
+export interface TradePsychologyContext {
+  trendStack: string;
+  setupArchetype: SetupArchetype;
+  adrUsedPct: number;
+  ema20DistAtr: number;
+  dealingRangePos: number;
+  triggerBarRangeAtr: number;
+  tradesTodayAtEntry: number;
+  dailyPnlRAtEntry: number;
+  consecutiveLossesAtEntry: number;
+  mentalState: DeskMentalState;
+  guardrailChecksPassed: string[];
+}
+
+export interface PsychologyGateResult {
+  allowed: boolean;
+  reason: PsychologyBlockReason;
+  detail: string;
+  mentalState: DeskMentalState;
+  context: TradePsychologyContext;
+}
+
+export interface DeskPsychologyTelemetry {
+  mentalState: DeskMentalState;
+  tradesToday: number;
+  dailyPnlR: number;
+  consecutiveLosses: number;
+  adrUsedPct: number;
+  ema20DistAtr: number | null;
+  trendStack: string;
+  totalBlocked: number;
+  blocksByReason: Partial<Record<PsychologyBlockReason, number>>;
+}
 
 export interface TradeDossier {
   id: string;
@@ -130,6 +227,18 @@ export interface TradeDossier {
   decidedAt?: number;
   outcome: TradeOutcome;
   realizedR?: number;
+  entryType?: "MARKET" | "LIMIT";
+  limitExpiryMinutes?: number;
+  setupGrade?: SetupGrade;
+  convictionScore?: number;
+  deskRecommendation?: DeskRecommendation;
+  gradeReasons?: string[];
+  setupArchetype?: SetupArchetype;
+  playbookId?: PlaybookId;
+  executionRegime?: ExecutionRegime;
+  softMagnetWarning?: string;
+  convictionPenalty?: number;
+  psychologyContext?: TradePsychologyContext;
 }
 
 export interface ModeProfile {
@@ -144,6 +253,81 @@ export interface ModeProfile {
   entryExpiryMinutes: number;
 }
 
+export type EntryModel =
+  | "MARKET_NEXT_OPEN"
+  | "LIMIT_BODY_MIDPOINT"
+  | "HYBRID_CHASE_CAP"
+  | "LIMIT_MAGNET_RETEST";
+
+export type ScalpModel =
+  | "EXTERNAL_SWEEP_V1"
+  | "REVERSAL_TIGHT_15R"
+  | "TREND_PULLBACK_FVG"
+  | "HYBRID_DUAL_SCALP"
+  | "HIGH_WR_15M_PULLBACK"
+  | "HIGH_WR_15M_DUAL"
+  | "V4_MULTI_PLAYBOOK_5M"
+  | "V4_MULTI_PLAYBOOK_15M";
+
+export interface StrategyExperimentConfig {
+  /** Opt-in strategy engine mode (default: "EXTERNAL_SWEEP_V1" = untouched Phase 2-5 baseline) */
+  scalpModel?: ScalpModel;
+  /** Optional opt-in Playbook allowlist for V4_MULTI_PLAYBOOK_* engines (default: all 3 playbooks) */
+  enabledPlaybooks?: PlaybookId[];
+  /** Soft opposing-magnet handling in v4: front-run >=1.05R/1.20R, hard-veto only PDH/PDL <0.65R, else -8pt soft penalty */
+  softOpposingMagnetHandling?: boolean;
+  /** Trigger-bar range/ATR threshold above which HYBRID_CHASE_CAP switches from MARKET_NEXT_OPEN to 35% LIMIT (default: 1.50) */
+  hybridImpulseAtrThreshold?: number;
+  /** Fixed Net R target for TREND_PULLBACK_FVG (default: 1.6) */
+  scalpTargetR?: number;
+  /** Target Net R:R for HIGH_WR_15M_* and V4_MULTI_PLAYBOOK_* engines */
+  targetNetRR?: number;
+  /** Enable anti-tilt & anti-FOMO human-psychology guardrails (default: false on legacy, true on v3/v4) */
+  enablePsychologyGuards?: boolean;
+  /** Optional threshold overrides for DeskPsychologyConfig */
+  psychologyConfig?: Partial<DeskPsychologyConfig>;
+  /** Move SL to cost-covered breakeven once MFE reaches this R at end of closed 1m bar (undefined = disabled) */
+  breakevenAtR?: number;
+  /** Force close open trade at market close if open >= N minutes (undefined = disabled) */
+  maxHoldMinutes?: number;
+  /** Allow front-running opposing magnet when >= 0.85 * requiredGrossReward and >= 1.15R */
+  allowMagnetFrontRun?: boolean;
+  /** Enforce Friday rollover cutoff at UTC hour >= value for XAUUSD (undefined = disabled unless v3 psychology ON) */
+  fridayCutoffUtcHour?: number;
+  /** Override profile.maxTargetRR (Phase 2 default: 4.0) */
+  maxTargetRROverride?: number;
+  /** Cap target at fixed R multiple when opposing magnet exceeds maxTargetRROverride (default: 2.5) */
+  farTargetCapR?: number;
+  /** Override profile.minNetRR (default: 1.8 scalp / 2.0 swing) */
+  minNetRROverride?: number;
+  /** Filter out NEUTRAL_RANGE bias (default: false) */
+  blockNeutralRange?: boolean;
+  /** Only allow HTF-aligned setups; blocks both NEUTRAL_RANGE and counter-HTF (default: false) */
+  requireHtfAligned?: boolean;
+  /** Exclude specific UTC hours on XAUUSD, e.g. [13, 14] for NY Open whipsaw (default: []) */
+  excludeUtcHours?: number[];
+  /** Require HTF alignment specifically during given UTC hours, e.g. [13, 14] (default: []) */
+  requireHtfAlignedUtcHours?: number[];
+  /** Minimum constituent-minute completeness ratio for setup/trigger bars (default: 1.0 = strict binary hasGap; e.g. 0.80 allows <=1 missing non-final min on 5m and <=3 on 15m) */
+  minBarCompleteness?: number;
+  /** Override minimum single-bar displacement bodyRatio (default: 0.55) */
+  minBodyRatio?: number;
+  /** Override minimum single-bar displacement body/ATR (default: 0.70) */
+  minBodyAtrMult?: number;
+  /** Entry execution model (default: "MARKET_NEXT_OPEN") */
+  entryModel?: EntryModel;
+  /** For HYBRID_CHASE_CAP: use MARKET if |triggerClose - magnetPrice| <= cap * setupAtr, else LIMIT_BODY_MIDPOINT (default: 0.8) */
+  hybridChaseAtrCap?: number;
+  /** Limit order expiry in trigger-TF bars (default: 3 -> 15m scalp / 45m swing) */
+  limitExpiryTriggerBars?: number;
+  /** Allow 2 consecutive same-direction trigger bars to confirm displacement when single-bar rule doesn't fire (default: false) */
+  allowTwoBarShift?: boolean;
+  /** Anchor pre-sweep shiftLevel strictly to peakIdx-1..peakIdx capped at <= 1.8 * setupAtr from sweepExtreme (default: false) */
+  tightShiftAnchor?: boolean;
+  /** Wick-noise tolerance on sweepExtreme invalidation before displacement: invalidate immediately on close beyond sweepExtreme OR wick beyond sweepExtreme +/- buffer * triggerAtr (default: 0) */
+  sweepWickBufferAtr?: number;
+}
+
 export interface EngineSnapshot {
   instrument: Instrument;
   mode: TradingMode;
@@ -153,7 +337,16 @@ export interface EngineSnapshot {
   regime: RegimeStatus;
   magnets: MagnetLevel[];
   pendingSweep: PendingSweep | null;
+  psychology?: DeskPsychologyTelemetry;
 }
+
+export type ExitReason =
+  | "TP"
+  | "SL"
+  | "BREAKEVEN_STOP"
+  | "TIME_STOP_WIN"
+  | "TIME_STOP_LOSS"
+  | "TIME_STOP_BE";
 
 export interface SimulatedTrade {
   dossierId: string;
@@ -167,7 +360,8 @@ export interface SimulatedTrade {
   stopLoss: number;
   takeProfit: number;
   exitPrice: number;
-  outcome: "WIN" | "LOSS";
+  outcome: "WIN" | "LOSS" | "BREAKEVEN";
+  exitReason?: ExitReason;
   riskPct: number;
   netR: number;
   pnlUsd: number;
@@ -175,6 +369,10 @@ export interface SimulatedTrade {
   session: SessionTag;
   entryHourUtc: number;
   magnetSwept: string;
+  setupGrade?: SetupGrade;
+  setupArchetype?: SetupArchetype;
+  playbookId?: PlaybookId;
+  psychologyContext?: TradePsychologyContext;
 }
 
 export interface HourlyBucket {
@@ -206,6 +404,8 @@ export interface BacktestResult {
   dossiersGenerated: number;
   unfilledOrders: number;
   skippedWhileBusy: number;
+  limitOrdersPlaced: number;
+  limitOrdersFilled: number;
   openAtRangeEnd: boolean;
   overall: SplitMetrics;
   inSample: SplitMetrics;
@@ -223,8 +423,10 @@ export type CandidateTerminalStatus =
   | "REJECTED_STOP_TOO_WIDE"
   | "REJECTED_NO_OPPOSING_MAGNET"
   | "REJECTED_NET_RR_TOO_LOW"
+  | "REJECTED_BLOCKED_BY_OPPOSING_MAGNET"
   | "CANCELLED_NEWS_BLACKOUT"
-  | "BLOCKED_BY_LAYER1_REGIME";
+  | "BLOCKED_BY_LAYER1_REGIME"
+  | "BLOCKED_BY_PSYCHOLOGY_GUARD";
 
 export interface CandidateAuditMetrics {
   triggerClose?: number;
@@ -235,6 +437,7 @@ export interface CandidateAuditMetrics {
   bestNetRR?: number;
   roundTripCost?: number;
   opposingMagnetCount?: number;
+  psychBlockReason?: PsychologyBlockReason;
 }
 
 export interface CandidateAuditRecord {
@@ -254,13 +457,15 @@ export interface CandidateAuditRecord {
   slotsElapsed: number;
   status: CandidateTerminalStatus;
   reasonDetail: string;
+  playbookId?: PlaybookId;
   metrics?: CandidateAuditMetrics;
   dossierId?: string;
 }
 
 export interface SignalPhysicsAudit {
   dossierId: string;
-  simStatus: "WIN" | "LOSS" | "OPEN_AT_END" | "UNFILLED" | "SKIPPED_WHILE_BUSY";
+  simStatus: "WIN" | "LOSS" | "BREAKEVEN" | "OPEN_AT_END" | "UNFILLED" | "SKIPPED_WHILE_BUSY";
+  exitReason?: ExitReason;
   fillTime: number | null;
   exitTime: number | null;
   fillPrice: number | null;
@@ -327,6 +532,7 @@ export const DEFAULT_COSTS: Record<Instrument, CostModel> = {
     commissionPerUnit: 0, // Uses dynamic feePctPerSide below
     slippagePerSide: 0, // Uses dynamic slippagePctPerSide below
     feePctPerSide: 0.0006, // 0.06% taker per side
+    makerFeePctPerSide: 0.0002, // 0.02% maker per side for passive LIMIT entries
     slippagePctPerSide: 0.0003, // 0.03% slippage per side
     tickSize: 0.01,
     minStep: 0.0001,

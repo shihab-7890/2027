@@ -20,10 +20,10 @@ export async function GET(request: Request) {
   const mode: TradingMode = rawMode;
 
   const rawFormat = (searchParams.get("format") || "md").toLowerCase();
-  if (rawFormat !== "md" && rawFormat !== "json") {
-    return NextResponse.json({ error: "format must be md or json" }, { status: 400 });
+  if (rawFormat !== "md" && rawFormat !== "json" && rawFormat !== "csv") {
+    return NextResponse.json({ error: "format must be md, json, or csv" }, { status: 400 });
   }
-  const format: "md" | "json" = rawFormat;
+  const format: "md" | "json" | "csv" = rawFormat;
 
   const report = getDeskRuntime().buildDeepReport(instrument, mode, format);
   if (!report) {

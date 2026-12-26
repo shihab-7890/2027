@@ -12,6 +12,7 @@ export interface RegimeGateConfig {
   minAtrRatio: number;
   maxAtrRatio: number;
   enforceSessions: boolean;
+  excludeUtcHours?: number[];
 }
 
 export const DEFAULT_REGIME_CONFIG: RegimeGateConfig = {
@@ -20,6 +21,7 @@ export const DEFAULT_REGIME_CONFIG: RegimeGateConfig = {
   minAtrRatio: 0.72,
   maxAtrRatio: 2.85,
   enforceSessions: true,
+  excludeUtcHours: [],
 };
 
 export function classifySessionUtc(timestampMs: number): SessionTag {
@@ -107,6 +109,20 @@ export function evaluateRegimeGate(
         return {
           allowed: false,
           reason: `BTC_LOW_LIQUIDITY_WINDOW (${session})`,
+          session,
+          atr,
+          atrRatio: ratio,
+          inNewsBlackout: false,
+        };
+      }
+    }
+
+    if (config.excludeUtcHours && config.excludeUtcHours.length > 0) {
+      const hourUtc = new Date(barOpenMs).getUTCHours();
+      if (config.excludeUtcHours.includes(hourUtc)) {
+        return {
+          allowed: false,
+          reason: `EXCLUDED_UTC_HOUR (${String(hourUtc).padStart(2, "0")}:00 UTC)`,
           session,
           atr,
           atrRatio: ratio,

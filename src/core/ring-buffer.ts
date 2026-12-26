@@ -55,6 +55,23 @@ function isValidCandle(bar: Candle): boolean {
 }
 
 /**
+ * Checks whether a candle meets the minimum constituent-minute completeness threshold.
+ * At default minBarCompleteness >= 1.0, preserves exact strict `!bar.hasGap` behavior.
+ * At < 1.0 (e.g. 0.80), permits missing interior minutes up to the ratio while still
+ * rejecting buckets that lost their closing final minute (`missingFinalMinute`).
+ */
+export function isBarQualityAcceptable(bar: Candle, minBarCompleteness = 1.0): boolean {
+  if (minBarCompleteness >= 1.0) {
+    return !bar.hasGap;
+  }
+  if (bar.missingFinalMinute) {
+    return false;
+  }
+  const ratio = bar.completeness ?? (bar.hasGap ? 0 : 1);
+  return ratio + 1e-9 >= minBarCompleteness;
+}
+
+/**
  * Fixed-memory multi-timeframe candle aggregator.
  * Holds strictly at most `maxBarsPerTf` (default 500) closed candles per timeframe.
  * Never fabricates or forward-fills missing minutes; flags `hasGap` when bars are missing.
@@ -129,6 +146,8 @@ export class MtfRingAggregator {
           close: acc.close,
           volume: acc.volume,
           hasGap: acc.count < acc.expectedCount,
+          completeness: acc.expectedCount > 0 ? acc.count / acc.expectedCount : 1,
+          missingFinalMinute: true,
         };
         this.buffers[tf].push(finalized);
         closed[tf] = finalized;
@@ -162,6 +181,8 @@ export class MtfRingAggregator {
           close: cur.close,
           volume: cur.volume,
           hasGap: cur.count < cur.expectedCount,
+          completeness: cur.expectedCount > 0 ? cur.count / cur.expectedCount : 1,
+          missingFinalMinute: false,
         };
         this.buffers[tf].push(finalized);
         closed[tf] = finalized;

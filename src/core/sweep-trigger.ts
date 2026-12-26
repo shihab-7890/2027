@@ -1,4 +1,11 @@
-import { getCandleGeometry, getLatestAtr, roundToTick } from "./indicators";
+import {
+  estimateRoundTripCost,
+  getCandleGeometry,
+  getLatestAtr,
+  roundToTick,
+} from "./indicators";
+import { scoreTradeConviction } from "./conviction";
+import { isBarQualityAcceptable } from "./ring-buffer";
 import {
   TF_MS,
   type Candle,
@@ -12,39 +19,11 @@ import {
   type ModeProfile,
   type PendingSweep,
   type RegimeStatus,
+  type StrategyExperimentConfig,
   type TradeDossier,
 } from "./types";
 
-/**
- * Compute dynamic round-trip trading cost in price units per 1 unit of asset.
- * Supports both fixed-unit costs (XAUUSD) and percentage fees/slippage (BTCUSD) so
- * backtest stress multipliers scale every cost component accurately.
- */
-export function estimateRoundTripCost(
-  instrument: Instrument,
-  entryPrice: number,
-  costs: CostModel,
-  liveSpread?: number
-): { spread: number; roundTripCost: number; perSideSlippage: number } {
-  const spread = liveSpread !== undefined && liveSpread > 0 ? liveSpread : costs.spread;
-  if (
-    instrument === "BTCUSD" ||
-    costs.feePctPerSide !== undefined ||
-    costs.slippagePctPerSide !== undefined
-  ) {
-    const feePct = costs.feePctPerSide ?? 0.0006;
-    const slipPct = costs.slippagePctPerSide ?? 0.0003;
-    const perSideSlippage = entryPrice * slipPct;
-    const variableRoundTrip = entryPrice * 2 * (feePct + slipPct);
-    return {
-      spread,
-      roundTripCost: spread + variableRoundTrip,
-      perSideSlippage,
-    };
-  }
-  const roundTripCost = spread + costs.commissionPerUnit + 2 * costs.slippagePerSide;
-  return { spread, roundTripCost, perSideSlippage: costs.slippagePerSide };
-}
+export { estimateRoundTripCost } from "./indicators";
 
 /**
  * Computes the immediate pre-sweep micro-structure level supporting the sweep push
@@ -52,33 +31,37 @@ export function estimateRoundTripCost(
  */
 function findPreSweepShiftLevel(
   direction: Direction,
-  triggerCandles: readonly Candle[]
+  triggerCandles: readonly Candle[],
+  sweepExtreme: number,
+  setupAtr: number,
+  tightShiftAnchor = false
 ): number {
   const window = triggerCandles.slice(-6);
   if (window.length === 0) return 0;
+  const lookback = tightShiftAnchor ? 1 : 2;
 
   if (direction === "SHORT") {
     let peakIdx = 0;
     for (let i = 1; i < window.length; i++) {
       if (window[i].high >= window[peakIdx].high) peakIdx = i;
     }
-    const startIdx = Math.max(0, peakIdx - 2);
+    const startIdx = Math.max(0, peakIdx - lookback);
     let minLow = window[startIdx].low;
     for (let i = startIdx + 1; i <= peakIdx; i++) {
       if (window[i].low < minLow) minLow = window[i].low;
     }
-    return minLow;
+    return tightShiftAnchor ? Math.max(minLow, sweepExtreme - 1.8 * setupAtr) : minLow;
   } else {
     let troughIdx = 0;
     for (let i = 1; i < window.length; i++) {
       if (window[i].low <= window[troughIdx].low) troughIdx = i;
     }
-    const startIdx = Math.max(0, troughIdx - 2);
+    const startIdx = Math.max(0, troughIdx - lookback);
     let maxHigh = window[startIdx].high;
     for (let i = startIdx + 1; i <= troughIdx; i++) {
       if (window[i].high > maxHigh) maxHigh = window[i].high;
     }
-    return maxHigh;
+    return tightShiftAnchor ? Math.min(maxHigh, sweepExtreme + 1.8 * setupAtr) : maxHigh;
   }
 }
 
@@ -90,7 +73,8 @@ export function detectLiquiditySweep(
   profile: ModeProfile,
   setupCandles: readonly Candle[],
   triggerCandles: readonly Candle[],
-  activeMagnets: readonly MagnetLevel[]
+  activeMagnets: readonly MagnetLevel[],
+  strategyOverrides?: StrategyExperimentConfig
 ): PendingSweep | null {
   if (setupCandles.length < 20 || triggerCandles.length < 6 || activeMagnets.length === 0) {
     return null;
@@ -98,9 +82,10 @@ export function detectLiquiditySweep(
 
   const bar = setupCandles[setupCandles.length - 1];
   const prevBar = setupCandles[setupCandles.length - 2];
+  const minCompleteness = strategyOverrides?.minBarCompleteness ?? 1.0;
 
-  // Strict setup data integrity: never arm a new sweep on a gapped setup candle
-  if (bar.hasGap) return null;
+  // Strict setup data integrity: never arm a new sweep on an incomplete setup candle
+  if (!isBarQualityAcceptable(bar, minCompleteness)) return null;
 
   const setupAtr = getLatestAtr(setupCandles, 14);
   if (!setupAtr || setupAtr <= 0) return null;
@@ -108,6 +93,7 @@ export function detectLiquiditySweep(
   const minPenetration = 0.05 * setupAtr;
   const maxAdverseClose = 1.0 * setupAtr;
   const armedCloseTime = bar.time + TF_MS[profile.setupTf];
+  const prevBarValid = isBarQualityAcceptable(prevBar, minCompleteness);
 
   // Evaluate magnets closest to current close first for deterministic tie-breaking
   const orderedMagnets = [...activeMagnets]
@@ -118,7 +104,7 @@ export function detectLiquiditySweep(
     if (magnet.side === "HIGH") {
       // Bearish Liquidity Sweep (High taken, price reclaims back below level)
       const wickAbove = bar.high - magnet.price;
-      const twoBarWickAbove = !prevBar.hasGap ? prevBar.high - magnet.price : -1;
+      const twoBarWickAbove = prevBarValid ? prevBar.high - magnet.price : -1;
       const singleBarSweep = wickAbove >= minPenetration && bar.close < magnet.price;
       const twoBarSweep =
         twoBarWickAbove >= minPenetration &&
@@ -127,7 +113,13 @@ export function detectLiquiditySweep(
 
       if (singleBarSweep || twoBarSweep) {
         const sweepExtreme = Math.max(bar.high, twoBarSweep ? prevBar.high : bar.high);
-        const shiftLevel = findPreSweepShiftLevel("SHORT", triggerCandles);
+        const shiftLevel = findPreSweepShiftLevel(
+          "SHORT",
+          triggerCandles,
+          sweepExtreme,
+          setupAtr,
+          Boolean(strategyOverrides?.tightShiftAnchor)
+        );
 
         return {
           id: `SWP_${instrument}_${profile.mode}_${magnet.kind}_${bar.time}`,
@@ -148,7 +140,7 @@ export function detectLiquiditySweep(
     } else {
       // Bullish Liquidity Sweep (Low taken, price reclaims back above level)
       const wickBelow = magnet.price - bar.low;
-      const twoBarWickBelow = !prevBar.hasGap ? magnet.price - prevBar.low : -1;
+      const twoBarWickBelow = prevBarValid ? magnet.price - prevBar.low : -1;
       const singleBarSweep = wickBelow >= minPenetration && bar.close > magnet.price;
       const twoBarSweep =
         twoBarWickBelow >= minPenetration &&
@@ -157,7 +149,13 @@ export function detectLiquiditySweep(
 
       if (singleBarSweep || twoBarSweep) {
         const sweepExtreme = Math.min(bar.low, twoBarSweep ? prevBar.low : bar.low);
-        const shiftLevel = findPreSweepShiftLevel("LONG", triggerCandles);
+        const shiftLevel = findPreSweepShiftLevel(
+          "LONG",
+          triggerCandles,
+          sweepExtreme,
+          setupAtr,
+          Boolean(strategyOverrides?.tightShiftAnchor)
+        );
 
         return {
           id: `SWP_${instrument}_${profile.mode}_${magnet.kind}_${bar.time}`,
@@ -209,8 +207,19 @@ export function evaluateDisplacementConfirmation(params: {
   regime: RegimeStatus;
   costs: CostModel;
   liveSpread?: number;
+  strategyOverrides?: StrategyExperimentConfig;
 }): DisplacementEvalResult {
-  const { pending, profile, triggerCandles, activeMagnets, bias, regime, costs, liveSpread } = params;
+  const {
+    pending,
+    profile,
+    triggerCandles,
+    activeMagnets,
+    bias,
+    regime,
+    costs,
+    liveSpread,
+    strategyOverrides,
+  } = params;
 
   const bar = triggerCandles[triggerCandles.length - 1];
   if (!bar) return { status: "WAITING" };
@@ -236,70 +245,200 @@ export function evaluateDisplacementConfirmation(params: {
     };
   }
 
+  const triggerAtr = getLatestAtr(triggerCandles, 14);
+  const wickBufferAtr = strategyOverrides?.sweepWickBufferAtr ?? 0;
+  const wickBuffer =
+    wickBufferAtr > 0 && triggerAtr && triggerAtr > 0 ? wickBufferAtr * triggerAtr : 0;
+
   // Check invalidation (sweep extreme broken before confirmation)
-  if (pending.direction === "SHORT" && bar.high > pending.sweepExtreme) {
-    return {
-      status: "INVALIDATED",
-      terminalStatus: "INVALIDATED_SWEEP_EXTREME",
-      reasonDetail: `Price broke above sweep high ${pending.sweepExtreme.toFixed(2)} (hit ${bar.high.toFixed(2)}) before displacement`,
-      metrics: { triggerClose: bar.close },
-    };
-  }
-  if (pending.direction === "LONG" && bar.low < pending.sweepExtreme) {
-    return {
-      status: "INVALIDATED",
-      terminalStatus: "INVALIDATED_SWEEP_EXTREME",
-      reasonDetail: `Price broke below sweep low ${pending.sweepExtreme.toFixed(2)} (hit ${bar.low.toFixed(2)}) before displacement`,
-      metrics: { triggerClose: bar.close },
-    };
+  if (pending.direction === "SHORT") {
+    if (bar.close > pending.sweepExtreme || bar.high > pending.sweepExtreme + wickBuffer) {
+      return {
+        status: "INVALIDATED",
+        terminalStatus: "INVALIDATED_SWEEP_EXTREME",
+        reasonDetail: `Price broke above sweep high ${pending.sweepExtreme.toFixed(2)} (hit ${bar.high.toFixed(2)}) before displacement`,
+        metrics: { triggerClose: bar.close },
+      };
+    }
+    if (wickBuffer > 0 && bar.high > pending.sweepExtreme) {
+      pending.sweepExtreme = bar.high;
+    }
+  } else {
+    if (bar.close < pending.sweepExtreme || bar.low < pending.sweepExtreme - wickBuffer) {
+      return {
+        status: "INVALIDATED",
+        terminalStatus: "INVALIDATED_SWEEP_EXTREME",
+        reasonDetail: `Price broke below sweep low ${pending.sweepExtreme.toFixed(2)} (hit ${bar.low.toFixed(2)}) before displacement`,
+        metrics: { triggerClose: bar.close },
+      };
+    }
+    if (wickBuffer > 0 && bar.low < pending.sweepExtreme) {
+      pending.sweepExtreme = bar.low;
+    }
   }
 
-  // Strict confirmation integrity: zero missing minutes allowed on the confirmation candle
-  if (bar.hasGap) {
+  // Confirmation data integrity check (strict !hasGap by default, configurable via minBarCompleteness)
+  const minCompleteness = strategyOverrides?.minBarCompleteness ?? 1.0;
+  if (!isBarQualityAcceptable(bar, minCompleteness)) {
     return { status: "WAITING" };
   }
 
-  const triggerAtr = getLatestAtr(triggerCandles, 14);
   if (!triggerAtr || triggerAtr <= 0) return { status: "WAITING" };
 
   const geom = getCandleGeometry(bar);
-  const isDisplacement = geom.bodyRatio >= 0.55 && geom.body >= 0.70 * triggerAtr;
-  if (!isDisplacement) return { status: "WAITING" };
-
+  const minBodyRatio = strategyOverrides?.minBodyRatio ?? 0.55;
+  const minBodyAtrMult = strategyOverrides?.minBodyAtrMult ?? 0.7;
   const direction: Direction = pending.direction;
-  const confirmedShift =
-    direction === "SHORT"
+
+  const singleBarDisp = geom.bodyRatio >= minBodyRatio && geom.body >= minBodyAtrMult * triggerAtr;
+  const singleBarShift =
+    singleBarDisp &&
+    (direction === "SHORT"
       ? geom.isBearish && bar.close < pending.shiftLevel
-      : geom.isBullish && bar.close > pending.shiftLevel;
+      : geom.isBullish && bar.close > pending.shiftLevel);
 
-  if (!confirmedShift) return { status: "WAITING" };
+  let usedTwoBarShift = false;
+  let effectiveBodyRatio = geom.bodyRatio;
+  let dispOpen = bar.open;
+  const prevTrigger =
+    triggerCandles.length >= 2 ? triggerCandles[triggerCandles.length - 2] : undefined;
 
-  // Hard Risk Math
-  const entry = roundToTick(bar.close, costs.tickSize);
-  const { spread, roundTripCost } = estimateRoundTripCost(
-    pending.instrument,
-    entry,
-    costs,
-    liveSpread
+  if (!singleBarShift && strategyOverrides?.allowTwoBarShift && prevTrigger) {
+    const prevPostArm = prevTrigger.time >= pending.armedCloseTime;
+    const prevQualityOk = isBarQualityAcceptable(prevTrigger, minCompleteness);
+    if (prevPostArm && prevQualityOk) {
+      const prevGeom = getCandleGeometry(prevTrigger);
+      const sameDir =
+        direction === "LONG"
+          ? prevGeom.isBullish && geom.isBullish
+          : prevGeom.isBearish && geom.isBearish;
+      if (sameDir) {
+        const combOpen = prevTrigger.open;
+        const combClose = bar.close;
+        const combHigh = Math.max(prevTrigger.high, bar.high);
+        const combLow = Math.min(prevTrigger.low, bar.low);
+        const combBody = Math.abs(combClose - combOpen);
+        const combBodyRatio = combBody / Math.max(1e-9, combHigh - combLow);
+        const brokeShift =
+          direction === "SHORT" ? bar.close < pending.shiftLevel : bar.close > pending.shiftLevel;
+        if (combBody >= 1.0 * triggerAtr && combBodyRatio >= 0.65 && brokeShift) {
+          usedTwoBarShift = true;
+          effectiveBodyRatio = combBodyRatio;
+          dispOpen = combOpen;
+        }
+      }
+    }
+  }
+
+  if (!singleBarShift && !usedTwoBarShift) return { status: "WAITING" };
+
+  const alignedWithHtf =
+    (direction === "LONG" && bias === "BULLISH_DRAW") ||
+    (direction === "SHORT" && bias === "BEARISH_DRAW");
+  const triggerHourUtc = new Date(bar.time).getUTCHours();
+  const hourRequiresAligned = Boolean(
+    strategyOverrides?.requireHtfAlignedUtcHours?.includes(triggerHourUtc)
   );
+  const mustBeAligned = Boolean(strategyOverrides?.requireHtfAligned || hourRequiresAligned);
 
+  if (mustBeAligned && !alignedWithHtf) {
+    return {
+      status: "REJECTED_RR",
+      terminalStatus: "BLOCKED_BY_LAYER1_REGIME",
+      reasonDetail: hourRequiresAligned
+        ? `UTC hour ${String(triggerHourUtc).padStart(2, "0")}:00 requires HTF alignment (${direction} vs ${bias})`
+        : `Strategy filter requires HTF alignment (${direction} vs ${bias})`,
+      metrics: {
+        triggerClose: bar.close,
+        bodyRatio: Number(effectiveBodyRatio.toFixed(3)),
+      },
+    };
+  }
+  if (strategyOverrides?.blockNeutralRange && bias === "NEUTRAL_RANGE") {
+    return {
+      status: "REJECTED_RR",
+      terminalStatus: "BLOCKED_BY_LAYER1_REGIME",
+      reasonDetail: "Strategy filter blocked NEUTRAL_RANGE bias",
+      metrics: {
+        triggerClose: bar.close,
+        bodyRatio: Number(effectiveBodyRatio.toFixed(3)),
+      },
+    };
+  }
+
+  // Stop & Planned Entry Geometry (compute stopLoss first so limit entries can validate strictly against stopLoss..bar.close)
   const stopBuffer = 0.10 * triggerAtr;
   const rawStop =
     direction === "SHORT"
       ? pending.sweepExtreme + stopBuffer
       : pending.sweepExtreme - stopBuffer;
   const stopLoss = roundToTick(rawStop, costs.tickSize);
+
+  const entryModel = strategyOverrides?.entryModel ?? "MARKET_NEXT_OPEN";
+  const marketEntry = roundToTick(bar.close, costs.tickSize);
+  const midpointEntry = roundToTick((dispOpen + bar.close) / 2, costs.tickSize);
+  const chaseDist = Math.abs(bar.close - pending.magnet.price);
+  const hybridCap = strategyOverrides?.hybridChaseAtrCap ?? 0.8;
+
+  let entry = marketEntry;
+  let entryType: "MARKET" | "LIMIT" = "MARKET";
+
+  if (entryModel === "LIMIT_BODY_MIDPOINT") {
+    entry = midpointEntry;
+    entryType = "LIMIT";
+  } else if (entryModel === "HYBRID_CHASE_CAP") {
+    if (chaseDist <= hybridCap * pending.setupAtr) {
+      entry = marketEntry;
+      entryType = "MARKET";
+    } else {
+      entry = midpointEntry;
+      entryType = "LIMIT";
+    }
+  } else if (entryModel === "LIMIT_MAGNET_RETEST") {
+    entry = roundToTick(pending.magnet.price, costs.tickSize);
+    entryType = "LIMIT";
+  }
+
+  if (entryType === "LIMIT") {
+    const strictlyBetween =
+      direction === "LONG"
+        ? stopLoss < entry && entry < bar.close
+        : bar.close < entry && entry < stopLoss;
+    if (!strictlyBetween) {
+      if (entryModel === "LIMIT_MAGNET_RETEST") {
+        const beyondClose = direction === "LONG" ? entry >= bar.close : entry <= bar.close;
+        if (beyondClose) {
+          return { status: "WAITING" };
+        }
+      } else if (entryModel === "HYBRID_CHASE_CAP") {
+        entry = marketEntry;
+        entryType = "MARKET";
+      } else if (direction === "LONG" ? entry >= bar.close : entry <= bar.close) {
+        entry = marketEntry;
+        entryType = "MARKET";
+      }
+    }
+  }
+
+  const { spread, roundTripCost: effectiveRoundTripCost } = estimateRoundTripCost(
+    pending.instrument,
+    entry,
+    costs,
+    liveSpread,
+    entryType
+  );
+
   const grossRisk = direction === "SHORT" ? stopLoss - entry : entry - stopLoss;
 
-  const minStopDist = Math.max(0.25 * triggerAtr, 3 * roundTripCost);
+  const minStopDist = Math.max(0.25 * triggerAtr, 3 * effectiveRoundTripCost);
   const maxStopDist = 3.5 * pending.setupAtr;
   const baseMetrics: CandidateAuditMetrics = {
     triggerClose: bar.close,
-    bodyRatio: Number(geom.bodyRatio.toFixed(3)),
+    bodyRatio: Number(effectiveBodyRatio.toFixed(3)),
     grossRisk: Number(grossRisk.toFixed(4)),
     minStopDist: Number(minStopDist.toFixed(4)),
     maxStopDist: Number(maxStopDist.toFixed(4)),
-    roundTripCost: Number(roundTripCost.toFixed(4)),
+    roundTripCost: Number(effectiveRoundTripCost.toFixed(4)),
   };
 
   if (grossRisk < minStopDist) {
@@ -339,6 +478,13 @@ export function evaluateDisplacementConfirmation(params: {
     };
   }
 
+  const effectiveMinNetRR = strategyOverrides?.minNetRROverride ?? profile.minNetRR;
+  const effectiveMaxTargetRR = strategyOverrides?.maxTargetRROverride ?? profile.maxTargetRR;
+  const effectiveFarCapR = strategyOverrides?.farTargetCapR ?? 2.5;
+  const farCapLabel = Number.isInteger(effectiveFarCapR)
+    ? effectiveFarCapR.toFixed(1)
+    : String(effectiveFarCapR);
+
   let chosenTarget: number | null = null;
   let targetLabel = "";
   let bestNetRR = -Infinity;
@@ -346,32 +492,34 @@ export function evaluateDisplacementConfirmation(params: {
 
   for (const mag of opposingMagnets) {
     const grossReward = direction === "SHORT" ? entry - mag.price : mag.price - entry;
-    const netReward = grossReward - roundTripCost;
-    const netRisk = grossRisk + roundTripCost;
+    const netReward = grossReward - effectiveRoundTripCost;
+    const netRisk = grossRisk + effectiveRoundTripCost;
     const netRR = netReward / netRisk;
     if (netRR > bestNetRR) {
       bestNetRR = netRR;
       bestMagnetKind = mag.kind;
     }
-    if (netRR >= profile.minNetRR && netRR <= profile.maxTargetRR) {
+    if (netRR >= effectiveMinNetRR && netRR <= effectiveMaxTargetRR) {
       chosenTarget = roundToTick(mag.price, costs.tickSize);
       targetLabel = `${mag.kind} (${chosenTarget.toFixed(2)})`;
       break;
     }
   }
 
-  // If nearest opposing magnet lies beyond 4R, cap cleanly at 2.5R en route to that liquidity pool
+  // If nearest opposing magnet lies beyond effectiveMaxTargetRR, cap cleanly at effectiveFarCapR en route to that liquidity pool
   if (chosenTarget === null && opposingMagnets.length > 0) {
     const farMag = opposingMagnets[0];
     const farReward = direction === "SHORT" ? entry - farMag.price : farMag.price - entry;
-    const farNetRR = (farReward - roundTripCost) / (grossRisk + roundTripCost);
-    if (farNetRR > profile.maxTargetRR) {
-      const cappedDist = (grossRisk + roundTripCost) * 2.5 + roundTripCost;
+    const farNetRR =
+      (farReward - effectiveRoundTripCost) / (grossRisk + effectiveRoundTripCost);
+    if (farNetRR > effectiveMaxTargetRR) {
+      const cappedDist =
+        (grossRisk + effectiveRoundTripCost) * effectiveFarCapR + effectiveRoundTripCost;
       chosenTarget = roundToTick(
         direction === "SHORT" ? entry - cappedDist : entry + cappedDist,
         costs.tickSize
       );
-      targetLabel = `Capped 2.5R en route to ${farMag.kind}`;
+      targetLabel = `Capped ${farCapLabel}R en route to ${farMag.kind}`;
     }
   }
 
@@ -385,37 +533,54 @@ export function evaluateDisplacementConfirmation(params: {
     return {
       status: "REJECTED_RR",
       terminalStatus: "REJECTED_NET_RR_TOO_LOW",
-      reasonDetail: `Best opposing magnet ${bestMagnetKind} gave Net R:R ${bestNetRR.toFixed(2)} < min ${profile.minNetRR.toFixed(2)}`,
+      reasonDetail: `Best opposing magnet ${bestMagnetKind} gave Net R:R ${bestNetRR.toFixed(2)} < min ${effectiveMinNetRR.toFixed(2)}`,
       metrics: fullMetrics,
     };
   }
 
   const grossReward = direction === "SHORT" ? entry - chosenTarget : chosenTarget - entry;
   const grossRR = grossReward / grossRisk;
-  const netRR = (grossReward - roundTripCost) / (grossRisk + roundTripCost);
+  const netRR =
+    (grossReward - effectiveRoundTripCost) / (grossRisk + effectiveRoundTripCost);
 
-  if (netRR < profile.minNetRR) {
+  if (netRR < effectiveMinNetRR) {
     return {
       status: "REJECTED_RR",
       terminalStatus: "REJECTED_NET_RR_TOO_LOW",
-      reasonDetail: `Target ${targetLabel} after rounding/cost gave Net R:R ${netRR.toFixed(2)} < min ${profile.minNetRR.toFixed(2)}`,
+      reasonDetail: `Target ${targetLabel} after rounding/cost gave Net R:R ${netRR.toFixed(2)} < min ${effectiveMinNetRR.toFixed(2)}`,
       metrics: { ...fullMetrics, bestNetRR: Number(netRR.toFixed(2)) },
     };
   }
 
+  const limitExpiryMinutes =
+    (strategyOverrides?.limitExpiryTriggerBars ?? 3) * (TF_MS[profile.triggerTf] / 60_000);
+
   const notes: string[] = [
     `Swept ${pending.magnet.kind} @ ${pending.magnet.price.toFixed(2)}`,
-    `${profile.triggerTf} displacement body ${(geom.bodyRatio * 100).toFixed(0)}% of range`,
+    `${profile.triggerTf} ${usedTwoBarShift ? "2-bar " : ""}displacement body ${(effectiveBodyRatio * 100).toFixed(0)}% of range`,
   ];
 
-  const alignedWithHtf =
-    (direction === "LONG" && bias === "BULLISH_DRAW") ||
-    (direction === "SHORT" && bias === "BEARISH_DRAW");
+  if (entryType === "LIMIT") {
+    notes.push(`Limit entry @ ${entry.toFixed(2)} (exp ${limitExpiryMinutes}m)`);
+  }
+
   if (alignedWithHtf) {
     notes.push(`Aligned with HTF ${bias}`);
   } else if (bias !== "NEUTRAL_RANGE") {
     notes.push(`Counter-HTF (${bias}) — scrutinize closely in Human Veto`);
   }
+
+  const { setupGrade, convictionScore, deskRecommendation, gradeReasons } = scoreTradeConviction({
+    direction,
+    bias,
+    session: regime.session,
+    bodyRatio: effectiveBodyRatio,
+    netRR,
+    atrRatio: regime.atrRatio,
+    isExternalSweep: true,
+    entryType,
+  });
+  notes.push(`Conviction Grade ${setupGrade} (${convictionScore}/100 • ${deskRecommendation})`);
 
   const dossier: TradeDossier = {
     id: `DOS_${pending.instrument}_${profile.mode}_${direction}_${bar.time}`,
@@ -435,7 +600,7 @@ export function evaluateDisplacementConfirmation(params: {
     takeProfit: chosenTarget,
     targetLabel,
     liveSpread: Number(spread.toFixed(4)),
-    estimatedRoundTripCost: Number(roundTripCost.toFixed(4)),
+    estimatedRoundTripCost: Number(effectiveRoundTripCost.toFixed(4)),
     grossRR: Number(grossRR.toFixed(2)),
     netRR: Number(netRR.toFixed(2)),
     riskPct: profile.riskPct,
@@ -443,6 +608,11 @@ export function evaluateDisplacementConfirmation(params: {
     notes,
     decision: "PENDING",
     outcome: "OPEN",
+    ...(entryType === "LIMIT" ? { entryType: "LIMIT" as const, limitExpiryMinutes } : {}),
+    setupGrade,
+    convictionScore,
+    deskRecommendation,
+    gradeReasons,
   };
 
   return {

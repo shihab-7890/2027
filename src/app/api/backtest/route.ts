@@ -3,6 +3,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { NextResponse } from "next/server";
 import { runFastBacktest } from "@/core/backtest-runner";
+import { getProductionProfile } from "@/core/production-profiles";
 import type { Candle, Instrument, TradingMode } from "@/core/types";
 import { generateRealisticDemoCandles } from "@/data/demo-generator";
 import { getRiskEnvConfig } from "@/lib/env";
@@ -17,6 +18,7 @@ export async function POST(request: Request) {
     costMultiplier?: number;
     days?: number;
     useLocalHistory?: boolean;
+    useBaseline?: boolean;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -64,6 +66,8 @@ export async function POST(request: Request) {
   }
 
   const riskEnv = getRiskEnvConfig();
+  const prodProfile = getProductionProfile(instrument, mode);
+  const strategyOverrides = body.useBaseline === true ? {} : prodProfile.overrides;
 
   const result = runFastBacktest({
     instrument,
@@ -72,7 +76,17 @@ export async function POST(request: Request) {
     initialEquityUsd: riskEnv.accountEquityUsd,
     riskPctOverride: mode === "SCALP" ? riskEnv.scalpRiskPct : riskEnv.swingRiskPct,
     costMultiplier,
+    strategyOverrides,
   });
 
-  return NextResponse.json({ source, result });
+  return NextResponse.json({
+    source,
+    strategyProfile: {
+      key: prodProfile.key,
+      status: prodProfile.status,
+      badgeLabel: prodProfile.badgeLabel,
+      useBaseline: body.useBaseline === true,
+    },
+    result,
+  });
 }

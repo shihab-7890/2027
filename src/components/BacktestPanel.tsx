@@ -1,8 +1,17 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { BacktestResult, Instrument, TradingMode } from "@/core/types";
-import { AlertTriangle, ChevronDown, ChevronUp, Loader2, Play } from "lucide-react";
+import { AlertTriangle, ChevronDown, ChevronUp, Database, Loader2, Play } from "lucide-react";
+
+interface LocalArchiveInfo {
+  exists: boolean;
+  fileName: string;
+  sizeMb: number;
+  barCount: number;
+  firstIso: string | null;
+  lastIso: string | null;
+}
 
 interface BacktestPanelProps {
   instrument: Instrument;
@@ -55,6 +64,26 @@ export function BacktestPanel({ instrument, mode }: BacktestPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const [showTrades, setShowTrades] = useState(false);
   const [data, setData] = useState<{ source: string; result: BacktestResult } | null>(null);
+  const [archives, setArchives] = useState<Record<Instrument, LocalArchiveInfo> | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/status", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: { localArchives?: Record<Instrument, LocalArchiveInfo> } | null) => {
+        if (active && json?.localArchives) {
+          setArchives(json.localArchives);
+        }
+      })
+      .catch(() => {
+        // Silent — non-critical status badge
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const currentArchive = archives?.[instrument] ?? null;
 
   async function runBacktest() {
     setLoading(true);
@@ -86,8 +115,27 @@ export function BacktestPanel({ instrument, mode }: BacktestPanelProps) {
             Stage 1 Fast In-Memory Backtester ({instrument} • {mode})
           </h2>
           <p className="text-xs text-zinc-500">
-            Uses your local Finage .jsonl.gz file if downloaded, otherwise runs synthetic demo candles. Next-open fills, news blackouts, and SL-before-TP tie-breaking.
+            Uses your local Finage .jsonl.gz archive if downloaded, otherwise runs synthetic demo candles. Next-open fills, ATR shock guard, and SL-before-TP tie-breaking.
           </p>
+          {currentArchive && (
+            <div className="mt-1.5 inline-flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 text-[11px] font-mono">
+              <Database
+                className={`h-3 w-3 ${currentArchive.exists ? "text-emerald-400" : "text-amber-400"}`}
+              />
+              {currentArchive.exists ? (
+                <span className="text-emerald-300">
+                  Archive Ready: {currentArchive.fileName} • {currentArchive.barCount.toLocaleString()} bars
+                  {currentArchive.firstIso && currentArchive.lastIso
+                    ? ` (${currentArchive.firstIso} → ${currentArchive.lastIso})`
+                    : ""}
+                </span>
+              ) : (
+                <span className="text-amber-300">
+                  No local archive ({currentArchive.fileName}) — using Demo candles
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">

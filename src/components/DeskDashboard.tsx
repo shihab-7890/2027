@@ -1,11 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { getProductionProfile, resolveScalpProfile } from "@/core/production-profiles";
 import type {
+  AutoApprovePolicy,
   Candle,
   EngineSnapshot,
   HumanDecision,
   Instrument,
+  PlaybookId,
+  ScalpModel,
   Timeframe,
   TradeDossier,
   TradeOutcome,
@@ -14,6 +18,7 @@ import type {
 import {
   Activity,
   AlertTriangle,
+  Brain,
   Calendar,
   CheckCircle2,
   Cpu,
@@ -21,26 +26,52 @@ import {
   Info,
   Layers,
   Loader2,
+  Radar,
   RefreshCw,
+  ShieldCheck,
   Target,
+  Trash2,
   X,
 } from "lucide-react";
+import {
+  collectActiveRunKeepIds,
+  mergeDossiersById,
+  profileRunKey,
+  replaceProfileDossiers,
+  selectInboxDossiers,
+  type InboxScope,
+} from "@/lib/desk-run-utils";
 import { BacktestPanel } from "./BacktestPanel";
 import { DossierInbox } from "./DossierInbox";
-import { PriceChart } from "./PriceChart";
+import { PriceChart, type ChartEmaSeries, type ChartSignalOutcome } from "./PriceChart";
 
 interface JournalStats {
   totalDossiers: number;
   pendingCount: number;
   approvedCount: number;
   vetoedCount: number;
-  allClosed: { total: number; wins: number; losses: number; winRatePct: number; totalR: number };
+  allClosed: {
+    total: number;
+    wins: number;
+    losses: number;
+    breakevens?: number;
+    winRatePct: number;
+    totalR: number;
+    expectancyR?: number;
+    profitFactor?: number;
+  };
   humanApprovedClosed: {
     total: number;
     wins: number;
     losses: number;
+    breakevens?: number;
     winRatePct: number;
     totalR: number;
+    expectancyR?: number;
+    profitFactor?: number;
+    manualClosed?: number;
+    simClosed?: number;
+    unfilled?: number;
   };
 }
 
@@ -70,10 +101,18 @@ interface RangeAnalysisStats {
   analysisDurationMs: number;
 }
 
+interface CachedInstrumentSummary {
+  barCount: number;
+  firstIso: string | null;
+  lastIso: string | null;
+  maxTimeMs: number | null;
+}
+
 interface StatusPayload {
   hasFinageKey: boolean;
   mode: string;
   memoryMb: number;
+  cachedInstruments?: Record<Instrument, CachedInstrumentSummary>;
   runs: Record<
     string,
     {
@@ -95,6 +134,23 @@ interface StatusPayload {
   journalStats: JournalStats;
 }
 
+interface PortfolioSummaryStats {
+  closedTrades: number;
+  wins: number;
+  losses: number;
+  breakevens?: number;
+  winRatePct: number;
+  expectancyR: number;
+  profitFactor: number;
+  totalNetR: number;
+  limitOrdersPlaced: number;
+  limitOrdersFilled: number;
+  limitFillRatePct: number | null;
+  skippedWhileBusy: number;
+  unfilled: number;
+  openAtEnd: number;
+}
+
 interface AnalyzeResponse {
   instrument: Instrument;
   mode: TradingMode;
@@ -111,10 +167,117 @@ interface AnalyzeResponse {
     rejectedOrBlocked: number;
     confirmed: number;
   };
+  portfolioSummary?: PortfolioSummaryStats;
+  approvedPortfolioSummary?: PortfolioSummaryStats;
+  signalOutcomes?: Record<string, ChartSignalOutcome>;
   snapshot: EngineSnapshot;
   candlesByTf: Record<Timeframe, Candle[]>;
+  emaByTf?: Partial<Record<Timeframe, ChartEmaSeries>>;
   signals: TradeDossier[];
   journalStats: JournalStats;
+  prunedOldCount?: number;
+  latestCandleTime?: number | null;
+}
+
+interface DeskScanProfileSummary {
+  key: string;
+  instrument: Instrument;
+  mode: TradingMode;
+  sourceUsed: "FINAGE_REST" | "DEMO_SIMULATION";
+  badgeLabel: string;
+  status: string;
+  daysRequested: number;
+  signalsTotal: number;
+  approvedCount: number;
+  signalsPerDay: number;
+  filledTradesPerDay: number;
+  closedTrades: number;
+  wins: number;
+  losses: number;
+  winRatePct: number;
+  expectancyR: number;
+  profitFactor: number;
+  totalNetR: number;
+}
+
+interface DeskScanProfileRunMeta {
+  key: string;
+  instrument: Instrument;
+  mode: TradingMode;
+  sourceUsed: "FINAGE_REST" | "DEMO_SIMULATION";
+  fetchedAt: number;
+  durationMs: number;
+  barsAnalyzed: number;
+  daysRequested: number;
+  liveSpread: number | null;
+  fetchReport: FetchReport;
+  analysisStats: RangeAnalysisStats;
+  candidateSummary: {
+    totalCandidates: number;
+    rejectedOrBlocked: number;
+    confirmed: number;
+  };
+  portfolioSummary: PortfolioSummaryStats;
+  approvedPortfolioSummary: PortfolioSummaryStats;
+  signalOutcomes: Record<string, ChartSignalOutcome>;
+  signalIds: string[];
+}
+
+interface DeskScanResponse {
+  scannedAt: number;
+  durationMs: number;
+  daysRequested: number;
+  profiles: DeskScanProfileSummary[];
+  profileRuns?: Record<string, DeskScanProfileRunMeta>;
+  combinedSummary: {
+    scalpsTotal: number;
+    swingsTotal: number;
+    combinedScalpsPerDay: number;
+    combinedSwingsPerDay: number;
+    combinedScalpFilledPerDay: number;
+    combinedSwingFilledPerDay: number;
+    totalSignals: number;
+    approvedCount: number;
+    closedTrades: number;
+    wins: number;
+    losses: number;
+    winRatePct: number;
+    expectancyR: number;
+    profitFactor: number;
+    totalNetR: number;
+    approvedClosedTrades: number;
+    approvedWins: number;
+    approvedLosses: number;
+    approvedWinRatePct: number;
+    approvedNetR: number;
+    approvedProfitFactor: number;
+  };
+  allSignals?: TradeDossier[];
+  recentSignals: TradeDossier[];
+  signalOutcomes: Record<string, ChartSignalOutcome>;
+  journalStats: JournalStats;
+}
+
+interface RunMeta {
+  key: string;
+  sourceUsed: "FINAGE_REST" | "DEMO_SIMULATION";
+  fetchedAt: number;
+  durationMs: number;
+  barsAnalyzed: number;
+  daysRequested: number;
+  liveSpread: number | null;
+  fetchReport: FetchReport;
+  analysisStats: RangeAnalysisStats;
+  candidateSummary?: {
+    totalCandidates: number;
+    rejectedOrBlocked: number;
+    confirmed: number;
+  };
+  portfolioSummary?: PortfolioSummaryStats;
+  approvedPortfolioSummary?: PortfolioSummaryStats;
+  signalOutcomes?: Record<string, ChartSignalOutcome>;
+  signalIds: Set<string>;
+  latestCandleTime?: number | null;
 }
 
 const PRESET_RANGES = [3, 5, 7, 14, 30] as const;
@@ -132,42 +295,43 @@ export function DeskDashboard() {
   const [instrument, setInstrument] = useState<Instrument>("XAUUSD");
   const [mode, setMode] = useState<TradingMode>("SCALP");
   const [tf, setTf] = useState<Timeframe>("5m");
-  const [days, setDays] = useState<number>(7);
+  const [days, setDays] = useState<number>(14);
   const [useCustomDates, setUseCustomDates] = useState(false);
-  const [startDate, setStartDate] = useState<string>(() => shiftUtcDays(todayUtcString(), -6));
+  const [startDate, setStartDate] = useState<string>(() => shiftUtcDays(todayUtcString(), -13));
   const [endDate, setEndDate] = useState<string>(() => todayUtcString());
   const [sourceChoice, setSourceChoice] = useState<"AUTO" | "DEMO">("AUTO");
   const [forceRefresh, setForceRefresh] = useState(false);
+  const [scalpVariant, setScalpVariant] = useState<ScalpModel>("V4_MULTI_PLAYBOOK_5M");
+  const [autoApprovePolicy, setAutoApprovePolicy] =
+    useState<AutoApprovePolicy>("AUTO_A_PLUS_A");
+  const [markersFilter, setMarkersFilter] = useState<"ALL" | "APPROVED_ONLY">("ALL");
+  const [playbookFilter, setPlaybookFilter] = useState<"ALL" | PlaybookId>("ALL");
+  const [inboxScope, setInboxScope] = useState<InboxScope>("CURRENT_RUN");
+  const [showEmas, setShowEmas] = useState(true);
+  const [triaging, setTriaging] = useState(false);
+  const [scanningDesk, setScanningDesk] = useState(false);
+  const [deskScanData, setDeskScanData] = useState<DeskScanResponse | null>(null);
 
   const [candlesByTf, setCandlesByTf] = useState<Partial<Record<Timeframe, Candle[]>>>({});
+  const [emaByTf, setEmaByTf] = useState<Partial<Record<Timeframe, ChartEmaSeries>>>({});
   const [snapshot, setSnapshot] = useState<EngineSnapshot | null>(null);
-  const [lastRunMeta, setLastRunMeta] = useState<{
-    key: string;
-    sourceUsed: "FINAGE_REST" | "DEMO_SIMULATION";
-    fetchedAt: number;
-    durationMs: number;
-    barsAnalyzed: number;
-    liveSpread: number | null;
-    fetchReport: FetchReport;
-    analysisStats: RangeAnalysisStats;
-    candidateSummary?: {
-      totalCandidates: number;
-      rejectedOrBlocked: number;
-      confirmed: number;
-    };
-    signalIds: Set<string>;
-  } | null>(null);
+  const [runsMetaByKey, setRunsMetaByKey] = useState<Record<string, RunMeta>>({});
 
   const [dossiers, setDossiers] = useState<TradeDossier[]>([]);
+  const [persistedOutcomes, setPersistedOutcomes] = useState<Record<string, ChartSignalOutcome>>({});
   const [selectedDossierId, setSelectedDossierId] = useState<string | null>(null);
   const [status, setStatus] = useState<StatusPayload | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
-  const [downloadingReport, setDownloadingReport] = useState<"md" | "json" | null>(null);
+  const [downloadingReport, setDownloadingReport] = useState<"md" | "json" | "csv" | null>(null);
   const [analyzePhase, setAnalyzePhase] = useState("");
   const [analyzeElapsedSec, setAnalyzeElapsedSec] = useState(0);
   const [lastSuccessNotice, setLastSuccessNotice] = useState<string | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [cleaningBusy, setCleaningBusy] = useState(false);
+  const [confirmCleanupAction, setConfirmCleanupAction] = useState<
+    null | "CLEAR_ALL_DOSSIERS" | "FULL_RESET"
+  >(null);
 
   const loadPersisted = useCallback(async () => {
     try {
@@ -179,8 +343,18 @@ export function DeskDashboard() {
       const [dJson, sJson] = (await Promise.all([
         dRes.json(),
         sRes.json(),
-      ])) as [{ dossiers: TradeDossier[]; stats: JournalStats }, StatusPayload];
+      ])) as [
+        {
+          dossiers: TradeDossier[];
+          signalOutcomes?: Record<string, ChartSignalOutcome>;
+          stats: JournalStats;
+        },
+        StatusPayload
+      ];
       setDossiers(dJson.dossiers);
+      if (dJson.signalOutcomes) {
+        setPersistedOutcomes(dJson.signalOutcomes);
+      }
       setStatus(sJson);
     } catch {
       // Initial silent check — user can still trigger Fetch & Analyze
@@ -203,13 +377,21 @@ export function DeskDashboard() {
         const json = (await res.json()) as {
           cached: boolean;
           candles: Candle[];
+          emaSeries?: ChartEmaSeries | null;
           snapshot: EngineSnapshot | null;
         };
         if (json.cached) {
           setCandlesByTf((prev) => (replaceAll ? { [t]: json.candles } : { ...prev, [t]: json.candles }));
+          if (json.emaSeries) {
+            const nextEma = json.emaSeries;
+            setEmaByTf((prev) => (replaceAll ? { [t]: nextEma } : { ...prev, [t]: nextEma }));
+          } else if (replaceAll) {
+            setEmaByTf({});
+          }
           setSnapshot(json.snapshot);
         } else {
           setCandlesByTf({});
+          setEmaByTf({});
           setSnapshot(null);
         }
       } catch {
@@ -223,7 +405,8 @@ export function DeskDashboard() {
     const targetInst = overrideInst ?? instrument;
     const targetMode = overrideMode ?? mode;
     const startedAt = Date.now();
-    const useDemo = sourceChoice === "DEMO" || !status?.hasFinageKey;
+    const hasCachedLocal = (status?.cachedInstruments?.[targetInst]?.barCount ?? 0) > 0;
+    const useDemo = sourceChoice === "DEMO" || (!status?.hasFinageKey && !hasCachedLocal);
     const spanLabel = useCustomDates ? `${startDate} → ${endDate}` : `${days}D`;
     setAnalyzing(true);
     setFetchError(null);
@@ -232,6 +415,8 @@ export function DeskDashboard() {
     setAnalyzePhase(
       useDemo
         ? `Generating ${targetInst} (${spanLabel}) + warmup demo candles…`
+        : hasCachedLocal && !status?.hasFinageKey
+        ? `Loading cached Finage 1m bars for ${targetInst} (${spanLabel}) + warmup…`
         : `Fetching 5-day chunks for ${targetInst} (${spanLabel}) + warmup…`
     );
 
@@ -252,6 +437,8 @@ export function DeskDashboard() {
             endDate,
             source: sourceChoice,
             forceRefresh,
+            ...(targetMode === "SCALP" ? { scalpVariant } : {}),
+            autoApprovePolicy,
           }
         : {
             instrument: targetInst,
@@ -259,6 +446,8 @@ export function DeskDashboard() {
             days,
             source: sourceChoice,
             forceRefresh,
+            ...(targetMode === "SCALP" ? { scalpVariant } : {}),
+            autoApprovePolicy,
           };
 
       const res = await fetch("/api/analyze", {
@@ -273,26 +462,49 @@ export function DeskDashboard() {
 
       setAnalyzePhase("Updating full-window chart overlays & persisted Signal List…");
       const json = (await res.json()) as AnalyzeResponse;
+      const runKey = profileRunKey(json.instrument, json.mode);
+      setDeskScanData(null);
       setCandlesByTf(json.candlesByTf);
+      setEmaByTf(json.emaByTf ?? {});
       setSnapshot(json.snapshot);
-      setLastRunMeta({
-        key: `${json.instrument}:${json.mode}`,
-        sourceUsed: json.sourceUsed,
-        fetchedAt: json.fetchedAt,
-        durationMs: json.durationMs,
-        barsAnalyzed: json.barsAnalyzed,
-        liveSpread: json.liveSpread,
-        fetchReport: json.fetchReport,
-        analysisStats: json.analysisStats,
-        candidateSummary: json.candidateSummary,
-        signalIds: new Set(json.signals.map((s) => s.id)),
-      });
+      setPlaybookFilter("ALL");
+      setInboxScope("CURRENT_RUN");
+      setSelectedDossierId(null);
+      setDossiers((prev) =>
+        replaceProfileDossiers(json.signals, prev, json.instrument, json.mode)
+      );
+      if (json.signalOutcomes) {
+        setPersistedOutcomes((prev) => ({ ...prev, ...json.signalOutcomes }));
+      }
+      setRunsMetaByKey((prev) => ({
+        ...prev,
+        [runKey]: {
+          key: runKey,
+          sourceUsed: json.sourceUsed,
+          fetchedAt: json.fetchedAt,
+          durationMs: json.durationMs,
+          barsAnalyzed: json.barsAnalyzed,
+          daysRequested: json.daysRequested,
+          liveSpread: json.liveSpread,
+          fetchReport: json.fetchReport,
+          analysisStats: json.analysisStats,
+          candidateSummary: json.candidateSummary,
+          portfolioSummary: json.portfolioSummary,
+          approvedPortfolioSummary: json.approvedPortfolioSummary,
+          signalOutcomes: json.signalOutcomes,
+          signalIds: new Set(json.signals.map((s) => s.id)),
+          latestCandleTime: json.latestCandleTime ?? null,
+        },
+      }));
 
       const sourceLabel =
         json.sourceUsed === "FINAGE_REST" ? "FINAGE REST" : "DEMO SIMULATION";
       const sigWord = json.signals.length === 1 ? "signal" : "signals";
+      const appCount = json.signals.filter((s) => s.decision === "APPROVED").length;
+      const prunedSuffix =
+        (json.prunedOldCount ?? 0) > 0 ? ` • cleaned ${json.prunedOldCount} old` : "";
       setLastSuccessNotice(
-        `Analyzed ${json.analysisStats.evaluationBarsProcessed.toLocaleString()} eval + ${json.analysisStats.warmupBarsProcessed.toLocaleString()} warmup bars across ${json.fetchReport.totalChunks} chunk(s) in ${json.durationMs} ms • ${json.signals.length} ${sigWord} (${sourceLabel})`
+        `Analyzed ${json.analysisStats.evaluationBarsProcessed.toLocaleString()} eval + ${json.analysisStats.warmupBarsProcessed.toLocaleString()} warmup bars (${json.daysRequested}D ${json.instrument} ${json.mode}) across ${json.fetchReport.totalChunks} chunk(s) in ${json.durationMs} ms • ${json.signals.length} ${sigWord} (${appCount} approved • ${sourceLabel}${prunedSuffix})`
       );
 
       // Refresh full persisted SQLite Signal List & status
@@ -306,12 +518,93 @@ export function DeskDashboard() {
     }
   }
 
-  async function handleDecision(id: string, decision: HumanDecision) {
+  async function handleDeskScan() {
+    if (scanningDesk || analyzing) return;
+    setScanningDesk(true);
+    setFetchError(null);
+    setLastSuccessNotice(null);
+    try {
+      const scanBody = useCustomDates
+        ? {
+            startDate,
+            endDate,
+            source: sourceChoice,
+            forceRefresh,
+            autoApprovePolicy,
+          }
+        : {
+            days,
+            source: sourceChoice,
+            forceRefresh,
+            autoApprovePolicy,
+          };
+      const res = await fetch("/api/desk-scan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(scanBody),
+      });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || `Desk scan failed (HTTP ${res.status})`);
+      }
+      const scanJson = (await res.json()) as DeskScanResponse;
+      setDeskScanData(scanJson);
+      setPlaybookFilter("ALL");
+      setInboxScope("CURRENT_RUN");
+      setSelectedDossierId(null);
+      setPersistedOutcomes((prev) => ({ ...prev, ...scanJson.signalOutcomes }));
+      const scannedSignals = scanJson.allSignals ?? scanJson.recentSignals ?? [];
+      setDossiers((prev) => {
+        let next = prev;
+        for (const prof of scanJson.profiles) {
+          const profSignals = scannedSignals.filter(
+            (s) => s.instrument === prof.instrument && s.mode === prof.mode
+          );
+          next = replaceProfileDossiers(profSignals, next, prof.instrument, prof.mode);
+        }
+        return mergeDossiersById(scannedSignals, next);
+      });
+      if (scanJson.profileRuns) {
+        setRunsMetaByKey((prev) => {
+          const next = { ...prev };
+          for (const [k, pr] of Object.entries(scanJson.profileRuns!)) {
+            next[k] = {
+              key: pr.key,
+              sourceUsed: pr.sourceUsed,
+              fetchedAt: pr.fetchedAt,
+              durationMs: pr.durationMs,
+              barsAnalyzed: pr.barsAnalyzed,
+              daysRequested: pr.daysRequested,
+              liveSpread: pr.liveSpread,
+              fetchReport: pr.fetchReport,
+              analysisStats: pr.analysisStats,
+              candidateSummary: pr.candidateSummary,
+              portfolioSummary: pr.portfolioSummary,
+              approvedPortfolioSummary: pr.approvedPortfolioSummary,
+              signalOutcomes: pr.signalOutcomes,
+              signalIds: new Set(pr.signalIds),
+            };
+          }
+          return next;
+        });
+      }
+      setLastSuccessNotice(
+        `Full Desk Scan (${scanJson.daysRequested}D) complete in ${scanJson.durationMs} ms: ${scanJson.combinedSummary.totalSignals} signals (${scanJson.combinedSummary.approvedCount} approved • ${scanJson.combinedSummary.combinedScalpsPerDay.toFixed(2)} scalps/d, ${scanJson.combinedSummary.combinedSwingsPerDay.toFixed(2)} swings/d)`
+      );
+      await Promise.all([loadPersisted(), loadCachedView(instrument, mode, tf, true)]);
+    } catch (err) {
+      setFetchError(err instanceof Error ? err.message : "Failed to scan full desk.");
+    } finally {
+      setScanningDesk(false);
+    }
+  }
+
+  async function handleDecision(id: string, decision: HumanDecision, note?: string) {
     try {
       const res = await fetch(`/api/dossiers/${encodeURIComponent(id)}/decision`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decision }),
+        body: JSON.stringify({ decision, ...(note ? { note } : {}) }),
       });
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
@@ -322,6 +615,37 @@ export function DeskDashboard() {
       await loadPersisted();
     } catch {
       setFetchError("Network error while saving human veto decision.");
+    }
+  }
+
+  async function handleAutoTriage() {
+    if (triaging) return;
+    setTriaging(true);
+    setFetchError(null);
+    try {
+      const res = await fetch("/api/dossiers/auto-triage", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ policy: "AUTO_A_PLUS_A" }),
+      });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        setFetchError(errBody.error || `Auto-triage failed (HTTP ${res.status}).`);
+        return;
+      }
+      const data = (await res.json()) as {
+        approved: number;
+        vetoed: number;
+        leftPending: number;
+      };
+      setLastSuccessNotice(
+        `Auto-Triage complete: ${data.approved} approved, ${data.vetoed} vetoed, ${data.leftPending} left pending for review.`
+      );
+      await loadPersisted();
+    } catch {
+      setFetchError("Network error while running auto-triage.");
+    } finally {
+      setTriaging(false);
     }
   }
 
@@ -344,7 +668,85 @@ export function DeskDashboard() {
     }
   }
 
-  async function handleDownloadReport(format: "md" | "json" = "md") {
+  async function handleCleanupRecords(
+    action: "KEEP_RUN_SIGNALS" | "CLEAR_ALL_DOSSIERS" | "FULL_RESET",
+    scopeOverride?: { instrument?: Instrument; mode?: TradingMode }
+  ) {
+    if (cleaningBusy) return;
+    setCleaningBusy(true);
+    setFetchError(null);
+    setConfirmCleanupAction(null);
+    try {
+      const keepIds =
+        action === "KEEP_RUN_SIGNALS"
+          ? scopeOverride?.instrument && scopeOverride?.mode
+            ? Array.from(
+                runsMetaByKey[profileRunKey(scopeOverride.instrument, scopeOverride.mode)]
+                  ?.signalIds ?? []
+              )
+            : collectActiveRunKeepIds(runsMetaByKey)
+          : [];
+
+      const res = await fetch("/api/dossiers/cleanup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action,
+          keepIds,
+          ...(scopeOverride?.instrument ? { instrument: scopeOverride.instrument } : {}),
+          ...(scopeOverride?.mode ? { mode: scopeOverride.mode } : {}),
+          preserveManualOutcomes: false,
+        }),
+      });
+      if (!res.ok) {
+        const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errBody.error || `Cleanup failed (HTTP ${res.status})`);
+      }
+      const data = (await res.json()) as {
+        action: string;
+        deletedDossiers: number;
+        deletedCandles: number;
+        dossiers: TradeDossier[];
+        signalOutcomes: Record<string, ChartSignalOutcome>;
+        status: StatusPayload;
+      };
+
+      setDossiers(data.dossiers);
+      setPersistedOutcomes(data.signalOutcomes ?? {});
+      setStatus(data.status);
+      setSelectedDossierId(null);
+
+      if (action === "CLEAR_ALL_DOSSIERS" || action === "FULL_RESET") {
+        setRunsMetaByKey({});
+        setDeskScanData(null);
+      }
+      if (action === "FULL_RESET") {
+        setCandlesByTf({});
+        setEmaByTf({});
+        setSnapshot(null);
+      }
+
+      if (action === "FULL_RESET") {
+        setLastSuccessNotice(
+          `Full reset complete: removed ${data.deletedDossiers} saved record(s) and ${data.deletedCandles.toLocaleString()} cached 1m bars. Click Fetch & Analyze for a fresh Finage pull.`
+        );
+      } else if (action === "CLEAR_ALL_DOSSIERS") {
+        setLastSuccessNotice(
+          `Cleared ${data.deletedDossiers} saved dossier record(s) from SQLite Ledger.`
+        );
+      } else {
+        setLastSuccessNotice(
+          `Cleaned ${data.deletedDossiers} stale record(s) outside active run (kept ${data.dossiers.length}).`
+        );
+      }
+    } catch (err) {
+      setFetchError(err instanceof Error ? err.message : "Failed to clean old records.");
+    } finally {
+      setCleaningBusy(false);
+    }
+  }
+
+  async function handleDownloadReport(format: "md" | "json" | "csv" = "md") {
     if (downloadingReport) return;
     setDownloadingReport(format);
     setFetchError(null);
@@ -377,14 +779,186 @@ export function DeskDashboard() {
   }
 
   const activeCandles = candlesByTf[tf] ?? [];
-  const activeRunKey = `${instrument}:${mode}`;
-  const currentRunMeta = lastRunMeta?.key === activeRunKey ? lastRunMeta : null;
+  const activeRunKey = profileRunKey(instrument, mode);
+  const currentRunMeta = runsMetaByKey[activeRunKey] ?? null;
   const cachedStatusRun = status?.runs?.[activeRunKey];
 
-  const filteredDossiers = useMemo(
-    () => dossiers.filter((d) => d.instrument === instrument),
-    [dossiers, instrument]
+  const mergedOutcomes = useMemo(
+    () => ({
+      ...persistedOutcomes,
+      ...(currentRunMeta?.signalOutcomes ?? {}),
+    }),
+    [persistedOutcomes, currentRunMeta]
   );
+
+  // Dynamically recompute latest-run All vs Approved summaries whenever decisions/overrides/outcomes change
+  const { liveAllSummary, liveApprovedSummary } = useMemo(() => {
+    if (!currentRunMeta) {
+      return { liveAllSummary: null, liveApprovedSummary: null };
+    }
+    const compute = (list: TradeDossier[]): PortfolioSummaryStats => {
+      let wins = 0;
+      let losses = 0;
+      let breakevens = 0;
+      let grossWinR = 0;
+      let grossLossR = 0;
+      let skippedWhileBusy = 0;
+      let unfilled = 0;
+      let openAtEnd = 0;
+      let limitOrdersPlaced = 0;
+      let limitOrdersFilled = 0;
+
+      for (const d of list) {
+        const o = mergedOutcomes[d.id];
+        const isManualClosed =
+          d.outcome === "WIN" || d.outcome === "LOSS" || d.outcome === "BREAKEVEN";
+        const isLimit = (d.entryType ?? "MARKET") === "LIMIT";
+
+        if (isManualClosed) {
+          const r = d.realizedR ?? 0;
+          if (d.outcome === "WIN") {
+            wins += 1;
+            if (r > 0) grossWinR += r;
+          } else if (d.outcome === "LOSS") {
+            losses += 1;
+            if (r < 0) grossLossR += Math.abs(r);
+          } else {
+            breakevens += 1;
+            if (r > 0) grossWinR += r;
+            else if (r < 0) grossLossR += Math.abs(r);
+          }
+          if (isLimit) {
+            limitOrdersPlaced += 1;
+            limitOrdersFilled += 1;
+          }
+          continue;
+        }
+        if (!o) continue;
+        if (o.simStatus === "SKIPPED_WHILE_BUSY") {
+          skippedWhileBusy += 1;
+        } else if (o.simStatus === "UNFILLED") {
+          unfilled += 1;
+          if (isLimit) limitOrdersPlaced += 1;
+        } else if (o.simStatus === "OPEN_AT_END") {
+          openAtEnd += 1;
+          if (isLimit) {
+            limitOrdersPlaced += 1;
+            if (o.fillTime !== null) limitOrdersFilled += 1;
+          }
+        } else if (o.simStatus === "WIN" && o.netR !== null) {
+          wins += 1;
+          if (o.netR >= 0) grossWinR += o.netR;
+          else grossLossR += Math.abs(o.netR);
+          if (isLimit) {
+            limitOrdersPlaced += 1;
+            limitOrdersFilled += 1;
+          }
+        } else if (o.simStatus === "LOSS" && o.netR !== null) {
+          losses += 1;
+          if (o.netR <= 0) grossLossR += Math.abs(o.netR);
+          else grossWinR += o.netR;
+          if (isLimit) {
+            limitOrdersPlaced += 1;
+            limitOrdersFilled += 1;
+          }
+        } else if (o.simStatus === "BREAKEVEN") {
+          breakevens += 1;
+          if (o.netR !== null) {
+            if (o.netR >= 0) grossWinR += o.netR;
+            else grossLossR += Math.abs(o.netR);
+          }
+          if (isLimit) {
+            limitOrdersPlaced += 1;
+            limitOrdersFilled += 1;
+          }
+        }
+      }
+
+      const closedTrades = wins + losses + breakevens;
+      const totalNetR = grossWinR - grossLossR;
+      return {
+        closedTrades,
+        wins,
+        losses,
+        breakevens,
+        winRatePct: closedTrades > 0 ? Number(((wins / closedTrades) * 100).toFixed(1)) : 0,
+        expectancyR: closedTrades > 0 ? Number((totalNetR / closedTrades).toFixed(3)) : 0,
+        profitFactor:
+          grossLossR > 0 ? Number((grossWinR / grossLossR).toFixed(2)) : grossWinR > 0 ? 99 : 0,
+        totalNetR: Number(totalNetR.toFixed(2)),
+        limitOrdersPlaced,
+        limitOrdersFilled,
+        limitFillRatePct:
+          limitOrdersPlaced > 0
+            ? Number(((limitOrdersFilled / limitOrdersPlaced) * 100).toFixed(1))
+            : null,
+        skippedWhileBusy,
+        unfilled,
+        openAtEnd,
+      };
+    };
+
+    const runSignals = dossiers.filter((d) => currentRunMeta.signalIds.has(d.id));
+    if (runSignals.length === 0) {
+      return {
+        liveAllSummary: currentRunMeta.portfolioSummary ?? null,
+        liveApprovedSummary: currentRunMeta.approvedPortfolioSummary ?? null,
+      };
+    }
+    return {
+      liveAllSummary: compute(runSignals),
+      liveApprovedSummary: compute(runSignals.filter((d) => d.decision === "APPROVED")),
+    };
+  }, [currentRunMeta, dossiers, mergedOutcomes]);
+
+  const inboxPartition = useMemo(
+    () =>
+      selectInboxDossiers({
+        dossiers,
+        instrument,
+        mode,
+        activeRunSignalIds: currentRunMeta ? currentRunMeta.signalIds : null,
+        inboxScope,
+      }),
+    [dossiers, instrument, mode, currentRunMeta, inboxScope]
+  );
+
+  const scopedDossiers = inboxPartition.visibleBase;
+
+  const playbookStats = useMemo(() => {
+    const ids: PlaybookId[] = [
+      "TREND_VALUE_PULLBACK",
+      "SESSION_BOS_CONTINUATION",
+      "RANGE_SWEEP_REVERSION",
+    ];
+    const stats: Record<PlaybookId, { count: number; closed: number; wins: number; wr: number }> = {
+      TREND_VALUE_PULLBACK: { count: 0, closed: 0, wins: 0, wr: 0 },
+      SESSION_BOS_CONTINUATION: { count: 0, closed: 0, wins: 0, wr: 0 },
+      RANGE_SWEEP_REVERSION: { count: 0, closed: 0, wins: 0, wr: 0 },
+    };
+    for (const d of scopedDossiers) {
+      const pb = (d.playbookId ?? d.setupArchetype) as PlaybookId | undefined;
+      if (!pb || !stats[pb]) continue;
+      stats[pb].count += 1;
+      const o = mergedOutcomes[d.id];
+      if (o && (o.simStatus === "WIN" || o.simStatus === "LOSS" || o.simStatus === "BREAKEVEN")) {
+        stats[pb].closed += 1;
+        if (o.simStatus === "WIN") stats[pb].wins += 1;
+      }
+    }
+    for (const id of ids) {
+      stats[id].wr =
+        stats[id].closed > 0 ? Number(((stats[id].wins / stats[id].closed) * 100).toFixed(0)) : 0;
+    }
+    return { total: scopedDossiers.length, byId: stats };
+  }, [scopedDossiers, mergedOutcomes]);
+
+  const filteredDossiers = useMemo(() => {
+    if (playbookFilter === "ALL") return scopedDossiers;
+    return scopedDossiers.filter((d) => (d.playbookId ?? d.setupArchetype) === playbookFilter);
+  }, [scopedDossiers, playbookFilter]);
+
+  const chartDossiers = filteredDossiers;
 
   const selectedDossier = useMemo(
     () => dossiers.find((d) => d.id === selectedDossierId) ?? null,
@@ -401,6 +975,17 @@ export function DeskDashboard() {
   const displayedAnalysisStats = currentRunMeta?.analysisStats ?? cachedStatusRun?.analysisStats ?? null;
   const displayedCandidateSummary =
     currentRunMeta?.candidateSummary ?? cachedStatusRun?.candidateSummary ?? null;
+  const activeKeepIds = useMemo(
+    () => collectActiveRunKeepIds(runsMetaByKey),
+    [runsMetaByKey]
+  );
+  const displayedLatestBarTime = useMemo(() => {
+    if (currentRunMeta?.latestCandleTime) return currentRunMeta.latestCandleTime;
+    const c1 = candlesByTf["1m"];
+    if (c1 && c1.length > 0) return c1[c1.length - 1].time;
+    if (activeCandles.length > 0) return activeCandles[activeCandles.length - 1].time;
+    return null;
+  }, [currentRunMeta, candlesByTf, activeCandles]);
 
   return (
     <div className="mx-auto max-w-[1480px] space-y-5 p-4 md:p-6">
@@ -472,18 +1057,41 @@ export function DeskDashboard() {
         </div>
       )}
 
-      {!initialLoading && status && !status.hasFinageKey && (
-        <div className="flex items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2 text-xs text-sky-200">
-          <Info className="h-4 w-4 shrink-0 text-sky-400" />
-          <span>
-            <strong>Demo Simulation Mode active.</strong> To pull live Finage market data, add{" "}
-            <code className="rounded bg-sky-950/80 px-1.5 py-0.5 font-mono text-[11px] text-sky-300">
-              FINAGE_API_KEY
-            </code>{" "}
-            in <strong>Settings → Secrets</strong> and refresh.
-          </span>
-        </div>
-      )}
+      {!initialLoading && status && !status.hasFinageKey && (() => {
+        const cachedXau = status.cachedInstruments?.XAUUSD;
+        const cachedBtc = status.cachedInstruments?.BTCUSD;
+        const activeCached = status.cachedInstruments?.[instrument];
+        return (
+          <div className="flex items-center gap-2 rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-2 text-xs text-sky-200">
+            <Info className="h-4 w-4 shrink-0 text-sky-400" />
+            <span>
+              {(activeCached?.barCount ?? 0) > 0 ? (
+                <>
+                  <strong>Real Finage SQLite Cache Ready ({instrument}):</strong>{" "}
+                  {activeCached!.barCount.toLocaleString()} closed 1m bars ({activeCached!.firstIso} →{" "}
+                  {activeCached!.lastIso}).{" "}
+                </>
+              ) : (
+                <>
+                  <strong>
+                    No live{" "}
+                    <code className="rounded bg-sky-950/80 px-1.5 py-0.5 font-mono text-[11px] text-sky-300">
+                      FINAGE_API_KEY
+                    </code>{" "}
+                    &amp; 0 cached {instrument} bars:
+                  </strong>{" "}
+                  AUTO uses synthetic Demo candles for {instrument}
+                  {(cachedXau?.barCount ?? 0) > 0 && (cachedBtc?.barCount ?? 0) === 0
+                    ? ` (real SQLite Finage cache is available for XAUUSD: ${cachedXau!.barCount.toLocaleString()} bars).`
+                    : "."}
+                </>
+              )}{" "}
+              Add <code className="rounded bg-sky-950/80 px-1.5 py-0.5 font-mono text-[11px] text-sky-300">FINAGE_API_KEY</code> in{" "}
+              <strong>Settings → Secrets</strong> to pull new live bars.
+            </span>
+          </div>
+        );
+      })()}
 
       {/* On-Demand Control Toolbar */}
       <section className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
@@ -496,6 +1104,7 @@ export function DeskDashboard() {
                 type="button"
                 onClick={() => {
                   setInstrument(inst);
+                  setPlaybookFilter("ALL");
                   setSelectedDossierId(null);
                   void loadCachedView(inst, mode, tf, true);
                 }}
@@ -512,27 +1121,70 @@ export function DeskDashboard() {
             <div className="mx-0.5 h-5 w-px bg-zinc-800" />
 
             {/* Mode */}
-            {(["SCALP", "SWING"] as TradingMode[]).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => {
-                  const defaultTf: Timeframe = m === "SCALP" ? "5m" : "15m";
-                  setMode(m);
-                  setTf(defaultTf);
-                  setDays(m === "SCALP" ? 7 : 14);
-                  setSelectedDossierId(null);
-                  void loadCachedView(instrument, m, defaultTf, true);
-                }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  mode === m
-                    ? "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
-                    : "bg-zinc-900 text-zinc-400 hover:text-zinc-200"
-                }`}
-              >
-                {m} <span className="text-[10px] opacity-75">{m === "SCALP" ? "(15m/5m)" : "(1h/15m)"}</span>
-              </button>
-            ))}
+            {(["SCALP", "SWING"] as TradingMode[]).map((m) => {
+              const prof =
+                m === "SCALP"
+                  ? resolveScalpProfile(instrument, scalpVariant)
+                  : getProductionProfile(instrument, m);
+              const isSelected = mode === m;
+              const isRetired = prof.status === "RETIRED_RESEARCH_ONLY";
+              const isValidated =
+                prof.status === "V4_VALIDATED" || prof.status === "HIGH_WR_ACTIVE";
+              return (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => {
+                    const defaultTf: Timeframe =
+                      m === "SCALP"
+                        ? scalpVariant.startsWith("HIGH_WR_15M")
+                          ? "15m"
+                          : "5m"
+                        : "15m";
+                    setMode(m);
+                    setTf(defaultTf);
+                    setPlaybookFilter("ALL");
+                    setSelectedDossierId(null);
+                    void loadCachedView(instrument, m, defaultTf, true);
+                  }}
+                  className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    isSelected
+                      ? isRetired
+                        ? "border border-amber-500/40 bg-amber-500/15 text-amber-200"
+                        : isValidated
+                        ? "border border-emerald-500/45 bg-emerald-500/20 text-emerald-200"
+                        : m === "SCALP"
+                        ? "border border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
+                        : "border border-emerald-500/40 bg-emerald-500/20 text-emerald-300"
+                      : "bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  <span>
+                    {m}{" "}
+                    <span className="text-[10px] opacity-75">
+                      {m === "SCALP"
+                        ? scalpVariant.startsWith("HIGH_WR_15M")
+                          ? "(15m v3)"
+                          : "(15m → 5m • v4)"
+                        : "(1h → 15m • v4)"}
+                    </span>
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold tracking-wide ${
+                      isRetired
+                        ? "bg-amber-500/20 text-amber-300"
+                        : isValidated
+                        ? "bg-emerald-500/25 text-emerald-300"
+                        : m === "SCALP"
+                        ? "bg-cyan-500/20 text-cyan-300"
+                        : "bg-emerald-500/20 text-emerald-300"
+                    }`}
+                  >
+                    {prof.badgeLabel}
+                  </span>
+                </button>
+              );
+            })}
 
             <div className="mx-0.5 h-5 w-px bg-zinc-800" />
 
@@ -571,6 +1223,26 @@ export function DeskDashboard() {
 
             <div className="mx-0.5 h-5 w-px bg-zinc-800" />
 
+            {/* Desk Auto-Approval Policy Toggle */}
+            <button
+              type="button"
+              onClick={() =>
+                setAutoApprovePolicy((prev) =>
+                  prev === "AUTO_A_PLUS_A" ? "MANUAL_ONLY" : "AUTO_A_PLUS_A"
+                )
+              }
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                autoApprovePolicy === "AUTO_A_PLUS_A"
+                  ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
+                  : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+              }`}
+              title="Auto-approve Grade A+/A setups, auto-veto Grade C/NEUTRAL_RANGE, hold Grade B for review"
+            >
+              {autoApprovePolicy === "AUTO_A_PLUS_A"
+                ? "Auto-Approve A+/A: ON"
+                : "Desk Policy: Manual Only"}
+            </button>
+
             {/* Source */}
             <label className="flex items-center gap-1.5 text-xs text-zinc-400">
               Source
@@ -580,7 +1252,13 @@ export function DeskDashboard() {
                 className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200"
               >
                 <option value="AUTO">
-                  Auto ({status?.hasFinageKey ? "Finage Live" : "Demo — key unset"})
+                  Auto (
+                  {status?.hasFinageKey
+                    ? "Finage Live"
+                    : (status?.cachedInstruments?.[instrument]?.barCount ?? 0) > 0
+                    ? "Cached Finage / Demo"
+                    : "Demo — key unset"}
+                  )
                 </option>
                 <option value="DEMO">Demo</option>
               </select>
@@ -597,8 +1275,8 @@ export function DeskDashboard() {
             </label>
           </div>
 
-          {/* Primary Fetch & Analyze Button */}
-          <div className="flex flex-wrap items-center gap-3">
+          {/* Primary Fetch & Analyze + Scan Full Desk Buttons */}
+          <div className="flex flex-wrap items-center gap-2.5">
             {displayedFetchedAt && (
               <div className="text-right font-mono text-[11px] text-zinc-500">
                 <div>
@@ -612,8 +1290,22 @@ export function DeskDashboard() {
 
             <button
               type="button"
+              onClick={() => void handleDeskScan()}
+              disabled={scanningDesk || analyzing}
+              className="flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-semibold text-cyan-200 shadow-sm transition hover:bg-cyan-500/25 disabled:opacity-60"
+            >
+              {scanningDesk ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Radar className="h-4 w-4" />
+              )}
+              {scanningDesk ? "Scanning XAU + BTC..." : "Scan Full Desk (XAU + BTC)"}
+            </button>
+
+            <button
+              type="button"
               onClick={() => void handleFetchAndAnalyze()}
-              disabled={analyzing}
+              disabled={analyzing || scanningDesk}
               className="flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 disabled:opacity-60"
             >
               {analyzing ? (
@@ -625,6 +1317,100 @@ export function DeskDashboard() {
             </button>
           </div>
         </div>
+
+        {/* SCALP Engine Switcher + Honest Lab / v4 Banner */}
+        {mode === "SCALP" && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <span className="text-zinc-500">SCALP Engine:</span>
+              {(
+                [
+                  { id: "V4_MULTI_PLAYBOOK_5M", label: "v4 Multi-Playbook 5m (Default)" },
+                  { id: "HIGH_WR_15M_PULLBACK", label: "v3 15m Pullback" },
+                  { id: "HYBRID_DUAL_SCALP", label: "v2 Legacy (5m)" },
+                  { id: "EXTERNAL_SWEEP_V1", label: "V1 Retired" },
+                ] as { id: ScalpModel; label: string }[]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setScalpVariant(opt.id);
+                    if (opt.id.startsWith("HIGH_WR_15M")) {
+                      setTf("15m");
+                    } else {
+                      setTf("5m");
+                    }
+                  }}
+                  className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                    scalpVariant === opt.id
+                      ? opt.id === "EXTERNAL_SWEEP_V1"
+                        ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
+                        : opt.id === "V4_MULTI_PLAYBOOK_5M" || opt.id === "HIGH_WR_15M_PULLBACK"
+                        ? "border-emerald-500/45 bg-emerald-500/20 text-emerald-200"
+                        : "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            {scalpVariant === "EXTERNAL_SWEEP_V1" ? (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200"
+              >
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>
+                  <strong>V1 RETIRED</strong> — External session-extreme fades showed negative
+                  expectancy on 5m scalps. Switch to <strong>v4 Multi-Playbook 5m (Default)</strong> or{" "}
+                  <strong>SWING</strong>.
+                </span>
+              </div>
+            ) : scalpVariant === "V4_MULTI_PLAYBOOK_5M" ? (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-100"
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-300" />
+                <span>
+                  <strong>V4 MULTI-PLAYBOOK 5M</strong> — True 15m context + 5m execution across
+                  pruned non-overlapping playbooks (P1 Trend Value Pullback + P3 Range Sweep
+                  Reversion on XAUUSD, MARKET next-open / HYBRID chase-cap, 1.25R–1.35R target) with
+                  Desk Psychology v4. Benchmark via{" "}
+                  <code className="font-mono">npm run ablate:v4 -- --days=90</code>.
+                </span>
+              </div>
+            ) : scalpVariant === "HIGH_WR_15M_PULLBACK" || scalpVariant === "HIGH_WR_15M_DUAL" ? (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3.5 py-2 text-xs text-cyan-100"
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0 text-cyan-300" />
+                <span>
+                  <strong>
+                    {scalpVariant === "HIGH_WR_15M_PULLBACK" ? "HIGH-WR 15M v3" : "HIGH-WR DUAL LAB"}
+                  </strong>{" "}
+                  — Legacy 1H+15m EMA20/50 trend-value pullbacks (low cadence). Switch to{" "}
+                  <strong>v4 Multi-Playbook 5m</strong> for full 15m→5m scalp cadence.
+                </span>
+              </div>
+            ) : (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3.5 py-2 text-xs text-cyan-100"
+              >
+                <Info className="h-4 w-4 shrink-0 text-cyan-300" />
+                <span>
+                  <strong>SCALP V2 LEGACY</strong> — 5m FVG + Tight Reversal comparison mode (1.8R LIMIT). Switch to{" "}
+                  <strong>v4 Multi-Playbook 5m</strong> for Multi-Playbook Regime-Adaptive execution.
+                </span>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Expandable Custom UTC Date Range Picker */}
         {useCustomDates && (
@@ -653,7 +1439,7 @@ export function DeskDashboard() {
               />
             </label>
             <span className="text-[11px] text-zinc-500">
-              Includes automatic +{mode === "SCALP" ? 4 : 10}d indicator warmup
+              Includes automatic +{mode === "SCALP" ? 6 : 10}d indicator warmup
             </span>
           </div>
         )}
@@ -716,6 +1502,70 @@ export function DeskDashboard() {
             </span>
           </div>
         </div>
+
+        {/* Live Desk Psychology & Regime Telemetry Strip */}
+        {snapshot?.psychology && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-zinc-800/90 bg-zinc-900/60 px-3 py-2 text-xs">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="flex items-center gap-1.5 font-medium text-zinc-300">
+                <Brain className="h-3.5 w-3.5 text-cyan-400" />
+                Desk State:
+              </span>
+              <span
+                className={`rounded px-2 py-0.5 font-mono text-[11px] font-semibold ${
+                  snapshot.psychology.mentalState === "CALM"
+                    ? "bg-emerald-500/15 text-emerald-300"
+                    : snapshot.psychology.mentalState.includes("LOCK")
+                    ? "bg-rose-500/15 text-rose-300"
+                    : "bg-amber-500/15 text-amber-300"
+                }`}
+              >
+                {snapshot.psychology.mentalState}
+              </span>
+              <span className="font-mono text-[11px] text-zinc-300">
+                Stack: <strong className="text-cyan-300">{snapshot.psychology.trendStack}</strong>
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-zinc-400">
+              <span>
+                Trades/Day: <strong className="text-zinc-200">{snapshot.psychology.tradesToday}/4</strong>
+              </span>
+              <span>
+                Day PnL:{" "}
+                <strong
+                  className={
+                    snapshot.psychology.dailyPnlR >= 0 ? "text-emerald-400" : "text-rose-400"
+                  }
+                >
+                  {snapshot.psychology.dailyPnlR >= 0 ? "+" : ""}
+                  {snapshot.psychology.dailyPnlR.toFixed(2)}R
+                </strong>
+              </span>
+              <span>
+                Streak: <strong className="text-zinc-200">{snapshot.psychology.consecutiveLosses}L</strong>
+              </span>
+              <span>
+                ADR:{" "}
+                <strong className="text-zinc-200">
+                  {(snapshot.psychology.adrUsedPct * 100).toFixed(0)}%
+                </strong>
+              </span>
+              <span>
+                15m EMA20:{" "}
+                <strong className="text-zinc-200">
+                  {snapshot.psychology.ema20DistAtr !== null
+                    ? `${snapshot.psychology.ema20DistAtr.toFixed(2)} ATR`
+                    : "-"}
+                </strong>
+              </span>
+              <span>
+                Psych Blocked:{" "}
+                <strong className="text-amber-300">{snapshot.psychology.totalBlocked}</strong>
+              </span>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Live Fetch & Analyze Progress Banner */}
@@ -790,6 +1640,14 @@ export function DeskDashboard() {
               <span>
                 {displayedFetchReport.analysisStartIso} → {displayedFetchReport.analysisEndIso}
               </span>
+              {displayedLatestBarTime && (
+                <span
+                  className="rounded bg-zinc-900 px-1.5 py-0.5 text-zinc-300"
+                  title="Latest closed candle timestamp in this analyzed dataset (UTC)"
+                >
+                  Last bar {new Date(displayedLatestBarTime).toISOString().slice(0, 16).replace("T", " ")}Z
+                </span>
+              )}
               <span>{displayedDuration ?? 0} ms</span>
               <button
                 type="button"
@@ -813,16 +1671,15 @@ export function DeskDashboard() {
               >
                 {downloadingReport === "json" ? "..." : ".json"}
               </button>
-              {lastSuccessNotice && (
-                <button
-                  type="button"
-                  onClick={() => setLastSuccessNotice(null)}
-                  aria-label="Dismiss run summary"
-                  className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => void handleDownloadReport("csv")}
+                disabled={downloadingReport !== null}
+                title="Download spreadsheet-ready CSV of every trade"
+                className="rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-1 font-mono text-[11px] text-sky-300 transition hover:border-sky-400 hover:bg-sky-500/20 disabled:opacity-60"
+              >
+                {downloadingReport === "csv" ? "..." : ".csv"}
+              </button>
             </div>
           </div>
 
@@ -838,12 +1695,163 @@ export function DeskDashboard() {
           )}
 
           {lastSuccessNotice && !fetchError && (
-            <div className="flex items-center gap-1.5 text-[11px] text-emerald-300/90">
-              <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-              <span>{lastSuccessNotice}</span>
+            <div className="flex items-center justify-between gap-2 text-[11px] text-emerald-300/90">
+              <div className="flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span>{lastSuccessNotice}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLastSuccessNotice(null)}
+                aria-label="Dismiss run summary"
+                className="rounded p-0.5 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
             </div>
           )}
         </div>
+      )}
+
+      {/* Unified Multi-Asset Daily Desk Cadence Card (from Scan Full Desk) */}
+      {deskScanData && (
+        <section className="space-y-3 rounded-xl border border-cyan-500/30 bg-zinc-950/85 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Radar className="h-4 w-4 text-cyan-400" />
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-zinc-100">
+                Daily Desk Cadence ({deskScanData.daysRequested}D Multi-Asset • XAUUSD + BTCUSD)
+              </h2>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-zinc-400">
+              <span>
+                Scalps/Day:{" "}
+                <strong className="text-cyan-300">
+                  {deskScanData.combinedSummary.combinedScalpsPerDay.toFixed(2)}
+                </strong>{" "}
+                ({deskScanData.combinedSummary.combinedScalpFilledPerDay.toFixed(2)} filled)
+              </span>
+              <span>
+                Swings/Day:{" "}
+                <strong className="text-emerald-300">
+                  {deskScanData.combinedSummary.combinedSwingsPerDay.toFixed(2)}
+                </strong>{" "}
+                ({deskScanData.combinedSummary.combinedSwingFilledPerDay.toFixed(2)} filled)
+              </span>
+              <span>
+                Approved:{" "}
+                <strong className="text-zinc-100">
+                  {deskScanData.combinedSummary.approvedCount}/{deskScanData.combinedSummary.totalSignals}
+                </strong>
+              </span>
+              <span>
+                WR%:{" "}
+                <strong className="text-emerald-400">
+                  {deskScanData.combinedSummary.winRatePct.toFixed(1)}%
+                </strong>
+              </span>
+              <span>
+                Net R:{" "}
+                <strong
+                  className={
+                    deskScanData.combinedSummary.totalNetR >= 0
+                      ? "text-emerald-400"
+                      : "text-rose-400"
+                  }
+                >
+                  {deskScanData.combinedSummary.totalNetR >= 0 ? "+" : ""}
+                  {deskScanData.combinedSummary.totalNetR.toFixed(2)}R
+                </strong>
+              </span>
+              <span>
+                PF:{" "}
+                <strong className="text-zinc-100">
+                  {deskScanData.combinedSummary.profitFactor.toFixed(2)}
+                </strong>
+              </span>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {deskScanData.profiles.map((p) => (
+              <button
+                key={p.key}
+                type="button"
+                onClick={() => {
+                  const nextTf: Timeframe = p.mode === "SCALP" ? "5m" : "15m";
+                  setInstrument(p.instrument);
+                  setMode(p.mode);
+                  setTf(nextTf);
+                  setPlaybookFilter("ALL");
+                  setSelectedDossierId(null);
+                  void loadCachedView(p.instrument, p.mode, nextTf, true);
+                }}
+                className={`rounded-lg border p-2.5 text-left transition ${
+                  instrument === p.instrument && mode === p.mode
+                    ? "border-cyan-500/60 bg-cyan-500/10"
+                    : "border-zinc-800 bg-zinc-900/60 hover:border-zinc-700"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="font-mono text-xs font-semibold text-zinc-100">
+                    {p.instrument} {p.mode}
+                  </span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-mono text-[9px] font-semibold ${
+                      p.sourceUsed === "FINAGE_REST"
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : "bg-amber-500/15 text-amber-300"
+                    }`}
+                  >
+                    {p.sourceUsed === "FINAGE_REST" ? "FINAGE" : "DEMO"}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-zinc-400">
+                  <span>
+                    {p.signalsTotal} sig ({p.signalsPerDay.toFixed(2)}/d)
+                  </span>
+                  <span className="text-zinc-200">{p.winRatePct.toFixed(1)}% WR</span>
+                  <span className={p.totalNetR >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                    {p.totalNetR >= 0 ? "+" : ""}
+                    {p.totalNetR.toFixed(2)}R
+                  </span>
+                </div>
+              </button>
+            ))}
+          </div>
+
+          {deskScanData.recentSignals.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              <span className="text-[11px] text-zinc-500">Latest Cross-Asset Signals:</span>
+              {deskScanData.recentSignals.slice(0, 6).map((sig) => (
+                <button
+                  key={sig.id}
+                  type="button"
+                  onClick={() => {
+                    const nextTf: Timeframe = sig.triggerTimeframe;
+                    setInstrument(sig.instrument);
+                    setMode(sig.mode);
+                    setTf(nextTf);
+                    setPlaybookFilter("ALL");
+                    setSelectedDossierId(sig.id);
+                    void loadCachedView(sig.instrument, sig.mode, nextTf, true);
+                  }}
+                  className="flex items-center gap-1 rounded border border-zinc-800 bg-zinc-900/80 px-2 py-0.5 font-mono text-[10px] text-zinc-300 transition hover:border-cyan-500/50 hover:text-white"
+                >
+                  <span
+                    className={sig.direction === "LONG" ? "text-emerald-400" : "text-rose-400"}
+                  >
+                    {sig.direction === "LONG" ? "▲" : "▼"}
+                  </span>
+                  <span>
+                    {sig.instrument} {sig.mode}
+                  </span>
+                  {sig.setupGrade && <span className="text-zinc-400">[{sig.setupGrade}]</span>}
+                </button>
+              ))}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Armed Sweep Alert Banner */}
@@ -869,13 +1877,107 @@ export function DeskDashboard() {
       {/* Main Grid: Chart + Signal List (Layer 4 Human Veto Desk) */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="space-y-4 lg:col-span-8">
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-zinc-500">Markers:</span>
+                <button
+                  type="button"
+                  onClick={() => setMarkersFilter("ALL")}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                    markersFilter === "ALL"
+                      ? "bg-zinc-200 text-zinc-950"
+                      : "bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                >
+                  All Signals
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMarkersFilter("APPROVED_ONLY")}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-medium transition ${
+                    markersFilter === "APPROVED_ONLY"
+                      ? "bg-emerald-500/25 text-emerald-200 border border-emerald-500/40"
+                      : "bg-zinc-900 text-zinc-400 hover:text-zinc-200 border border-transparent"
+                  }`}
+                >
+                  Approved Only
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowEmas((prev) => !prev)}
+                  className={`rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium transition ${
+                    showEmas
+                      ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-500 hover:text-zinc-200"
+                  }`}
+                  title="Toggle causal EMA 20 (cyan) and EMA 50 (violet) overlays"
+                >
+                  EMA 20/50: {showEmas ? "ON" : "OFF"}
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-zinc-500">
+                <span className="text-emerald-400">✓ WIN</span>
+                <span className="text-rose-400">✕ LOSS</span>
+                <span className="text-slate-300">BE</span>
+                <span className="text-cyan-300">● LIVE [A+]</span>
+                <span>UNFILLED / VETOED</span>
+              </div>
+            </div>
+
+            {/* Playbook Filter & WR% Breakdown Pill Bar */}
+            <div className="flex flex-wrap items-center gap-1.5 text-xs">
+              <span className="text-[11px] text-zinc-500">Playbooks:</span>
+              <button
+                type="button"
+                onClick={() => setPlaybookFilter("ALL")}
+                className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition ${
+                  playbookFilter === "ALL"
+                    ? "border-zinc-500 bg-zinc-200 font-semibold text-zinc-950"
+                    : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                All Playbooks ({playbookStats.total})
+              </button>
+              {(
+                [
+                  { id: "TREND_VALUE_PULLBACK", label: "P1 Pullback" },
+                  { id: "SESSION_BOS_CONTINUATION", label: "P2 Session BOS" },
+                  { id: "RANGE_SWEEP_REVERSION", label: "P3 Range Sweep" },
+                ] as { id: PlaybookId; label: string }[]
+              ).map((pb) => {
+                const st = playbookStats.byId[pb.id];
+                const isActive = playbookFilter === pb.id;
+                return (
+                  <button
+                    key={pb.id}
+                    type="button"
+                    onClick={() => setPlaybookFilter(isActive ? "ALL" : pb.id)}
+                    className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition ${
+                      isActive
+                        ? "border-cyan-500/50 bg-cyan-500/20 text-cyan-200 font-semibold"
+                        : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                    }`}
+                  >
+                    {pb.label} ({st.count}
+                    {st.closed > 0 ? ` • ${st.wr}% WR` : ""})
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           <PriceChart
             candles={activeCandles}
+            emaSeries={emaByTf[tf] ?? null}
+            showEmas={showEmas}
             timeframe={tf}
             resetKey={`${instrument}:${mode}:${tf}:${displayedFetchedAt ?? 0}`}
             magnets={snapshot?.magnets ?? []}
-            dossiers={filteredDossiers}
+            dossiers={chartDossiers}
             selectedDossier={selectedDossier}
+            signalOutcomes={mergedOutcomes}
+            markersFilter={markersFilter}
             emptyCta={`Select ${instrument} (${mode}) and click Fetch & Analyze to pull candles and run 4-Layer analysis.`}
             loading={analyzing}
             loadingLabel={`Analyzing ${instrument} (${mode})`}
@@ -903,40 +2005,244 @@ export function DeskDashboard() {
             </div>
           )}
 
-          {/* Journal Summary Comparison */}
+          {/* Side-by-Side Latest Run: All Emitted Signals vs Approved Signals Only */}
+          {liveAllSummary && liveApprovedSummary && (
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-xl border border-zinc-800 bg-zinc-950/80 p-3.5">
+                <div className="flex items-center justify-between text-[11px] font-medium text-zinc-400">
+                  <span>
+                    All Emitted Signals ({currentRunMeta?.daysRequested ?? days}D {instrument} {mode})
+                  </span>
+                  <span className="font-mono text-[10px] text-zinc-500">
+                    Exp {liveAllSummary.expectancyR >= 0 ? "+" : ""}
+                    {liveAllSummary.expectancyR.toFixed(3)}R
+                  </span>
+                </div>
+                <div className="mt-1.5 grid grid-cols-4 gap-2 font-mono text-xs">
+                  <div>
+                    <div className="text-[10px] text-zinc-500">Closed</div>
+                    <div className="text-sm font-bold text-zinc-100">
+                      {liveAllSummary.closedTrades}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-zinc-500">WR%</div>
+                    <div className="text-sm font-bold text-zinc-100">
+                      {liveAllSummary.winRatePct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-zinc-500">Net R</div>
+                    <div
+                      className={`text-sm font-bold ${
+                        liveAllSummary.totalNetR >= 0
+                          ? "text-emerald-400"
+                          : "text-rose-400"
+                      }`}
+                    >
+                      {liveAllSummary.totalNetR >= 0 ? "+" : ""}
+                      {liveAllSummary.totalNetR.toFixed(2)}R
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-zinc-500">PF</div>
+                    <div className="text-sm font-bold text-zinc-100">
+                      {liveAllSummary.profitFactor.toFixed(2)}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-1.5 font-mono text-[10px] text-zinc-500">
+                  {liveAllSummary.wins}W / {liveAllSummary.losses}L
+                  {(liveAllSummary.breakevens ?? 0) > 0 ? ` / ${liveAllSummary.breakevens}BE` : ""} •{" "}
+                  {liveAllSummary.unfilled} unfilled • {liveAllSummary.skippedWhileBusy} busy
+                  {liveAllSummary.limitFillRatePct !== null
+                    ? ` • Fill ${liveAllSummary.limitFillRatePct.toFixed(0)}%`
+                    : ""}
+                  {snapshot?.psychology ? ` • PsychBlk ${snapshot.psychology.totalBlocked}` : ""}
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5">
+                <div className="flex items-center justify-between text-[11px] font-medium text-emerald-300">
+                  <span>
+                    Approved Signals ({currentRunMeta?.daysRequested ?? days}D {instrument} {mode})
+                  </span>
+                  <span className="font-mono text-[10px] text-emerald-400/80">
+                    Exp {liveApprovedSummary.expectancyR >= 0 ? "+" : ""}
+                    {liveApprovedSummary.expectancyR.toFixed(3)}R
+                  </span>
+                </div>
+                <div className="mt-1.5 grid grid-cols-4 gap-2 font-mono text-xs">
+                  <div>
+                    <div className="text-[10px] text-zinc-500">Closed</div>
+                    <div className="text-sm font-bold text-zinc-100">
+                      {liveApprovedSummary.closedTrades}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-zinc-500">WR%</div>
+                    <div className="text-sm font-bold text-emerald-300">
+                      {liveApprovedSummary.winRatePct.toFixed(1)}%
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-zinc-500">Net R</div>
+                    <div
+                      className={`text-sm font-bold ${
+                        liveApprovedSummary.totalNetR >= 0
+                          ? "text-emerald-400"
+                          : "text-rose-400"
+                      }`}
+                    >
+                      {liveApprovedSummary.totalNetR >= 0 ? "+" : ""}
+                      {liveApprovedSummary.totalNetR.toFixed(2)}R
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] text-zinc-500">PF</div>
+                    <div className="text-sm font-bold text-zinc-100">
+                      {liveApprovedSummary.profitFactor.toFixed(2)}
+                    </div>
+                  </div>
+                </div>
+                <div className="mt-1.5 font-mono text-[10px] text-zinc-500">
+                  {liveApprovedSummary.wins}W / {liveApprovedSummary.losses}L
+                  {(liveApprovedSummary.breakevens ?? 0) > 0
+                    ? ` / ${liveApprovedSummary.breakevens}BE`
+                    : ""}{" "}
+                  • {liveApprovedSummary.unfilled} unfilled •{" "}
+                  {liveApprovedSummary.skippedWhileBusy} busy
+                  {liveApprovedSummary.limitFillRatePct !== null
+                    ? ` • Fill ${liveApprovedSummary.limitFillRatePct.toFixed(0)}%`
+                    : ""}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Journal Summary Comparison (SQLite Persisted: Manual + Forward Sim Physics) */}
           {status?.journalStats && (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5">
-                <div className="text-[11px] text-zinc-500">Awaiting Human Veto</div>
-                <div className="mt-1 font-mono text-xl font-bold text-amber-300">
-                  {status.journalStats.pendingCount}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 px-0.5 text-[11px] text-zinc-500">
+                <span>All-Time SQLite Ledger (All Saved Runs • XAUUSD + BTCUSD)</span>
+                <div className="flex flex-wrap items-center gap-1.5 font-mono">
+                  <span>{status.journalStats.totalDossiers} total saved</span>
+                  {activeKeepIds.length > 0 &&
+                    status.journalStats.totalDossiers > activeKeepIds.length && (
+                      <button
+                        type="button"
+                        disabled={cleaningBusy}
+                        onClick={() => void handleCleanupRecords("KEEP_RUN_SIGNALS")}
+                        className="flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
+                        title="Delete older SQLite records outside the current active run(s)"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        Clean Old ({status.journalStats.totalDossiers - activeKeepIds.length})
+                      </button>
+                    )}
+                  {confirmCleanupAction ? (
+                    <span className="flex items-center gap-1 rounded border border-rose-500/50 bg-rose-500/15 px-2 py-0.5 text-[10px] text-rose-200">
+                      <span>
+                        {confirmCleanupAction === "FULL_RESET"
+                          ? "Reset signals + candle cache?"
+                          : "Clear all saved dossiers?"}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={cleaningBusy}
+                        onClick={() => void handleCleanupRecords(confirmCleanupAction)}
+                        className="rounded bg-rose-600 px-1.5 py-0.5 font-semibold text-white hover:bg-rose-500 disabled:opacity-50"
+                      >
+                        {cleaningBusy ? "Cleaning..." : "Confirm"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={cleaningBusy}
+                        onClick={() => setConfirmCleanupAction(null)}
+                        className="rounded bg-zinc-800 px-1.5 py-0.5 text-zinc-300 hover:bg-zinc-700"
+                      >
+                        Cancel
+                      </button>
+                    </span>
+                  ) : (
+                    <>
+                      {status.journalStats.totalDossiers > 0 && (
+                        <button
+                          type="button"
+                          disabled={cleaningBusy}
+                          onClick={() => setConfirmCleanupAction("CLEAR_ALL_DOSSIERS")}
+                          className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-300 transition hover:border-rose-500/50 hover:text-rose-200 disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          Clear Saved
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        disabled={cleaningBusy}
+                        onClick={() => setConfirmCleanupAction("FULL_RESET")}
+                        className="rounded border border-zinc-700 bg-zinc-900 px-2 py-0.5 text-[10px] text-zinc-400 transition hover:border-rose-500/50 hover:text-rose-200 disabled:opacity-50"
+                        title="Clear all saved signals and cached 1m bars so next fetch pulls fresh from Finage"
+                      >
+                        Reset Cache + Data
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
-              <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5">
-                <div className="text-[11px] text-zinc-500">Approved / Vetoed</div>
-                <div className="mt-1 font-mono text-xl font-bold text-zinc-100">
-                  {status.journalStats.approvedCount} / {status.journalStats.vetoedCount}
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5">
+                  <div className="text-[11px] text-zinc-500">Awaiting Review (Ledger)</div>
+                  <div className="mt-1 font-mono text-xl font-bold text-amber-300">
+                    {status.journalStats.pendingCount}
+                  </div>
                 </div>
-              </div>
-              <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5">
-                <div className="text-[11px] text-zinc-500">Human-Approved Win Rate</div>
-                <div className="mt-1 font-mono text-xl font-bold text-emerald-400">
-                  {status.journalStats.humanApprovedClosed.winRatePct}%
+                <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5">
+                  <div className="text-[11px] text-zinc-500">Approved / Vetoed (Ledger)</div>
+                  <div className="mt-1 font-mono text-xl font-bold text-zinc-100">
+                    {status.journalStats.approvedCount} / {status.journalStats.vetoedCount}
+                  </div>
                 </div>
-                <div className="mt-0.5 font-mono text-[10px] text-zinc-500">
-                  {status.journalStats.humanApprovedClosed.wins}W /{" "}
-                  {status.journalStats.humanApprovedClosed.losses}L
+                <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5">
+                  <div className="text-[11px] text-zinc-500">Ledger Approved WR</div>
+                  <div
+                    className={`mt-1 font-mono text-xl font-bold ${
+                      status.journalStats.humanApprovedClosed.total === 0
+                        ? "text-zinc-400"
+                        : status.journalStats.humanApprovedClosed.winRatePct >= 50
+                        ? "text-emerald-400"
+                        : "text-rose-400"
+                    }`}
+                  >
+                    {status.journalStats.humanApprovedClosed.winRatePct.toFixed(1)}%
+                  </div>
+                  <div className="mt-0.5 font-mono text-[10px] text-zinc-500">
+                    {status.journalStats.humanApprovedClosed.wins}W /{" "}
+                    {status.journalStats.humanApprovedClosed.losses}L
+                    {status.journalStats.humanApprovedClosed.profitFactor !== undefined
+                      ? ` • PF ${status.journalStats.humanApprovedClosed.profitFactor.toFixed(2)}`
+                      : ""}
+                    {(status.journalStats.humanApprovedClosed.simClosed ?? 0) > 0 &&
+                      ` (${status.journalStats.humanApprovedClosed.manualClosed ?? 0}M/${status.journalStats.humanApprovedClosed.simClosed ?? 0}S)`}
+                  </div>
                 </div>
-              </div>
-              <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5">
-                <div className="text-[11px] text-zinc-500">Human-Approved Net R</div>
-                <div className="mt-1 font-mono text-xl font-bold text-zinc-100">
-                  {status.journalStats.humanApprovedClosed.totalR >= 0 ? "+" : ""}
-                  {status.journalStats.humanApprovedClosed.totalR}R
-                </div>
-                <div className="mt-0.5 font-mono text-[10px] text-zinc-500">
-                  All closed: {status.journalStats.allClosed.totalR >= 0 ? "+" : ""}
-                  {status.journalStats.allClosed.totalR}R
+                <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-3.5">
+                  <div className="text-[11px] text-zinc-500">Ledger Approved Net R</div>
+                  <div
+                    className={`mt-1 font-mono text-xl font-bold ${
+                      status.journalStats.humanApprovedClosed.totalR >= 0
+                        ? "text-emerald-400"
+                        : "text-rose-400"
+                    }`}
+                  >
+                    {status.journalStats.humanApprovedClosed.totalR >= 0 ? "+" : ""}
+                    {status.journalStats.humanApprovedClosed.totalR.toFixed(2)}R
+                  </div>
+                  <div className="mt-0.5 font-mono text-[10px] text-zinc-500">
+                    All closed: {status.journalStats.allClosed.totalR >= 0 ? "+" : ""}
+                    {status.journalStats.allClosed.totalR.toFixed(2)}R (
+                    {status.journalStats.allClosed.wins}W/{status.journalStats.allClosed.losses}L)
+                  </div>
                 </div>
               </div>
             </div>
@@ -952,8 +2258,15 @@ export function DeskDashboard() {
             <span className="text-[11px] text-zinc-500">Click to focus chart</span>
           </div>
           <DossierInbox
-            dossiers={dossiers}
+            dossiers={filteredDossiers}
+            signalOutcomes={mergedOutcomes}
             runSignalIds={currentRunMeta?.signalIds ?? null}
+            hasActiveRun={currentRunMeta !== null}
+            runSignalCount={inboxPartition.currentRunCount}
+            allHistoryCount={inboxPartition.allHistoryCount}
+            runLabel={currentRunMeta ? `${currentRunMeta.daysRequested}D Run` : undefined}
+            inboxScope={inboxScope}
+            onScopeChange={setInboxScope}
             selectedId={selectedDossierId}
             loading={initialLoading || analyzing}
             loadingText={
@@ -961,13 +2274,20 @@ export function DeskDashboard() {
                 ? "Scanning candles for Layer 1–3 signals…"
                 : "Loading saved Signal List from SQLite…"
             }
+            triaging={triaging}
+            cleaningOld={cleaningBusy}
+            onAutoTriage={handleAutoTriage}
+            onCleanOldProfile={() =>
+              handleCleanupRecords("KEEP_RUN_SIGNALS", { instrument, mode })
+            }
             onSelect={(d) => {
               setSelectedDossierId(d.id);
               if (d.instrument !== instrument || d.mode !== mode) {
-                const nextTf: Timeframe = d.mode !== mode ? (d.mode === "SCALP" ? "5m" : "15m") : tf;
+                const nextTf: Timeframe = d.triggerTimeframe;
                 setInstrument(d.instrument);
                 setMode(d.mode);
                 setTf(nextTf);
+                setPlaybookFilter("ALL");
                 void loadCachedView(d.instrument, d.mode, nextTf, true);
               }
             }}

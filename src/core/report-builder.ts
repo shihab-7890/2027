@@ -3,8 +3,10 @@ import type {
   CandidateAuditRecord,
   CandidateTerminalStatus,
   DataQualityAudit,
+  DeskPsychologyTelemetry,
   EngineSnapshot,
   Instrument,
+  PsychologyBlockReason,
   SignalPhysicsAudit,
   TradeDossier,
   TradingMode,
@@ -22,6 +24,16 @@ export interface ReportFetchSummary {
   fetchDurationMs: number;
 }
 
+export interface ReportStrategyProfile {
+  key: string;
+  status: string;
+  badgeLabel: string;
+  useBaseline?: boolean;
+  scalpVariant?: string;
+  autoApprovePolicy?: string;
+  overrides: Record<string, unknown>;
+}
+
 export interface DeepReportInput {
   instrument: Instrument;
   mode: TradingMode;
@@ -29,6 +41,7 @@ export interface DeepReportInput {
   fetchedAt: number;
   durationMs: number;
   liveSpread: number | null;
+  strategyProfile?: ReportStrategyProfile;
   fetchReport: ReportFetchSummary;
   analysisStats: RangeAnalysisStats;
   dataQuality: DataQualityAudit;
@@ -46,8 +59,43 @@ export interface CandidateFunnelRow {
   sharePct: number;
 }
 
+export interface PortfolioSummaryStats {
+  closedTrades: number;
+  wins: number;
+  losses: number;
+  breakevens: number;
+  winRatePct: number;
+  expectancyR: number;
+  profitFactor: number;
+  totalNetR: number;
+  limitOrdersPlaced: number;
+  limitOrdersFilled: number;
+  limitFillRatePct: number | null;
+  fillRatePct: number;
+  signalsPerDay: number;
+  filledTradesPerDay: number;
+  skippedWhileBusy: number;
+  unfilled: number;
+  openAtEnd: number;
+}
+
+export interface BreakdownRow {
+  label: string;
+  signals: number;
+  closed: number;
+  wins: number;
+  losses: number;
+  breakevens: number;
+  unfilled: number;
+  skippedBusy: number;
+  winRatePct: number;
+  expectancyR: number;
+  profitFactor: number;
+  totalNetR: number;
+}
+
 export interface DeepDiagnosticReport {
-  schemaVersion: "1.0.0";
+  schemaVersion: "1.2.0";
   generatedAtIso: string;
   meta: {
     instrument: Instrument;
@@ -56,6 +104,7 @@ export interface DeepDiagnosticReport {
     fetchedAtIso: string;
     durationMs: number;
     liveSpread: number | null;
+    strategyProfile: ReportStrategyProfile | null;
     window: {
       warmupStartIso: string;
       analysisStartIso: string;
@@ -66,6 +115,12 @@ export interface DeepDiagnosticReport {
   analysisStats: RangeAnalysisStats;
   dataQuality: DataQualityAudit;
   funnel: CandidateFunnelRow[];
+  psychologyAudit: {
+    liveTelemetry: DeskPsychologyTelemetry | null;
+    totalPsychBlocked: number;
+    blocksByReason: Partial<Record<PsychologyBlockReason, number>>;
+    nonCalmEntries: number;
+  };
   humanVetoSummary: {
     pending: number;
     approved: number;
@@ -74,17 +129,19 @@ export interface DeepDiagnosticReport {
     settledLosses: number;
     settledBreakeven: number;
   };
-  portfolioSummary: {
-    closedTrades: number;
-    wins: number;
-    losses: number;
-    winRatePct: number;
-    expectancyR: number;
-    profitFactor: number;
-    totalNetR: number;
-    skippedWhileBusy: number;
-    unfilled: number;
-    openAtEnd: number;
+  portfolioSummary: PortfolioSummaryStats;
+  approvedPortfolioSummary: PortfolioSummaryStats;
+  breakdowns: {
+    byDecision: BreakdownRow[];
+    byGrade: BreakdownRow[];
+    byPlaybook: BreakdownRow[];
+    byArchetype: BreakdownRow[];
+    byDirection: BreakdownRow[];
+    byEntryType: BreakdownRow[];
+    bySession: BreakdownRow[];
+    byHourUtc: BreakdownRow[];
+    byHtfBias: BreakdownRow[];
+    byMagnet: BreakdownRow[];
   };
   bottlenecks: string[];
   signals: {
@@ -101,9 +158,11 @@ const ALL_STATUSES: CandidateTerminalStatus[] = [
   "REJECTED_STOP_TOO_TIGHT",
   "REJECTED_STOP_TOO_WIDE",
   "REJECTED_NO_OPPOSING_MAGNET",
+  "REJECTED_BLOCKED_BY_OPPOSING_MAGNET",
   "REJECTED_NET_RR_TOO_LOW",
   "CANCELLED_NEWS_BLACKOUT",
   "BLOCKED_BY_LAYER1_REGIME",
+  "BLOCKED_BY_PSYCHOLOGY_GUARD",
 ];
 
 function fmtUtc(ms: number | null | undefined): string {
@@ -113,6 +172,65 @@ function fmtUtc(ms: number | null | undefined): string {
 
 function escapeCell(raw: string): string {
   return raw.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
+}
+
+function csvCell(val: string | number | boolean | null | undefined): string {
+  if (val === null || val === undefined) return "";
+  const s = String(val);
+  if (/[",\r\n]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`;
+  }
+  return s;
+}
+
+function buildBreakdown(
+  signals: readonly TradeDossier[],
+  physicsById: ReadonlyMap<string, SignalPhysicsAudit>,
+  keyFn: (d: TradeDossier) => string
+): BreakdownRow[] {
+  const groups = new Map<string, TradeDossier[]>();
+  for (const d of signals) {
+    const k = keyFn(d);
+    const list = groups.get(k);
+    if (list) list.push(d);
+    else groups.set(k, [d]);
+  }
+  const rows: BreakdownRow[] = [];
+  for (const [label, list] of groups.entries()) {
+    const s = computePortfolioSummary(list, physicsById);
+    rows.push({
+      label,
+      signals: list.length,
+      closed: s.closedTrades,
+      wins: s.wins,
+      losses: s.losses,
+      breakevens: s.breakevens,
+      unfilled: s.unfilled,
+      skippedBusy: s.skippedWhileBusy,
+      winRatePct: s.winRatePct,
+      expectancyR: s.expectancyR,
+      profitFactor: s.profitFactor,
+      totalNetR: s.totalNetR,
+    });
+  }
+  return rows.sort((a, b) => b.signals - a.signals || b.totalNetR - a.totalNetR);
+}
+
+function renderBreakdownTable(lines: string[], title: string, rows: readonly BreakdownRow[]): void {
+  lines.push(`### ${title}`);
+  if (rows.length === 0) {
+    lines.push("_No data._");
+    lines.push("");
+    return;
+  }
+  lines.push("| Group | Signals | Closed | W/L/BE | WR% | Unfilled | Busy | Net R | Exp R | PF |");
+  lines.push("| :--- | ---: | ---: | :---: | ---: | ---: | ---: | ---: | ---: | ---: |");
+  for (const r of rows) {
+    lines.push(
+      `| ${escapeCell(r.label)} | ${r.signals} | ${r.closed} | ${r.wins}/${r.losses}/${r.breakevens} | ${r.winRatePct.toFixed(1)}% | ${r.unfilled} | ${r.skippedBusy} | ${r.totalNetR >= 0 ? "+" : ""}${r.totalNetR.toFixed(2)}R | ${r.expectancyR >= 0 ? "+" : ""}${r.expectancyR.toFixed(3)}R | ${r.profitFactor.toFixed(2)} |`
+    );
+  }
+  lines.push("");
 }
 
 function computeBottlenecks(input: {
@@ -203,6 +321,93 @@ function computeBottlenecks(input: {
   return out;
 }
 
+export function computePortfolioSummary(
+  signals: readonly TradeDossier[],
+  physicsById: ReadonlyMap<string, SignalPhysicsAudit>,
+  windowDays = 1
+): PortfolioSummaryStats {
+  let wins = 0;
+  let losses = 0;
+  let breakevens = 0;
+  let grossWinR = 0;
+  let grossLossR = 0;
+  let skippedWhileBusy = 0;
+  let unfilled = 0;
+  let openAtEnd = 0;
+
+  for (const s of signals) {
+    const p = physicsById.get(s.id);
+    if (!p) continue;
+    if (p.overlapSkipped || p.simStatus === "SKIPPED_WHILE_BUSY") {
+      skippedWhileBusy += 1;
+    } else if (p.simStatus === "UNFILLED") {
+      unfilled += 1;
+    } else if (p.simStatus === "OPEN_AT_END") {
+      openAtEnd += 1;
+    } else if (p.simStatus === "WIN" && p.netR !== null) {
+      wins += 1;
+      if (p.netR >= 0) grossWinR += p.netR;
+      else grossLossR += Math.abs(p.netR);
+    } else if (p.simStatus === "LOSS" && p.netR !== null) {
+      losses += 1;
+      if (p.netR <= 0) grossLossR += Math.abs(p.netR);
+      else grossWinR += p.netR;
+    } else if (p.simStatus === "BREAKEVEN") {
+      breakevens += 1;
+      if (p.netR !== null) {
+        if (p.netR >= 0) grossWinR += p.netR;
+        else grossLossR += Math.abs(p.netR);
+      }
+    }
+  }
+
+  const limitSignals = signals.filter((s) => (s.entryType ?? "MARKET") === "LIMIT");
+  const limitOrdersPlaced = limitSignals.filter((s) => {
+    const p = physicsById.get(s.id);
+    return p ? !p.overlapSkipped && p.simStatus !== "SKIPPED_WHILE_BUSY" : true;
+  }).length;
+  const limitOrdersFilled = limitSignals.filter((s) => {
+    const p = physicsById.get(s.id);
+    return (
+      p &&
+      !p.overlapSkipped &&
+      p.simStatus !== "SKIPPED_WHILE_BUSY" &&
+      p.simStatus !== "UNFILLED" &&
+      p.fillTime !== null
+    );
+  }).length;
+
+  const closedTrades = wins + losses + breakevens;
+  const filledTotal = closedTrades + openAtEnd;
+  const nonBusyTotal = filledTotal + unfilled;
+  const safeDays = Math.max(1, windowDays);
+  const totalNetR = grossWinR - grossLossR;
+  return {
+    closedTrades,
+    wins,
+    losses,
+    breakevens,
+    winRatePct: closedTrades > 0 ? Number(((wins / closedTrades) * 100).toFixed(2)) : 0,
+    expectancyR: closedTrades > 0 ? Number((totalNetR / closedTrades).toFixed(3)) : 0,
+    profitFactor:
+      grossLossR > 0 ? Number((grossWinR / grossLossR).toFixed(2)) : grossWinR > 0 ? 99 : 0,
+    totalNetR: Number(totalNetR.toFixed(2)),
+    limitOrdersPlaced,
+    limitOrdersFilled,
+    limitFillRatePct:
+      limitOrdersPlaced > 0
+        ? Number(((limitOrdersFilled / limitOrdersPlaced) * 100).toFixed(1))
+        : null,
+    fillRatePct:
+      nonBusyTotal > 0 ? Number(((filledTotal / nonBusyTotal) * 100).toFixed(1)) : 0,
+    signalsPerDay: Number((signals.length / safeDays).toFixed(2)),
+    filledTradesPerDay: Number((filledTotal / safeDays).toFixed(2)),
+    skippedWhileBusy,
+    unfilled,
+    openAtEnd,
+  };
+}
+
 export function buildDeepReportJson(input: DeepReportInput): DeepDiagnosticReport {
   const generatedAt = input.generatedAt ?? Date.now();
   const physicsById = new Map<string, SignalPhysicsAudit>();
@@ -249,49 +454,70 @@ export function buildDeepReportJson(input: DeepReportInput): DeepDiagnosticRepor
     .filter((c) => c.status !== "CONFIRMED_SIGNAL")
     .sort((a, b) => b.resolvedAt - a.resolvedAt);
 
-  let wins = 0;
-  let losses = 0;
-  let grossWinR = 0;
-  let grossLossR = 0;
-  let skippedWhileBusy = 0;
-  let unfilled = 0;
-  let openAtEnd = 0;
+  const startMs = Date.parse(input.fetchReport.analysisStartIso);
+  const endMs = Date.parse(input.fetchReport.analysisEndIso);
+  const windowDays =
+    Number.isFinite(startMs) && Number.isFinite(endMs) && endMs >= startMs
+      ? Math.max(1, Math.round((endMs - startMs) / 86_400_000) || 1)
+      : Math.max(1, Math.round(input.analysisStats.evaluationBarsProcessed / 1380) || 1);
 
-  for (const s of input.signals) {
-    const p = physicsById.get(s.id);
-    if (!p) continue;
-    if (p.overlapSkipped || p.simStatus === "SKIPPED_WHILE_BUSY") {
-      skippedWhileBusy += 1;
-    } else if (p.simStatus === "UNFILLED") {
-      unfilled += 1;
-    } else if (p.simStatus === "OPEN_AT_END") {
-      openAtEnd += 1;
-    } else if (p.simStatus === "WIN" && p.netR !== null) {
-      wins += 1;
-      grossWinR += p.netR;
-    } else if (p.simStatus === "LOSS" && p.netR !== null) {
-      losses += 1;
-      grossLossR += Math.abs(p.netR);
-    }
-  }
-  const closedTrades = wins + losses;
-  const totalNetR = grossWinR - grossLossR;
-  const portfolioSummary = {
-    closedTrades,
-    wins,
-    losses,
-    winRatePct: closedTrades > 0 ? Number(((wins / closedTrades) * 100).toFixed(2)) : 0,
-    expectancyR: closedTrades > 0 ? Number((totalNetR / closedTrades).toFixed(3)) : 0,
-    profitFactor:
-      grossLossR > 0 ? Number((grossWinR / grossLossR).toFixed(2)) : grossWinR > 0 ? 99 : 0,
-    totalNetR: Number(totalNetR.toFixed(2)),
-    skippedWhileBusy,
-    unfilled,
-    openAtEnd,
+  const portfolioSummary = computePortfolioSummary(input.signals, physicsById, windowDays);
+  const approvedPortfolioSummary = computePortfolioSummary(
+    input.signals.filter((s) => s.decision === "APPROVED"),
+    physicsById,
+    windowDays
+  );
+
+  const breakdowns = {
+    byDecision: buildBreakdown(input.signals, physicsById, (d) => {
+      const isAuto = (d.decisionNote ?? "").startsWith("Auto-");
+      if (d.decision === "APPROVED") return isAuto ? "AUTO-APPROVED" : "MANUAL APPROVED";
+      if (d.decision === "VETOED") return isAuto ? "AUTO-VETOED" : "MANUAL VETOED";
+      return "PENDING";
+    }),
+    byGrade: buildBreakdown(input.signals, physicsById, (d) => d.setupGrade ?? "UNSCORED"),
+    byPlaybook: buildBreakdown(
+      input.signals,
+      physicsById,
+      (d) => d.playbookId ?? d.setupArchetype ?? "EXTERNAL_SWEEP"
+    ),
+    byArchetype: buildBreakdown(
+      input.signals,
+      physicsById,
+      (d) => d.setupArchetype ?? "EXTERNAL_SWEEP"
+    ),
+    byDirection: buildBreakdown(input.signals, physicsById, (d) => d.direction),
+    byEntryType: buildBreakdown(input.signals, physicsById, (d) => d.entryType ?? "MARKET"),
+    bySession: buildBreakdown(input.signals, physicsById, (d) => d.session),
+    byHourUtc: buildBreakdown(
+      input.signals,
+      physicsById,
+      (d) => `${String(new Date(d.triggerCandleTime).getUTCHours()).padStart(2, "0")}:00 UTC`
+    ),
+    byHtfBias: buildBreakdown(input.signals, physicsById, (d) => d.htfBias),
+    byMagnet: buildBreakdown(input.signals, physicsById, (d) => d.magnetSwept),
   };
 
+  const blocksByReason: Partial<Record<PsychologyBlockReason, number>> = {
+    ...(input.snapshot.psychology?.blocksByReason ?? {}),
+  };
+  let candBlockedCount = 0;
+  for (const c of input.candidates) {
+    if (c.status === "BLOCKED_BY_PSYCHOLOGY_GUARD") {
+      candBlockedCount += 1;
+      const reason = c.metrics?.psychBlockReason;
+      if (reason && Object.keys(blocksByReason).length === 0) {
+        blocksByReason[reason] = (blocksByReason[reason] ?? 0) + 1;
+      }
+    }
+  }
+  const totalPsychBlocked = input.snapshot.psychology?.totalBlocked ?? candBlockedCount;
+  const nonCalmEntries = input.signals.filter(
+    (s) => s.psychologyContext && s.psychologyContext.mentalState !== "CALM"
+  ).length;
+
   return {
-    schemaVersion: "1.0.0",
+    schemaVersion: "1.2.0",
     generatedAtIso: new Date(generatedAt).toISOString(),
     meta: {
       instrument: input.instrument,
@@ -300,6 +526,7 @@ export function buildDeepReportJson(input: DeepReportInput): DeepDiagnosticRepor
       fetchedAtIso: new Date(input.fetchedAt).toISOString(),
       durationMs: input.durationMs,
       liveSpread: input.liveSpread,
+      strategyProfile: input.strategyProfile ?? null,
       window: {
         warmupStartIso: input.fetchReport.warmupStartIso,
         analysisStartIso: input.fetchReport.analysisStartIso,
@@ -310,8 +537,16 @@ export function buildDeepReportJson(input: DeepReportInput): DeepDiagnosticRepor
     analysisStats: input.analysisStats,
     dataQuality: input.dataQuality,
     funnel,
+    psychologyAudit: {
+      liveTelemetry: input.snapshot.psychology ?? null,
+      totalPsychBlocked,
+      blocksByReason,
+      nonCalmEntries,
+    },
     humanVetoSummary,
     portfolioSummary,
+    approvedPortfolioSummary,
+    breakdowns,
     bottlenecks,
     signals: input.signals.map((dossier) => ({
       dossier,
@@ -331,6 +566,7 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
     funnel,
     humanVetoSummary,
     portfolioSummary,
+    approvedPortfolioSummary,
     bottlenecks,
   } = report;
 
@@ -352,11 +588,20 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
     `- **Merged 1m Bars:** ${fetchReport.totalMerged1mBars.toLocaleString()} (${analysisStats.warmupBarsProcessed.toLocaleString()} warmup + ${analysisStats.evaluationBarsProcessed.toLocaleString()} eval)`
   );
   lines.push(
-    `- **Signals Emitted:** ${report.signals.length} (${analysisStats.longSignals} LONG / ${analysisStats.shortSignals} SHORT) — Veto: ${humanVetoSummary.pending} Pending / ${humanVetoSummary.approved} Approved / ${humanVetoSummary.vetoed} Vetoed`
+    `- **Signals Emitted:** ${report.signals.length} (${portfolioSummary.signalsPerDay.toFixed(2)} Signals/Day • ${portfolioSummary.filledTradesPerDay.toFixed(2)} Filled/Day • Fill Rate ${portfolioSummary.fillRatePct.toFixed(1)}%) — ${analysisStats.longSignals} LONG / ${analysisStats.shortSignals} SHORT — Veto: ${humanVetoSummary.pending} Pending / ${humanVetoSummary.approved} Approved / ${humanVetoSummary.vetoed} Vetoed`
   );
   lines.push(
-    `- **Single-Position Portfolio Sim:** ${portfolioSummary.closedTrades} closed (${portfolioSummary.wins}W/${portfolioSummary.losses}L, ${portfolioSummary.winRatePct.toFixed(1)}% WR, Net ${portfolioSummary.totalNetR.toFixed(2)}R, Exp ${portfolioSummary.expectancyR.toFixed(3)}R, PF ${portfolioSummary.profitFactor.toFixed(2)}) | ${portfolioSummary.skippedWhileBusy} overlap-skipped / ${portfolioSummary.unfilled} unfilled / ${portfolioSummary.openAtEnd} open`
+    `- **All Signals Physics:** ${portfolioSummary.closedTrades} closed (${portfolioSummary.wins}W/${portfolioSummary.losses}L${portfolioSummary.breakevens > 0 ? `/${portfolioSummary.breakevens}BE` : ""}, ${portfolioSummary.winRatePct.toFixed(1)}% WR, Net ${portfolioSummary.totalNetR.toFixed(2)}R, Exp ${portfolioSummary.expectancyR.toFixed(3)}R, PF ${portfolioSummary.profitFactor.toFixed(2)}) | ${portfolioSummary.skippedWhileBusy} overlap-skipped / ${portfolioSummary.unfilled} unfilled / ${portfolioSummary.openAtEnd} open`
   );
+  lines.push(
+    `- **Approved Signals Only Physics:** ${approvedPortfolioSummary.closedTrades} closed (${approvedPortfolioSummary.wins}W/${approvedPortfolioSummary.losses}L${approvedPortfolioSummary.breakevens > 0 ? `/${approvedPortfolioSummary.breakevens}BE` : ""}, ${approvedPortfolioSummary.winRatePct.toFixed(1)}% WR, Net ${approvedPortfolioSummary.totalNetR.toFixed(2)}R, Exp ${approvedPortfolioSummary.expectancyR.toFixed(3)}R, PF ${approvedPortfolioSummary.profitFactor.toFixed(2)}) | ${approvedPortfolioSummary.unfilled} unfilled / ${approvedPortfolioSummary.openAtEnd} open`
+  );
+  if (meta.strategyProfile) {
+    lines.push(
+      `- **Strategy Profile:** \`${meta.strategyProfile.key}\` • **${meta.strategyProfile.badgeLabel}** (\`${meta.strategyProfile.status}\`)${meta.strategyProfile.scalpVariant ? ` • Engine \`${meta.strategyProfile.scalpVariant}\`` : ""}${meta.strategyProfile.autoApprovePolicy ? ` • Desk Policy \`${meta.strategyProfile.autoApprovePolicy}\`` : ""}`
+    );
+    lines.push(`- **Config Overrides:** \`${JSON.stringify(meta.strategyProfile.overrides)}\``);
+  }
   lines.push("");
 
   lines.push("## 1. Automated Strategy-Improvement Bottlenecks");
@@ -366,6 +611,19 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
   }
   lines.push("");
 
+  lines.push("## 1B. Performance Breakdowns (Simulated Post-Close Physics)");
+  lines.push("");
+  renderBreakdownTable(lines, "By Playbook", report.breakdowns.byPlaybook);
+  renderBreakdownTable(lines, "By Decision / Auto-Triage", report.breakdowns.byDecision);
+  renderBreakdownTable(lines, "By Conviction Grade", report.breakdowns.byGrade);
+  renderBreakdownTable(lines, "By Setup Archetype", report.breakdowns.byArchetype);
+  renderBreakdownTable(lines, "By Direction", report.breakdowns.byDirection);
+  renderBreakdownTable(lines, "By Entry Type", report.breakdowns.byEntryType);
+  renderBreakdownTable(lines, "By Session", report.breakdowns.bySession);
+  renderBreakdownTable(lines, "By Trigger Hour (UTC)", report.breakdowns.byHourUtc);
+  renderBreakdownTable(lines, "By HTF Bias", report.breakdowns.byHtfBias);
+  renderBreakdownTable(lines, "By Swept Magnet / Setup Kind", report.breakdowns.byMagnet);
+
   lines.push("## 2. Layer 1 Regime Gate Breakdown");
   lines.push("");
   lines.push("| Metric | Count |");
@@ -374,6 +632,30 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
   lines.push(`| Blocked by Session Clock | ${analysisStats.blockedBySession} |`);
   lines.push(`| Blocked by ATR Chop/Panic | ${analysisStats.blockedByAtr} |`);
   lines.push(`| Blocked by News Blackout (disabled) | ${analysisStats.blockedByNews} |`);
+  lines.push("");
+
+  lines.push("## 2B. Desk Psychology & Anti-Tilt Guardrails Audit");
+  lines.push("");
+  const pt = report.psychologyAudit.liveTelemetry;
+  lines.push(
+    `- **Total Signals Blocked by Psychology Guardrails:** ${report.psychologyAudit.totalPsychBlocked} (non-CALM entries admitted: ${report.psychologyAudit.nonCalmEntries})`
+  );
+  if (pt) {
+    lines.push(
+      `- **End-of-Window Desk State:** \`${pt.mentalState}\` • Trades Today: ${pt.tradesToday} • Daily PnL: ${pt.dailyPnlR >= 0 ? "+" : ""}${pt.dailyPnlR.toFixed(2)}R • Streak: ${pt.consecutiveLosses}L • ADR Used: ${(pt.adrUsedPct * 100).toFixed(0)}% • 15m EMA20 Dist: ${pt.ema20DistAtr !== null ? `${pt.ema20DistAtr.toFixed(2)} ATR` : "-"} • Stack: \`${pt.trendStack}\``
+    );
+  }
+  const blockEntries = Object.entries(report.psychologyAudit.blocksByReason)
+    .filter(([, count]) => (count ?? 0) > 0)
+    .sort((a, b) => (b[1] ?? 0) - (a[1] ?? 0));
+  if (blockEntries.length > 0) {
+    lines.push("");
+    lines.push("| Guardrail Reason | Blocked Setups |");
+    lines.push("| :--- | ---: |");
+    for (const [reason, count] of blockEntries) {
+      lines.push(`| \`${reason}\` | ${count ?? 0} |`);
+    }
+  }
   lines.push("");
 
   lines.push("## 3. Sweep Candidate Funnel & Rejection Audit");
@@ -391,18 +673,59 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
     lines.push("_No confirmed signals were emitted in this evaluation window._");
   } else {
     lines.push(
-      "| Trigger UTC | Fill UTC | Dir | Entry | SL | TP | Net R:R | Swept Magnet | Target | Bias | Decision | Paper Outcome | Sim Status | MFE (R) | MAE (R) | Sim Net R | Held (1m) |"
+      "| # | Trigger UTC | Fill UTC | Exit UTC | Dir | Grade | Type | Entry | Fill | SL | TP | Exit | Net R:R | Swept Magnet | Target | Bias | Decision | Paper Outcome | Sim Status | MFE (R) | MAE (R) | Sim Net R | Held (1m) |"
     );
     lines.push(
-      "| :--- | :--- | :--- | ---: | ---: | ---: | ---: | :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: |"
+      "| ---: | :--- | :--- | :--- | :--- | :---: | :--- | ---: | ---: | ---: | ---: | ---: | ---: | :--- | :--- | :--- | :--- | :--- | :--- | ---: | ---: | ---: | ---: |"
     );
-    for (const { dossier: d, physics: p } of report.signals) {
+    report.signals.forEach(({ dossier: d, physics: p }, idx) => {
       const outcomeStr =
         d.realizedR !== undefined ? `${d.outcome} (${d.realizedR}R)` : d.outcome;
+      const entryTypeLabel =
+        (d.entryType ?? "MARKET") === "LIMIT"
+          ? `LIMIT (${d.limitExpiryMinutes ?? "-"}m)`
+          : "MARKET";
+      const gradeLabel = d.setupGrade
+        ? d.convictionScore !== undefined
+          ? `${d.setupGrade} (${d.convictionScore})`
+          : d.setupGrade
+        : "-";
       lines.push(
-        `| ${fmtUtc(d.triggerCandleTime)} | ${fmtUtc(p?.fillTime)} | ${d.direction} | ${d.intendedEntry.toFixed(2)} | ${d.stopLoss.toFixed(2)} | ${d.takeProfit.toFixed(2)} | 1:${d.netRR.toFixed(2)} | ${escapeCell(d.magnetSwept)} | ${escapeCell(d.targetLabel)} | ${d.htfBias} | ${d.decision} | ${outcomeStr} | ${p?.simStatus ?? "-"} | ${p ? p.mfeR.toFixed(2) : "-"} | ${p ? p.maeR.toFixed(2) : "-"} | ${p?.netR !== null && p?.netR !== undefined ? p.netR.toFixed(2) : "-"} | ${p ? p.barsHeld : "-"} |`
+        `| ${idx + 1} | ${fmtUtc(d.triggerCandleTime)} | ${fmtUtc(p?.fillTime)} | ${fmtUtc(p?.exitTime)} | ${d.direction} | ${gradeLabel} | ${entryTypeLabel} | ${d.intendedEntry.toFixed(2)} | ${p?.fillPrice !== null && p?.fillPrice !== undefined ? p.fillPrice.toFixed(2) : "-"} | ${d.stopLoss.toFixed(2)} | ${d.takeProfit.toFixed(2)} | ${p?.exitPrice !== null && p?.exitPrice !== undefined ? p.exitPrice.toFixed(2) : "-"} | 1:${d.netRR.toFixed(2)} | ${escapeCell(d.magnetSwept)} | ${escapeCell(d.targetLabel)} | ${d.htfBias} | ${d.decision} | ${outcomeStr} | ${p?.simStatus ?? "-"} | ${p ? p.mfeR.toFixed(2) : "-"} | ${p ? p.maeR.toFixed(2) : "-"} | ${p?.netR !== null && p?.netR !== undefined ? p.netR.toFixed(2) : "-"} | ${p ? p.barsHeld : "-"} |`
       );
-    }
+    });
+    lines.push("");
+
+    lines.push("### 4B. Complete Per-Trade Audit Log (Every Emitted Trade)");
+    lines.push("");
+    report.signals.forEach(({ dossier: d, physics: p }, idx) => {
+      const entryTypeLabel =
+        (d.entryType ?? "MARKET") === "LIMIT"
+          ? `LIMIT (expiry ${d.limitExpiryMinutes ?? "-"}m)`
+          : "MARKET";
+      lines.push(
+        `#### Trade #${idx + 1} — \`${d.id}\` (${d.direction} ${d.instrument} ${d.mode} • ${d.setupArchetype ?? "EXTERNAL_SWEEP"} • ${d.setupGrade ?? "-"}${d.convictionScore !== undefined ? ` ${d.convictionScore}/100` : ""} • ${d.decision})`
+      );
+      lines.push(`- **Timestamps:** Trigger ${fmtUtc(d.triggerCandleTime)} | Fill ${fmtUtc(p?.fillTime)} | Exit ${fmtUtc(p?.exitTime)} | Decision ${fmtUtc(d.decidedAt)}`);
+      lines.push(`- **Execution:** ${entryTypeLabel} | Intended ${d.intendedEntry.toFixed(2)} | Actual Fill ${p?.fillPrice !== null && p?.fillPrice !== undefined ? p.fillPrice.toFixed(2) : "-"} | SL ${d.stopLoss.toFixed(2)} | TP ${d.takeProfit.toFixed(2)} | Exit ${p?.exitPrice !== null && p?.exitPrice !== undefined ? p.exitPrice.toFixed(2) : "-"}`);
+      lines.push(`- **Setup & Context:** Archetype \`${d.setupArchetype ?? "EXTERNAL_SWEEP"}\` | Swept \`${d.magnetSwept}\` @ ${d.magnetPrice.toFixed(2)} | Target: ${d.targetLabel} | Bias: ${d.htfBias} | Session: ${d.session} | ATR Ratio: ${d.atrRatio.toFixed(2)}x | Timeframes: ${d.setupTimeframe}/${d.triggerTimeframe}`);
+      lines.push(`- **Risk & Costs:** Risk ${d.riskPct}% | Gross 1:${d.grossRR.toFixed(2)} | Net 1:${d.netRR.toFixed(2)} | Fill Net R:R ${p?.fillNetRR !== undefined ? `1:${p.fillNetRR.toFixed(2)}` : "-"} | Spread ${d.liveSpread.toFixed(4)} | Est Round-Trip Cost ${d.estimatedRoundTripCost.toFixed(4)}${p?.adverseGap ? ` | Adverse Gap ${p.adverseGap.toFixed(4)}` : ""}${p?.gappedThroughStop ? " | **Gapped Through Stop**" : ""}`);
+      if (d.psychologyContext) {
+        const pc = d.psychologyContext;
+        lines.push(
+          `- **Psychology Context:** Stack \`${pc.trendStack}\` | Mental \`${pc.mentalState}\` | Trades Today ${pc.tradesTodayAtEntry} | Daily PnL ${pc.dailyPnlRAtEntry >= 0 ? "+" : ""}${pc.dailyPnlRAtEntry.toFixed(2)}R | ADR Used ${(pc.adrUsedPct * 100).toFixed(0)}% | EMA20 Dist ${pc.ema20DistAtr.toFixed(2)} ATR | Dealing Range ${(pc.dealingRangePos * 100).toFixed(0)}% | Trigger Bar ${pc.triggerBarRangeAtr.toFixed(2)} ATR`
+        );
+      }
+      lines.push(`- **Human Veto / Triage:** ${d.decision} (Rec: ${d.deskRecommendation ?? "-"})${d.decisionNote ? ` — ${d.decisionNote}` : ""} | Logged Paper Outcome: ${d.outcome}${d.realizedR !== undefined ? ` (${d.realizedR >= 0 ? "+" : ""}${d.realizedR.toFixed(2)}R)` : ""}`);
+      lines.push(`- **Simulated Physics:** ${p ? `${p.simStatus}${p.exitReason ? ` [${p.exitReason}]` : ""} | Net ${p.netR !== null ? `${p.netR >= 0 ? "+" : ""}${p.netR.toFixed(3)}R` : "-"} | MFE ${p.mfeR.toFixed(2)}R | MAE ${p.maeR.toFixed(2)}R | Held ${p.barsHeld}m${p.overlapSkipped ? " | SKIPPED_WHILE_BUSY" : ""}${p.note ? ` | ${p.note}` : ""}` : "No forward physics record."}`);
+      if (d.gradeReasons && d.gradeReasons.length > 0) {
+        lines.push(`- **Conviction Rubric:** ${d.gradeReasons.join(" • ")}`);
+      }
+      if (d.notes.length > 0) {
+        lines.push(`- **Engine Notes:** ${d.notes.join(" | ")}`);
+      }
+      lines.push("");
+    });
   }
   lines.push("");
 
@@ -450,4 +773,144 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
   lines.push("");
 
   return lines.join("\n");
+}
+
+/**
+ * Generates a spreadsheet-ready CSV containing every emitted trade with full execution,
+ * cost, conviction, human veto, and forward physics columns (one row per trade).
+ */
+export function buildDeepReportCsv(input: DeepReportInput): string {
+  const report = buildDeepReportJson(input);
+  const headers = [
+    "trade_num",
+    "id",
+    "instrument",
+    "mode",
+    "direction",
+    "playbook_id",
+    "soft_magnet_warning",
+    "setup_archetype",
+    "setup_tf",
+    "trigger_tf",
+    "trigger_utc",
+    "fill_utc",
+    "exit_utc",
+    "entry_type",
+    "limit_expiry_min",
+    "intended_entry",
+    "fill_price",
+    "stop_loss",
+    "take_profit",
+    "exit_price",
+    "swept_magnet",
+    "magnet_price",
+    "target_label",
+    "htf_bias",
+    "session",
+    "atr_ratio",
+    "risk_pct",
+    "spread",
+    "est_round_trip_cost",
+    "gross_rr",
+    "net_rr",
+    "fill_net_rr",
+    "setup_grade",
+    "conviction_score",
+    "desk_recommendation",
+    "decision",
+    "decision_note",
+    "decided_utc",
+    "paper_outcome",
+    "paper_realized_r",
+    "sim_status",
+    "exit_reason",
+    "sim_net_r",
+    "sim_mfe_r",
+    "sim_mae_r",
+    "sim_bars_held",
+    "overlap_skipped",
+    "adverse_gap",
+    "gapped_through_stop",
+    "sim_note",
+    "trend_stack",
+    "adr_used_pct",
+    "ema20_dist_atr",
+    "dealing_range_pos",
+    "trigger_bar_range_atr",
+    "mental_state",
+    "daily_pnl_r_at_entry",
+    "guardrail_checks_passed",
+    "grade_reasons",
+    "engine_notes",
+  ];
+
+  const rows: string[] = [headers.join(",")];
+  report.signals.forEach(({ dossier: d, physics: p }, idx) => {
+    const pc = d.psychologyContext;
+    const vals = [
+      idx + 1,
+      d.id,
+      d.instrument,
+      d.mode,
+      d.direction,
+      d.playbookId ?? d.setupArchetype ?? "EXTERNAL_SWEEP",
+      d.softMagnetWarning ?? "",
+      d.setupArchetype ?? "EXTERNAL_SWEEP",
+      d.setupTimeframe,
+      d.triggerTimeframe,
+      fmtUtc(d.triggerCandleTime),
+      fmtUtc(p?.fillTime),
+      fmtUtc(p?.exitTime),
+      d.entryType ?? "MARKET",
+      d.limitExpiryMinutes ?? "",
+      d.intendedEntry.toFixed(4),
+      p?.fillPrice !== null && p?.fillPrice !== undefined ? p.fillPrice.toFixed(4) : "",
+      d.stopLoss.toFixed(4),
+      d.takeProfit.toFixed(4),
+      p?.exitPrice !== null && p?.exitPrice !== undefined ? p.exitPrice.toFixed(4) : "",
+      d.magnetSwept,
+      d.magnetPrice.toFixed(4),
+      d.targetLabel,
+      d.htfBias,
+      d.session,
+      d.atrRatio.toFixed(3),
+      d.riskPct,
+      d.liveSpread.toFixed(4),
+      d.estimatedRoundTripCost.toFixed(4),
+      d.grossRR.toFixed(3),
+      d.netRR.toFixed(3),
+      p?.fillNetRR !== undefined ? p.fillNetRR.toFixed(3) : "",
+      d.setupGrade ?? "",
+      d.convictionScore ?? "",
+      d.deskRecommendation ?? "",
+      d.decision,
+      d.decisionNote ?? "",
+      fmtUtc(d.decidedAt),
+      d.outcome,
+      d.realizedR ?? "",
+      p?.simStatus ?? "",
+      p?.exitReason ?? "",
+      p?.netR !== null && p?.netR !== undefined ? p.netR.toFixed(4) : "",
+      p ? p.mfeR.toFixed(3) : "",
+      p ? p.maeR.toFixed(3) : "",
+      p ? p.barsHeld : "",
+      p?.overlapSkipped ? "true" : "false",
+      p?.adverseGap ?? "",
+      p?.gappedThroughStop ? "true" : "false",
+      p?.note ?? "",
+      pc?.trendStack ?? "",
+      pc ? (pc.adrUsedPct * 100).toFixed(1) : "",
+      pc ? pc.ema20DistAtr.toFixed(3) : "",
+      pc ? (pc.dealingRangePos * 100).toFixed(1) : "",
+      pc ? pc.triggerBarRangeAtr.toFixed(3) : "",
+      pc?.mentalState ?? "",
+      pc ? pc.dailyPnlRAtEntry.toFixed(2) : "",
+      pc ? pc.guardrailChecksPassed.join(" | ") : "",
+      (d.gradeReasons ?? []).join(" | "),
+      d.notes.join(" | "),
+    ];
+    rows.push(vals.map(csvCell).join(","));
+  });
+
+  return rows.join("\n") + "\n";
 }

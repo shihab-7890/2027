@@ -13,8 +13,7 @@ export async function GET(request: Request) {
     searchParams.get("instrument") === "BTCUSD" ? "BTCUSD" : "XAUUSD";
   const mode: TradingMode = searchParams.get("mode") === "SWING" ? "SWING" : "SCALP";
   const tfParam = searchParams.get("tf") as Timeframe | null;
-  const tf: Timeframe =
-    tfParam && VALID_TFS.includes(tfParam) ? tfParam : mode === "SCALP" ? "5m" : "15m";
+  const tf: Timeframe = tfParam && VALID_TFS.includes(tfParam) ? tfParam : "15m";
 
   const cached = getDeskRuntime().getCandles(instrument, mode, tf);
   return NextResponse.json({
@@ -24,6 +23,7 @@ export async function GET(request: Request) {
     cached: cached.cached,
     fetchedAt: cached.fetchedAt,
     candles: cached.candles,
+    emaSeries: cached.emaSeries,
     snapshot: cached.snapshot,
   });
 }

@@ -83,11 +83,14 @@ export function shiftIsoDateDays(iso: string, deltaDays: number): string {
   return new Date(ms + deltaDays * 86_400_000).toISOString().slice(0, 10);
 }
 
-function getAggEndpoint(instrument: Instrument, fromDate: string, toDate: string, apiKey: string): string {
+export function getAggEndpoint(instrument: Instrument, fromDate: string, toDate: string, apiKey: string): string {
   const isForex = instrument === "XAUUSD";
+  // Finage /agg/.../{from}/{to} treats {to} as YYYY-MM-DDT00:00:00Z (dropping 00:01–23:59Z of the final day).
+  // Advance the API end date by +1 calendar day and clamp returned bars to [from 00:00Z, to 23:59:59Z].
+  const apiEndDate = shiftIsoDateDays(toDate, 1);
   const path = isForex
-    ? `/agg/forex/XAUUSD/1/minute/${fromDate}/${toDate}`
-    : `/agg/crypto/BTCUSD/1/minute/${fromDate}/${toDate}`;
+    ? `/agg/forex/XAUUSD/1/minute/${fromDate}/${apiEndDate}`
+    : `/agg/crypto/BTCUSD/1/minute/${fromDate}/${apiEndDate}`;
   // Finage Crypto aggregates cap `limit` at 30,000; Forex allows up to 50,000.
   const limit = isForex ? 50000 : 30000;
   return `${FINAGE_BASE}${path}?apikey=${encodeURIComponent(apiKey)}&limit=${limit}&sort=asc`;
@@ -194,19 +197,23 @@ export async function fetchFinage1mChunk(
     throw new Error(`Finage API error: ${data.error}`);
   }
 
+  const fromMs = Date.parse(`${fromDate}T00:00:00Z`);
+  const toMsInclusive = Date.parse(`${toDate}T00:00:00Z`) + 86_400_000 - 1;
   const rows = data.results ?? [];
-  const normalized: Candle[] = rows.map((r) => {
-    const rawTime = Number(r.t);
-    const time = rawTime > 0 && rawTime < 1e12 ? rawTime * 1000 : rawTime;
-    return {
-      time,
-      open: Number(r.o),
-      high: Number(r.h),
-      low: Number(r.l),
-      close: Number(r.c),
-      volume: r.v !== undefined ? Number(r.v) : 0,
-    };
-  });
+  const normalized: Candle[] = rows
+    .map((r) => {
+      const rawTime = Number(r.t);
+      const time = rawTime > 0 && rawTime < 1e12 ? rawTime * 1000 : rawTime;
+      return {
+        time,
+        open: Number(r.o),
+        high: Number(r.h),
+        low: Number(r.l),
+        close: Number(r.c),
+        volume: r.v !== undefined ? Number(r.v) : 0,
+      };
+    })
+    .filter((b) => Number.isFinite(b.time) && b.time >= fromMs && b.time <= toMsInclusive);
 
   return mergeCanonical1mBars([normalized], undefined, instrument);
 }
@@ -337,6 +344,112 @@ function estimateExpectedChunkBars(instrument: Instrument, chunk: DateChunk): nu
   return openMinutes;
 }
 
+export function expectedOpenMinutesForDay(instrument: Instrument, dayIso: string): number {
+  if (instrument === "BTCUSD") return 1440;
+  const dow = new Date(Date.parse(`${dayIso}T00:00:00Z`)).getUTCDay();
+  if (dow === 6) return 0; // Saturday closed
+  if (dow === 0) return 120; // Sunday opens ~22:00 UTC
+  if (dow === 5) return 1320; // Friday closes ~22:00 UTC
+  return 1440;
+}
+
+function hasAdequateDailyCoverage(instrument: Instrument, bars: readonly Candle[], chunk: DateChunk): boolean {
+  const counts = new Map<string, number>();
+  for (const b of bars) {
+    const day = new Date(b.time).toISOString().slice(0, 10);
+    counts.set(day, (counts.get(day) ?? 0) + 1);
+  }
+  const startMs = Date.parse(`${chunk.from}T00:00:00Z`);
+  for (let i = 0; i < chunk.days; i++) {
+    const dayIso = new Date(startMs + i * 86_400_000).toISOString().slice(0, 10);
+    const expectedDay = expectedOpenMinutesForDay(instrument, dayIso);
+    if (expectedDay === 0) continue;
+    const minDayBars = expectedDay <= 120 ? 30 : Math.floor(expectedDay * 0.5);
+    if ((counts.get(dayIso) ?? 0) < minDayBars) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Builds minimal contiguous <=maxDaysPerChunk chunks covering ONLY missing/sparse UTC days
+ * (plus todayUtcIso when included). Complete past days are skipped without redundant API calls.
+ */
+export function buildMissingDayChunks(params: {
+  instrument: Instrument;
+  startIso: string;
+  endIso: string;
+  existingBars: readonly Candle[];
+  todayUtcIso: string;
+  maxDaysPerChunk?: number;
+}): { chunks: DateChunk[]; skippedDays: number } {
+  const { instrument, startIso, endIso, existingBars, todayUtcIso } = params;
+  const maxDays = Math.max(1, Math.min(14, Math.floor(params.maxDaysPerChunk ?? MAX_DAYS_PER_CHUNK)));
+  if (!isValidIsoDate(startIso) || !isValidIsoDate(endIso) || startIso > endIso) {
+    return { chunks: [], skippedDays: 0 };
+  }
+
+  const dayCounts = new Map<string, number>();
+  for (const b of existingBars) {
+    const dayIso = new Date(b.time).toISOString().slice(0, 10);
+    dayCounts.set(dayIso, (dayCounts.get(dayIso) ?? 0) + 1);
+  }
+
+  const startMs = Date.parse(`${startIso}T00:00:00Z`);
+  const endMs = Date.parse(`${endIso}T00:00:00Z`);
+  const neededDays: string[] = [];
+  let skippedDays = 0;
+
+  for (let ms = startMs; ms <= endMs; ms += 86_400_000) {
+    const dayIso = new Date(ms).toISOString().slice(0, 10);
+    const expectedDay = expectedOpenMinutesForDay(instrument, dayIso);
+    if (expectedDay === 0) {
+      skippedDays += 1;
+      continue;
+    }
+    if (dayIso >= todayUtcIso) {
+      neededDays.push(dayIso);
+      continue;
+    }
+    const minDayBars = expectedDay <= 120 ? 30 : Math.floor(expectedDay * 0.5);
+    if ((dayCounts.get(dayIso) ?? 0) >= minDayBars) {
+      skippedDays += 1;
+    } else {
+      neededDays.push(dayIso);
+    }
+  }
+
+  const chunks: DateChunk[] = [];
+  let runStart = "";
+  let runEnd = "";
+  let runDays = 0;
+
+  for (const dayIso of neededDays) {
+    if (!runStart) {
+      runStart = dayIso;
+      runEnd = dayIso;
+      runDays = 1;
+      continue;
+    }
+    const isAdjacent = shiftIsoDateDays(runEnd, 1) === dayIso;
+    if (isAdjacent && runDays < maxDays) {
+      runEnd = dayIso;
+      runDays += 1;
+    } else {
+      chunks.push({ from: runStart, to: runEnd, days: runDays });
+      runStart = dayIso;
+      runEnd = dayIso;
+      runDays = 1;
+    }
+  }
+  if (runStart) {
+    chunks.push({ from: runStart, to: runEnd, days: runDays });
+  }
+
+  return { chunks, skippedDays };
+}
+
 async function fetchChunkWithBackoff(
   fetcher: (instrument: Instrument, from: string, to: string, apiKey: string) => Promise<Candle[]>,
   instrument: Instrument,
@@ -387,18 +500,20 @@ export async function fetchMergedFinageRange(
   let chunksFetchedFromApi = 0;
   let chunksReusedFromCache = 0;
   let firstApiError: Error | null = null;
+  let authFailed = false;
 
   for (let i = 0; i < chunks.length; i++) {
     const chunk = chunks[i];
     const fromMs = Date.parse(`${chunk.from}T00:00:00Z`);
     const toMsInclusive = Date.parse(`${chunk.to}T00:00:00Z`) + 86_400_000 - 1;
-    const isCompletedHistorical = chunk.to < todayUtcIso;
+    const yesterdayUtcIso = shiftIsoDateDays(todayUtcIso, -1);
+    const isCompletedHistorical = chunk.to < yesterdayUtcIso;
 
     if (!params.forceRefresh && isCompletedHistorical && params.getCachedRange) {
       const cached = params.getCachedRange(fromMs, toMsInclusive);
       const expected = estimateExpectedChunkBars(params.instrument, chunk);
-      const minRequired = expected === 0 ? 0 : Math.floor(expected * 0.65);
-      if (expected > 0 && cached.length >= minRequired) {
+      const minRequired = expected === 0 ? 0 : Math.floor(expected * 0.85);
+      if (expected > 0 && cached.length >= minRequired && hasAdequateDailyCoverage(params.instrument, cached, chunk)) {
         allSources.push(cached);
         chunksReusedFromCache += 1;
         continue;
@@ -408,6 +523,18 @@ export async function fetchMergedFinageRange(
         chunksReusedFromCache += 1;
         continue;
       }
+    }
+
+    if (authFailed) {
+      failedChunks.push(`${chunk.from}..${chunk.to}`);
+      if (params.getCachedRange) {
+        const fallback = params.getCachedRange(fromMs, toMsInclusive);
+        if (fallback.length > 0) {
+          allSources.push(fallback);
+          chunksReusedFromCache += 1;
+        }
+      }
+      continue;
     }
 
     if (chunksFetchedFromApi > 0 && pacingMs > 0) {
@@ -432,16 +559,16 @@ export async function fetchMergedFinageRange(
       if (!firstApiError && err instanceof Error) {
         firstApiError = err;
       }
-      // Immediately surface auth failures (401/403) without wasting more chunks
-      if (err instanceof Error && (err.message.includes("HTTP 401") || err.message.includes("HTTP 403"))) {
-        throw err;
-      }
       // If we have cached bars for this chunk, salvage them while still recording the failure
       if (params.getCachedRange) {
         const fallback = params.getCachedRange(fromMs, toMsInclusive);
         if (fallback.length > 0) {
           allSources.push(fallback);
         }
+      }
+      // Stop issuing further API calls on auth failures (401/403), while still draining cached chunks
+      if (err instanceof Error && (err.message.includes("HTTP 401") || err.message.includes("HTTP 403"))) {
+        authFailed = true;
       }
     }
   }

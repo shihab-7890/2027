@@ -6,8 +6,10 @@ export const dynamic = "force-dynamic";
 
 export async function GET() {
   const store = getDeskStore();
+  const dossiers = store.listDossiers(500);
   return NextResponse.json({
-    dossiers: store.listDossiers(100),
+    dossiers,
+    signalOutcomes: store.getSignalOutcomesMap(dossiers.map((d) => d.id)),
     stats: store.getJournalStats(),
   });
 }

@@ -1,12 +1,28 @@
+import { computeEmaSeries } from "@/core/indicators";
+import {
+  PRODUCTION_PROFILES,
+  resolveActiveProfile,
+  type ProductionProfileEntry,
+} from "@/core/production-profiles";
 import { analyzeMergedCandlesStartToEnd, type RangeAnalysisStats } from "@/core/range-analyzer";
-import { buildDeepReportJson, buildDeepReportMarkdown } from "@/core/report-builder";
+import {
+  buildDeepReportCsv,
+  buildDeepReportJson,
+  buildDeepReportMarkdown,
+  computePortfolioSummary,
+  type PortfolioSummaryStats,
+} from "@/core/report-builder";
 import type {
+  AutoApprovePolicy,
   Candle,
   CandidateAuditRecord,
   DataQualityAudit,
   EngineSnapshot,
+  ExitReason,
   Instrument,
+  ScalpModel,
   SignalPhysicsAudit,
+  StrategyExperimentConfig,
   Timeframe,
   TradeDossier,
   TradingMode,
@@ -18,10 +34,12 @@ import {
   fetchMergedFinageRange,
   isValidIsoDate,
   MAX_DAYS_PER_CHUNK,
+  mergeCanonical1mBars,
   shiftIsoDateDays,
   type FetchReport,
 } from "@/data/finage-rest";
 import { getDeskStore } from "@/db/store";
+import { getLocalArchivesStatus } from "@/lib/archives";
 import { getRiskEnvConfig } from "@/lib/env";
 
 export type DataSourceRequest = "AUTO" | "FINAGE" | "DEMO";
@@ -45,6 +63,45 @@ export interface AnalyzeRequestParams {
   endDate?: string;
   source?: DataSourceRequest;
   forceRefresh?: boolean;
+  useBaseline?: boolean;
+  scalpVariant?: ScalpModel;
+  autoApprovePolicy?: AutoApprovePolicy;
+  cleanOldRecords?: boolean;
+}
+
+export interface SignalOutcomeEntry {
+  simStatus: SignalPhysicsAudit["simStatus"];
+  exitReason?: ExitReason;
+  netR: number | null;
+  fillTime: number | null;
+  exitTime: number | null;
+  fillPrice?: number | null;
+  exitPrice?: number | null;
+  mfeR?: number;
+  maeR?: number;
+  barsHeld?: number;
+  overlapSkipped?: boolean;
+  note?: string;
+}
+
+export interface EmaOverlaySeries {
+  ema20: { time: number; value: number }[];
+  ema50: { time: number; value: number }[];
+}
+
+function buildEmaOverlay(candles: readonly Candle[]): EmaOverlaySeries {
+  if (candles.length === 0) return { ema20: [], ema50: [] };
+  const e20 = computeEmaSeries(candles, 20);
+  const e50 = computeEmaSeries(candles, 50);
+  const ema20: { time: number; value: number }[] = [];
+  const ema50: { time: number; value: number }[] = [];
+  for (let i = 0; i < candles.length; i++) {
+    const v20 = e20[i];
+    if (v20 !== null) ema20.push({ time: candles[i].time, value: Number(v20.toFixed(4)) });
+    const v50 = e50[i];
+    if (v50 !== null) ema50.push({ time: candles[i].time, value: Number(v50.toFixed(4)) });
+  }
+  return { ema20, ema50 };
 }
 
 export interface CachedAnalysisRun {
@@ -56,11 +113,21 @@ export interface CachedAnalysisRun {
   barsAnalyzed: number;
   daysRequested: number;
   liveSpread: number | null;
+  strategyProfile: {
+    key: ProductionProfileEntry["key"];
+    status: ProductionProfileEntry["status"];
+    badgeLabel: string;
+    useBaseline: boolean;
+    scalpVariant?: ScalpModel;
+    autoApprovePolicy: AutoApprovePolicy;
+    overrides: StrategyExperimentConfig;
+  };
   fetchReport: FetchReport;
   analysisStats: RangeAnalysisStats;
   dataQuality: DataQualityAudit;
   snapshot: EngineSnapshot;
   candlesByTf: Record<Timeframe, Candle[]>;
+  emaByTf: Partial<Record<Timeframe, EmaOverlaySeries>>;
   signals: TradeDossier[];
   /** Strictly in-memory diagnostic telemetry (zero SQLite bloat; replaced on next Fetch) */
   candidates: CandidateAuditRecord[];
@@ -73,6 +140,107 @@ export interface AnalyzeResponsePayload extends Omit<CachedAnalysisRun, "candida
     rejectedOrBlocked: number;
     confirmed: number;
   };
+  portfolioSummary: PortfolioSummaryStats;
+  approvedPortfolioSummary: PortfolioSummaryStats;
+  signalOutcomes: Record<string, SignalOutcomeEntry>;
+  journalStats: ReturnType<ReturnType<typeof getDeskStore>["getJournalStats"]>;
+  prunedOldCount: number;
+  latestCandleTime: number | null;
+}
+
+export interface DeskScanPlaybookStat {
+  playbookId: string;
+  signals: number;
+  closedTrades: number;
+  wins: number;
+  losses: number;
+  winRatePct: number;
+  totalNetR: number;
+}
+
+export interface DeskScanProfileSummary {
+  key: `${Instrument}:${TradingMode}`;
+  instrument: Instrument;
+  mode: TradingMode;
+  sourceUsed: DataSourceUsed;
+  badgeLabel: string;
+  status: ProductionProfileEntry["status"];
+  daysRequested: number;
+  signalsTotal: number;
+  approvedCount: number;
+  signalsPerDay: number;
+  filledTradesPerDay: number;
+  closedTrades: number;
+  wins: number;
+  losses: number;
+  winRatePct: number;
+  expectancyR: number;
+  profitFactor: number;
+  totalNetR: number;
+  approvedClosedTrades: number;
+  approvedWins: number;
+  approvedLosses: number;
+  approvedWinRatePct: number;
+  approvedNetR: number;
+  approvedProfitFactor: number;
+  byPlaybook: DeskScanPlaybookStat[];
+}
+
+export interface DeskScanProfileRunMeta {
+  key: `${Instrument}:${TradingMode}`;
+  instrument: Instrument;
+  mode: TradingMode;
+  sourceUsed: DataSourceUsed;
+  fetchedAt: number;
+  durationMs: number;
+  barsAnalyzed: number;
+  daysRequested: number;
+  liveSpread: number | null;
+  fetchReport: FetchReport;
+  analysisStats: RangeAnalysisStats;
+  candidateSummary: {
+    totalCandidates: number;
+    rejectedOrBlocked: number;
+    confirmed: number;
+  };
+  portfolioSummary: PortfolioSummaryStats;
+  approvedPortfolioSummary: PortfolioSummaryStats;
+  signalOutcomes: Record<string, SignalOutcomeEntry>;
+  signalIds: string[];
+}
+
+export interface DeskScanResponsePayload {
+  scannedAt: number;
+  durationMs: number;
+  daysRequested: number;
+  profiles: DeskScanProfileSummary[];
+  profileRuns: Record<string, DeskScanProfileRunMeta>;
+  combinedSummary: {
+    scalpsTotal: number;
+    swingsTotal: number;
+    combinedScalpsPerDay: number;
+    combinedSwingsPerDay: number;
+    combinedScalpFilledPerDay: number;
+    combinedSwingFilledPerDay: number;
+    totalSignals: number;
+    approvedCount: number;
+    closedTrades: number;
+    wins: number;
+    losses: number;
+    winRatePct: number;
+    expectancyR: number;
+    profitFactor: number;
+    totalNetR: number;
+    approvedClosedTrades: number;
+    approvedWins: number;
+    approvedLosses: number;
+    approvedWinRatePct: number;
+    approvedNetR: number;
+    approvedProfitFactor: number;
+  };
+  allSignals: TradeDossier[];
+  recentSignals: TradeDossier[];
+  signalOutcomes: Record<string, SignalOutcomeEntry>;
   journalStats: ReturnType<ReturnType<typeof getDeskStore>["getJournalStats"]>;
 }
 
@@ -98,7 +266,7 @@ class OnDemandDeskRuntime {
     const { instrument, mode } = params;
     const currentMinuteUtc = Math.floor(Date.now() / 60_000) * 60_000;
     const todayUtcIso = new Date(currentMinuteUtc).toISOString().slice(0, 10);
-    const warmupDays = mode === "SCALP" ? 4 : 10;
+    const warmupDays = mode === "SCALP" ? 6 : 10;
 
     let analysisStartIso: string;
     let analysisEndIso: string;
@@ -133,7 +301,7 @@ class OnDemandDeskRuntime {
       analysisStartIso = s;
       analysisEndIso = e;
     } else {
-      const defaultDays = mode === "SCALP" ? 7 : 14;
+      const defaultDays = mode === "SCALP" ? 14 : 30;
       const rawDays = Number(params.days ?? defaultDays);
       if (!Number.isFinite(rawDays)) {
         throw new AnalyzeInputError("days must be a finite number.");
@@ -153,8 +321,10 @@ class OnDemandDeskRuntime {
 
     const requestedSource: DataSourceRequest = params.source ?? "AUTO";
     const apiKey = (process.env.FINAGE_API_KEY || "").trim();
+    const store = getDeskStore();
 
     let sourceUsed: DataSourceUsed;
+    let offlineCachedBars: Candle[] | null = null;
     if (requestedSource === "FINAGE") {
       if (!apiKey) {
         throw new AnalyzeInputError(
@@ -164,16 +334,44 @@ class OnDemandDeskRuntime {
       sourceUsed = "FINAGE_REST";
     } else if (requestedSource === "DEMO") {
       sourceUsed = "DEMO_SIMULATION";
+    } else if (apiKey) {
+      sourceUsed = "FINAGE_REST";
     } else {
-      sourceUsed = apiKey ? "FINAGE_REST" : "DEMO_SIMULATION";
+      // AUTO without FINAGE_API_KEY: reuse real cached Finage SQLite candles if they cover the window
+      const cached = store.getCachedCandlesInRange(instrument, warmupStartMs, analysisEndMs);
+      const evalBarsCount = cached.filter((b) => b.time >= analysisStartMs).length;
+      if (cached.length >= 1000 && evalBarsCount >= Math.max(300, daysRequested * 300)) {
+        sourceUsed = "FINAGE_REST";
+        offlineCachedBars = cached;
+      } else {
+        sourceUsed = "DEMO_SIMULATION";
+      }
     }
 
-    const store = getDeskStore();
     let mergedBars: Candle[] = [];
     let liveSpread: number | null = null;
     let fetchReport: FetchReport;
 
-    if (sourceUsed === "FINAGE_REST") {
+    if (sourceUsed === "FINAGE_REST" && offlineCachedBars) {
+      const fetchStartedAt = Date.now();
+      const plannedChunks = buildDynamicFinageChunks(
+        warmupStartIso,
+        analysisEndIso,
+        MAX_DAYS_PER_CHUNK
+      );
+      mergedBars = mergeCanonical1mBars([offlineCachedBars], currentMinuteUtc);
+      fetchReport = {
+        totalChunks: plannedChunks.length,
+        chunksFetchedFromApi: 0,
+        chunksReusedFromCache: plannedChunks.length,
+        failedChunks: [],
+        warmupStartIso,
+        analysisStartIso,
+        analysisEndIso,
+        totalMerged1mBars: mergedBars.length,
+        fetchDurationMs: Date.now() - fetchStartedAt,
+      };
+    } else if (sourceUsed === "FINAGE_REST") {
       const [quote, rangeResult] = await Promise.all([
         fetchLiveSpread(instrument, apiKey),
         fetchMergedFinageRange({
@@ -223,8 +421,15 @@ class OnDemandDeskRuntime {
       };
     }
 
-    // Phase 2: Pure Start-to-End Candle-by-Candle Causal Analysis
+    // Architecture v4 + Phase 2-5: Pure Start-to-End Candle-by-Candle Causal Analysis
     // Use deterministic DEFAULT_COSTS[instrument] for historical reproducibility (liveSpread stays UI/meta only).
+    const useBaseline = Boolean(params.useBaseline);
+    const defaultVariant: ScalpModel =
+      mode === "SCALP" ? "V4_MULTI_PLAYBOOK_5M" : "V4_MULTI_PLAYBOOK_15M";
+    const scalpVariant: ScalpModel = params.scalpVariant ?? defaultVariant;
+    const autoApprovePolicy: AutoApprovePolicy = params.autoApprovePolicy ?? "AUTO_A_PLUS_A";
+    const activeProfile = resolveActiveProfile(instrument, mode, scalpVariant, useBaseline);
+    const strategyOverrides: StrategyExperimentConfig = activeProfile.overrides;
     const riskEnv = getRiskEnvConfig();
     const analysis = analyzeMergedCandlesStartToEnd({
       instrument,
@@ -233,16 +438,63 @@ class OnDemandDeskRuntime {
       analysisStartMs,
       analysisEndMs,
       riskPctOverride: mode === "SCALP" ? riskEnv.scalpRiskPct : riskEnv.swingRiskPct,
+      strategyOverrides,
     });
 
-    // Persist emitted dossiers syncing fresh math payload_json while strictly preserving human workflow fields
+    // Prune stale unlogged dossiers for this (instrument, mode) outside the active analyzed window
+    // before saving fresh dossiers so old runs never clutter All Saved or SQLite Ledger.
+    const cleanOldRecords = params.cleanOldRecords !== false;
+    const emittedIds = analysis.signals.map((s) => s.id);
+    const prunedOldCount = cleanOldRecords
+      ? store.pruneProfileDossiersOutsideRun(instrument, mode, emittedIds, true)
+      : 0;
+
+    // Persist emitted dossiers syncing fresh math payload_json while strictly preserving human workflow fields,
+    // then apply non-destructive auto-triage when policy is AUTO_A_PLUS_A.
     const signals: TradeDossier[] = [];
     for (const d of analysis.signals) {
       store.saveDossier(d);
+      if (autoApprovePolicy === "AUTO_A_PLUS_A") {
+        store.applyAutoTriage(d.id, autoApprovePolicy);
+      }
       const hydrated = store.getDossierById(d.id) ?? d;
       signals.push(hydrated);
     }
     signals.reverse(); // Newest first
+
+    const physicsById = new Map<string, SignalPhysicsAudit>();
+    const signalOutcomes: Record<string, SignalOutcomeEntry> = {};
+    for (const p of analysis.signalPhysics) {
+      physicsById.set(p.dossierId, p);
+      store.saveSimulatedPhysics(p);
+      signalOutcomes[p.dossierId] = {
+        simStatus: p.simStatus,
+        exitReason: p.exitReason,
+        netR: p.netR,
+        fillTime: p.fillTime,
+        exitTime: p.exitTime,
+        fillPrice: p.fillPrice,
+        exitPrice: p.exitPrice,
+        mfeR: p.mfeR,
+        maeR: p.maeR,
+        barsHeld: p.barsHeld,
+        overlapSkipped: p.overlapSkipped,
+        note: p.note,
+      };
+    }
+
+    const portfolioSummary = computePortfolioSummary(signals, physicsById, daysRequested);
+    const approvedPortfolioSummary = computePortfolioSummary(
+      signals.filter((s) => s.decision === "APPROVED"),
+      physicsById,
+      daysRequested
+    );
+
+    const emaByTf: Partial<Record<Timeframe, EmaOverlaySeries>> = {
+      "5m": buildEmaOverlay(analysis.chartCandlesByTf["5m"] ?? []),
+      "15m": buildEmaOverlay(analysis.chartCandlesByTf["15m"] ?? []),
+      "1h": buildEmaOverlay(analysis.chartCandlesByTf["1h"] ?? []),
+    };
 
     const run: CachedAnalysisRun = {
       instrument,
@@ -253,11 +505,21 @@ class OnDemandDeskRuntime {
       barsAnalyzed: analysis.analysisStats.totalBarsProcessed,
       daysRequested,
       liveSpread,
+      strategyProfile: {
+        key: activeProfile.key,
+        status: activeProfile.status,
+        badgeLabel: activeProfile.badgeLabel,
+        useBaseline,
+        ...(mode === "SCALP" ? { scalpVariant } : {}),
+        autoApprovePolicy,
+        overrides: strategyOverrides,
+      },
       fetchReport,
       analysisStats: analysis.analysisStats,
       dataQuality: analysis.dataQuality,
       snapshot: analysis.snapshot,
       candlesByTf: analysis.chartCandlesByTf,
+      emaByTf,
       signals,
       candidates: analysis.candidates,
       signalPhysics: analysis.signalPhysics,
@@ -276,7 +538,260 @@ class OnDemandDeskRuntime {
         rejectedOrBlocked: candidates.length - confirmed,
         confirmed,
       },
+      portfolioSummary,
+      approvedPortfolioSummary,
+      signalOutcomes,
       journalStats: store.getJournalStats(),
+      prunedOldCount,
+      latestCandleTime: mergedBars.length > 0 ? mergedBars[mergedBars.length - 1].time : null,
+    };
+  }
+
+  /**
+   * Unified Multi-Asset Desk Scanner across XAUUSD + BTCUSD (SCALP + SWING).
+   * Populates all 4 cached views & SQLite Signal List without requiring redundant fetches.
+   */
+  async deskScan(params?: {
+    days?: number;
+    startDate?: string;
+    endDate?: string;
+    source?: DataSourceRequest;
+    forceRefresh?: boolean;
+    autoApprovePolicy?: AutoApprovePolicy;
+    cleanOldRecords?: boolean;
+  }): Promise<DeskScanResponsePayload> {
+    const startedAt = Date.now();
+    const hasStart = typeof params?.startDate === "string" && params.startDate.trim().length > 0;
+    const hasEnd = typeof params?.endDate === "string" && params.endDate.trim().length > 0;
+    const rawDays = Number(params?.days ?? 14);
+    if (!hasStart && !hasEnd && !Number.isFinite(rawDays)) {
+      throw new AnalyzeInputError("days must be a finite number.");
+    }
+    const days = Math.max(1, Math.min(MAX_BROWSER_DAYS, Math.floor(rawDays || 14)));
+    const source: DataSourceRequest = params?.source ?? "AUTO";
+    const forceRefresh = Boolean(params?.forceRefresh);
+    const autoApprovePolicy: AutoApprovePolicy = params?.autoApprovePolicy ?? "AUTO_A_PLUS_A";
+    const cleanOldRecords = params?.cleanOldRecords !== false;
+
+    const pairs: [Instrument, TradingMode][] = [
+      ["XAUUSD", "SCALP"],
+      ["BTCUSD", "SCALP"],
+      ["XAUUSD", "SWING"],
+      ["BTCUSD", "SWING"],
+    ];
+
+    const results: AnalyzeResponsePayload[] = [];
+    for (const [instrument, mode] of pairs) {
+      const res = await this.analyze({
+        instrument,
+        mode,
+        ...(hasStart || hasEnd
+          ? { startDate: params?.startDate, endDate: params?.endDate }
+          : { days }),
+        source,
+        forceRefresh,
+        autoApprovePolicy,
+        cleanOldRecords,
+      });
+      results.push(res);
+    }
+
+    const profiles: DeskScanProfileSummary[] = [];
+    const profileRuns: Record<string, DeskScanProfileRunMeta> = {};
+    const allOutcomes: Record<string, SignalOutcomeEntry> = {};
+    const allSignalsMap = new Map<string, TradeDossier>();
+
+    let scalpsTotal = 0;
+    let swingsTotal = 0;
+    let combinedScalpsPerDay = 0;
+    let combinedSwingsPerDay = 0;
+    let combinedScalpFilledPerDay = 0;
+    let combinedSwingFilledPerDay = 0;
+    let totalSignals = 0;
+    let approvedCount = 0;
+
+    let allWins = 0;
+    let allLosses = 0;
+    let allClosed = 0;
+    let allGrossWinR = 0;
+    let allGrossLossR = 0;
+
+    let appWins = 0;
+    let appLosses = 0;
+    let appClosed = 0;
+    let appGrossWinR = 0;
+    let appGrossLossR = 0;
+
+    for (const r of results) {
+      const ps = r.portfolioSummary;
+      const aps = r.approvedPortfolioSummary;
+      const approved = r.signals.filter((s) => s.decision === "APPROVED").length;
+      const signalsPerDay = ps.signalsPerDay ?? Number((r.signals.length / Math.max(1, r.daysRequested)).toFixed(2));
+      const filledTradesPerDay =
+        ps.filledTradesPerDay ?? Number((ps.closedTrades / Math.max(1, r.daysRequested)).toFixed(2));
+
+      const playbookMap = new Map<
+        string,
+        { signals: number; closed: number; wins: number; losses: number; netR: number }
+      >();
+      for (const s of r.signals) {
+        const pb = s.playbookId ?? s.setupArchetype ?? "LEGACY";
+        const cur = playbookMap.get(pb) ?? { signals: 0, closed: 0, wins: 0, losses: 0, netR: 0 };
+        cur.signals += 1;
+        const out = r.signalOutcomes[s.id];
+        if (out && (out.simStatus === "WIN" || out.simStatus === "LOSS" || out.simStatus === "BREAKEVEN")) {
+          cur.closed += 1;
+          if (out.simStatus === "WIN") cur.wins += 1;
+          else if (out.simStatus === "LOSS") cur.losses += 1;
+          cur.netR += out.netR ?? 0;
+        }
+        playbookMap.set(pb, cur);
+      }
+
+      const byPlaybook: DeskScanPlaybookStat[] = Array.from(playbookMap.entries()).map(
+        ([playbookId, v]) => ({
+          playbookId,
+          signals: v.signals,
+          closedTrades: v.closed,
+          wins: v.wins,
+          losses: v.losses,
+          winRatePct: v.closed > 0 ? Number(((v.wins / v.closed) * 100).toFixed(1)) : 0,
+          totalNetR: Number(v.netR.toFixed(2)),
+        })
+      );
+
+      const key = `${r.instrument}:${r.mode}` as `${Instrument}:${TradingMode}`;
+      profileRuns[key] = {
+        key,
+        instrument: r.instrument,
+        mode: r.mode,
+        sourceUsed: r.sourceUsed,
+        fetchedAt: r.fetchedAt,
+        durationMs: r.durationMs,
+        barsAnalyzed: r.barsAnalyzed,
+        daysRequested: r.daysRequested,
+        liveSpread: r.liveSpread,
+        fetchReport: r.fetchReport,
+        analysisStats: r.analysisStats,
+        candidateSummary: r.candidateSummary,
+        portfolioSummary: ps,
+        approvedPortfolioSummary: aps,
+        signalOutcomes: r.signalOutcomes,
+        signalIds: r.signals.map((s) => s.id),
+      };
+
+      profiles.push({
+        key,
+        instrument: r.instrument,
+        mode: r.mode,
+        sourceUsed: r.sourceUsed,
+        badgeLabel: r.strategyProfile.badgeLabel,
+        status: r.strategyProfile.status,
+        daysRequested: r.daysRequested,
+        signalsTotal: r.signals.length,
+        approvedCount: approved,
+        signalsPerDay,
+        filledTradesPerDay,
+        closedTrades: ps.closedTrades,
+        wins: ps.wins,
+        losses: ps.losses,
+        winRatePct: ps.winRatePct,
+        expectancyR: ps.expectancyR,
+        profitFactor: ps.profitFactor,
+        totalNetR: ps.totalNetR,
+        approvedClosedTrades: aps.closedTrades,
+        approvedWins: aps.wins,
+        approvedLosses: aps.losses,
+        approvedWinRatePct: aps.winRatePct,
+        approvedNetR: aps.totalNetR,
+        approvedProfitFactor: aps.profitFactor,
+        byPlaybook,
+      });
+
+      if (r.mode === "SCALP") {
+        scalpsTotal += r.signals.length;
+        combinedScalpsPerDay += signalsPerDay;
+        combinedScalpFilledPerDay += filledTradesPerDay;
+      } else {
+        swingsTotal += r.signals.length;
+        combinedSwingsPerDay += signalsPerDay;
+        combinedSwingFilledPerDay += filledTradesPerDay;
+      }
+
+      totalSignals += r.signals.length;
+      approvedCount += approved;
+
+      allWins += ps.wins;
+      allLosses += ps.losses;
+      allClosed += ps.closedTrades;
+
+      appWins += aps.wins;
+      appLosses += aps.losses;
+      appClosed += aps.closedTrades;
+
+      for (const s of r.signals) {
+        allSignalsMap.set(s.id, s);
+        const out = r.signalOutcomes[s.id];
+        if (out) {
+          allOutcomes[s.id] = out;
+          if (out.simStatus === "WIN" || out.simStatus === "LOSS" || out.simStatus === "BREAKEVEN") {
+            const netR = out.netR ?? 0;
+            if (netR >= 0) allGrossWinR += netR;
+            else allGrossLossR += Math.abs(netR);
+
+            if (s.decision === "APPROVED") {
+              if (netR >= 0) appGrossWinR += netR;
+              else appGrossLossR += Math.abs(netR);
+            }
+          }
+        }
+      }
+    }
+
+    const totalNetR = Number((allGrossWinR - allGrossLossR).toFixed(2));
+    const appNetR = Number((appGrossWinR - appGrossLossR).toFixed(2));
+    const effectiveDays = results[0]?.daysRequested ?? days;
+
+    const allSignals = Array.from(allSignalsMap.values()).sort(
+      (a, b) => b.triggerCandleTime - a.triggerCandleTime
+    );
+    const recentSignals = allSignals.slice(0, 20);
+
+    return {
+      scannedAt: Date.now(),
+      durationMs: Date.now() - startedAt,
+      daysRequested: effectiveDays,
+      profiles,
+      profileRuns,
+      combinedSummary: {
+        scalpsTotal,
+        swingsTotal,
+        combinedScalpsPerDay: Number(combinedScalpsPerDay.toFixed(2)),
+        combinedSwingsPerDay: Number(combinedSwingsPerDay.toFixed(2)),
+        combinedScalpFilledPerDay: Number(combinedScalpFilledPerDay.toFixed(2)),
+        combinedSwingFilledPerDay: Number(combinedSwingFilledPerDay.toFixed(2)),
+        totalSignals,
+        approvedCount,
+        closedTrades: allClosed,
+        wins: allWins,
+        losses: allLosses,
+        winRatePct: allClosed > 0 ? Number(((allWins / allClosed) * 100).toFixed(1)) : 0,
+        expectancyR: allClosed > 0 ? Number((totalNetR / allClosed).toFixed(3)) : 0,
+        profitFactor:
+          allGrossLossR > 0 ? Number((allGrossWinR / allGrossLossR).toFixed(2)) : allGrossWinR > 0 ? 99 : 0,
+        totalNetR,
+        approvedClosedTrades: appClosed,
+        approvedWins: appWins,
+        approvedLosses: appLosses,
+        approvedWinRatePct: appClosed > 0 ? Number(((appWins / appClosed) * 100).toFixed(1)) : 0,
+        approvedNetR: appNetR,
+        approvedProfitFactor:
+          appGrossLossR > 0 ? Number((appGrossWinR / appGrossLossR).toFixed(2)) : appGrossWinR > 0 ? 99 : 0,
+      },
+      allSignals,
+      recentSignals,
+      signalOutcomes: allOutcomes,
+      journalStats: getDeskStore().getJournalStats(),
     };
   }
 
@@ -287,7 +802,7 @@ class OnDemandDeskRuntime {
   buildDeepReport(
     instrument: Instrument,
     mode: TradingMode,
-    format: "md" | "json"
+    format: "md" | "json" | "csv"
   ): { filename: string; contentType: string; body: string } | null {
     const run = this.cache.get(this.key(instrument, mode));
     if (!run) return null;
@@ -302,6 +817,10 @@ class OnDemandDeskRuntime {
       fetchedAt: run.fetchedAt,
       durationMs: run.durationMs,
       liveSpread: run.liveSpread,
+      strategyProfile: {
+        ...run.strategyProfile,
+        overrides: { ...run.strategyProfile.overrides },
+      },
       fetchReport: run.fetchReport,
       analysisStats: run.analysisStats,
       dataQuality: run.dataQuality,
@@ -319,6 +838,13 @@ class OnDemandDeskRuntime {
         body: JSON.stringify(buildDeepReportJson(input), null, 2),
       };
     }
+    if (format === "csv") {
+      return {
+        filename: `finage-trades-${instrument}-${mode}-${stamp}.csv`,
+        contentType: "text/csv; charset=utf-8",
+        body: buildDeepReportCsv(input),
+      };
+    }
     return {
       filename: `finage-deep-report-${instrument}-${mode}-${stamp}.md`,
       contentType: "text/markdown; charset=utf-8",
@@ -334,13 +860,22 @@ class OnDemandDeskRuntime {
     instrument: Instrument,
     mode: TradingMode,
     tf: Timeframe
-  ): { candles: Candle[]; snapshot: EngineSnapshot | null; cached: boolean; fetchedAt: number | null } {
+  ): {
+    candles: Candle[];
+    emaSeries: EmaOverlaySeries | null;
+    snapshot: EngineSnapshot | null;
+    cached: boolean;
+    fetchedAt: number | null;
+  } {
     const run = this.cache.get(this.key(instrument, mode));
     if (!run) {
-      return { candles: [], snapshot: null, cached: false, fetchedAt: null };
+      return { candles: [], emaSeries: null, snapshot: null, cached: false, fetchedAt: null };
     }
+    const candles = run.candlesByTf[tf] ?? [];
+    const emaSeries = run.emaByTf[tf] ?? buildEmaOverlay(candles);
     return {
-      candles: run.candlesByTf[tf] ?? [],
+      candles,
+      emaSeries,
       snapshot: run.snapshot,
       cached: true,
       fetchedAt: run.fetchedAt,
@@ -354,6 +889,89 @@ class OnDemandDeskRuntime {
         run.signals[idx] = updated;
       }
     }
+  }
+
+  cleanupRecords(params: {
+    action: "KEEP_RUN_SIGNALS" | "CLEAR_ALL_DOSSIERS" | "FULL_RESET";
+    keepIds?: readonly string[];
+    instrument?: Instrument;
+    mode?: TradingMode;
+    preserveManualOutcomes?: boolean;
+  }) {
+    const store = getDeskStore();
+    let deletedDossiers = 0;
+    let deletedCandles = 0;
+    let clearedInMemoryRuns = 0;
+
+    if (params.action === "FULL_RESET") {
+      deletedDossiers = store.cleanupDossiers({
+        scope: "CLEAR_ALL",
+        instrument: params.instrument,
+        preserveManualOutcomes: false,
+      });
+      deletedCandles = store.clearCandleCache(params.instrument);
+      if (params.instrument) {
+        for (const [k, run] of this.cache.entries()) {
+          if (run.instrument === params.instrument) {
+            this.cache.delete(k);
+            clearedInMemoryRuns += 1;
+          }
+        }
+      } else {
+        clearedInMemoryRuns = this.cache.size;
+        this.cache.clear();
+      }
+    } else if (params.action === "CLEAR_ALL_DOSSIERS") {
+      deletedDossiers = store.cleanupDossiers({
+        scope: "CLEAR_ALL",
+        instrument: params.instrument,
+        mode: params.mode,
+        preserveManualOutcomes: params.preserveManualOutcomes ?? false,
+      });
+      for (const [k, run] of this.cache.entries()) {
+        const matchInst = !params.instrument || run.instrument === params.instrument;
+        const matchMode = !params.mode || run.mode === params.mode;
+        if (matchInst && matchMode) {
+          this.cache.delete(k);
+          clearedInMemoryRuns += 1;
+        }
+      }
+    } else {
+      const keepSet = new Set(params.keepIds ?? []);
+      deletedDossiers = store.cleanupDossiers({
+        scope: "KEEP_IDS",
+        keepIds: Array.from(keepSet),
+        instrument: params.instrument,
+        mode: params.mode,
+        preserveManualOutcomes: params.preserveManualOutcomes ?? false,
+      });
+      for (const [k, run] of this.cache.entries()) {
+        const matchInst = !params.instrument || run.instrument === params.instrument;
+        const matchMode = !params.mode || run.mode === params.mode;
+        if (!matchInst || !matchMode) continue;
+        const remaining = run.signals.filter((s) => keepSet.has(s.id));
+        if (remaining.length !== run.signals.length) {
+          if (remaining.length === 0 && keepSet.size === 0) {
+            this.cache.delete(k);
+            clearedInMemoryRuns += 1;
+          } else {
+            run.signals = remaining;
+          }
+        }
+      }
+    }
+
+    const dossiers = store.listDossiers(500);
+    return {
+      action: params.action,
+      deletedDossiers,
+      deletedCandles,
+      clearedInMemoryRuns,
+      dossiers,
+      signalOutcomes: store.getSignalOutcomesMap(dossiers.map((d) => d.id)),
+      stats: store.getJournalStats(),
+      status: this.getStatus(),
+    };
   }
 
   getStatus() {
@@ -395,12 +1013,19 @@ class OnDemandDeskRuntime {
       };
     }
 
+    const store = getDeskStore();
     return {
       hasFinageKey: this.hasFinageKey(),
       mode: "ON_DEMAND",
       memoryMb: Number((process.memoryUsage().heapUsed / 1024 / 1024).toFixed(1)),
+      localArchives: getLocalArchivesStatus(),
+      cachedInstruments: {
+        XAUUSD: store.getCachedSummary("XAUUSD"),
+        BTCUSD: store.getCachedSummary("BTCUSD"),
+      },
+      productionProfiles: PRODUCTION_PROFILES,
       runs,
-      journalStats: getDeskStore().getJournalStats(),
+      journalStats: store.getJournalStats(),
     };
   }
 }

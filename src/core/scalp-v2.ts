@@ -61,8 +61,14 @@ export function resolveEffectiveMinNetRR(
   if (overrides?.minNetRROverride !== undefined) {
     return overrides.minNetRROverride;
   }
-  if (overrides?.scalpModel === "V4_MULTI_PLAYBOOK_5M") {
+  if (
+    overrides?.scalpModel === "V4_MULTI_PLAYBOOK_5M" ||
+    overrides?.scalpModel === "V4_1_MULTI_PLAYBOOK_5M"
+  ) {
     return 0.95;
+  }
+  if (overrides?.scalpModel === "V5_MICRO_SCALP_1M") {
+    return 1.35;
   }
   if (overrides?.scalpModel === "V4_MULTI_PLAYBOOK_15M") {
     return 1.05;

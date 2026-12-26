@@ -1,17 +1,23 @@
 import { StrategyEngine } from "./engine";
-import { getLatestAtr, roundToTick } from "./indicators";
+import { getLatestAtr } from "./indicators";
 import type { RegimeGateConfig } from "./regime-gate";
 import { resolveEffectiveMinNetRR } from "./scalp-v2";
+import {
+  checkForcedFlatExit,
+  evaluateActiveBarPhysics,
+  type MutableActivePosState,
+} from "./sim-helpers";
 import { estimateRoundTripCost } from "./sweep-trigger";
 import { isV4MultiPlaybookModel } from "./v4-playbook-engine";
+import { isV41Model } from "./v4-1-engine";
+import { isV5MicroModel } from "./v5-micro-engine";
 import {
-  DEFAULT_COSTS,
   MODE_PROFILES,
+  resolveCostModelForPreset,
   TF_MS,
   type BacktestResult,
   type Candle,
   type CostModel,
-  type ExitReason,
   type HourlyBucket,
   type Instrument,
   type SimulatedTrade,
@@ -21,18 +27,8 @@ import {
   type TradingMode,
 } from "./types";
 
-interface ActivePosition {
-  dossier: TradeDossier;
-  fillTime: number;
-  entryPrice: number;
-  stopLoss: number;
-  takeProfit: number;
+interface ActivePosition extends MutableActivePosState {
   riskUsd: number;
-  /** Exact unembedded cost still owed on exit (exit half-spread + exit slippage + round-trip commission) */
-  remainingCostPerUnit: number;
-  /** Exact planned loss per unit if stopped at stopLoss without gap */
-  plannedRiskPerUnit: number;
-  breakevenMoved?: boolean;
 }
 
 interface PendingOrder {
@@ -137,7 +133,11 @@ export function runFastBacktest(params: {
   const initialEquity = params.initialEquityUsd ?? 10_000;
   const costMultiplier = params.costMultiplier ?? 1.0;
 
-  const scaledCosts = scaleCostModel(DEFAULT_COSTS[instrument], costMultiplier);
+  const basePresetCost = resolveCostModelForPreset(
+    instrument,
+    params.strategyOverrides?.costPreset ?? "FINAGE_STRESS"
+  );
+  const scaledCosts = scaleCostModel(basePresetCost, costMultiplier);
   const baseProfile = MODE_PROFILES[mode];
   const profile =
     params.riskPctOverride !== undefined
@@ -146,6 +146,8 @@ export function runFastBacktest(params: {
   const effectiveMinNetRR = resolveEffectiveMinNetRR(mode, params.strategyOverrides);
   const scalpModel = params.strategyOverrides?.scalpModel;
   const isV4 = isV4MultiPlaybookModel(scalpModel);
+  const isV41 = isV41Model(scalpModel);
+  const isV5 = isV5MicroModel(scalpModel);
   const isHighWr15m =
     mode === "SCALP" &&
     (scalpModel === "HIGH_WR_15M_PULLBACK" || scalpModel === "HIGH_WR_15M_DUAL");
@@ -153,7 +155,9 @@ export function runFastBacktest(params: {
     mode === "SCALP" &&
     (scalpModel === "TREND_PULLBACK_FVG" || scalpModel === "HYBRID_DUAL_SCALP");
   const breakevenAtR = params.strategyOverrides?.breakevenAtR;
-  const maxHoldMinutes = params.strategyOverrides?.maxHoldMinutes;
+  const maxHoldMinutes =
+    params.strategyOverrides?.maxHoldMinutes ??
+    (isV5 ? params.strategyOverrides?.v5TimeStopMinutes ?? 30 : undefined);
 
   const engine = new StrategyEngine({
     instrument,
@@ -183,7 +187,12 @@ export function runFastBacktest(params: {
 
     // STEP 1: Process pending MARKET_NEXT_OPEN or LIMIT fill (zero lookahead)
     if (pendingOrder && !activePos) {
-      if (bar.time > pendingOrder.expiresAt) {
+      const forcedFlatPending = checkForcedFlatExit(
+        instrument,
+        bar.time,
+        params.strategyOverrides
+      );
+      if (bar.time > pendingOrder.expiresAt || forcedFlatPending !== null) {
         unfilledOrders += 1;
         pendingOrder = null;
       } else {
@@ -248,6 +257,13 @@ export function runFastBacktest(params: {
                 riskUsd,
                 remainingCostPerUnit,
                 plannedRiskPerUnit,
+                mfeR: 0,
+                maeR: 0,
+                barsHeld: 0,
+                lastSeenBarTime: bar.time,
+                tp1Price: d.tp1Price,
+                tp1Fraction: d.tp1Fraction,
+                runnerBeOffsetR: d.runnerBeOffsetR,
               };
               engine.notifyTradeOpened(bar.time);
               pendingOrder = null;
@@ -310,6 +326,13 @@ export function runFastBacktest(params: {
               riskUsd,
               remainingCostPerUnit,
               plannedRiskPerUnit,
+              mfeR: 0,
+              maeR: 0,
+              barsHeld: 0,
+              lastSeenBarTime: bar.time,
+              tp1Price: d.tp1Price,
+              tp1Fraction: d.tp1Fraction,
+              runnerBeOffsetR: d.runnerBeOffsetR,
             };
             engine.notifyTradeOpened(bar.time);
             pendingOrder = null;
@@ -318,68 +341,23 @@ export function runFastBacktest(params: {
       }
     }
 
-    // STEP 2: Evaluate active position intrabar (SL ALWAYS evaluated before TP)
+    // STEP 2: Evaluate active position intrabar via shared conservative physics
     if (activePos) {
-      const {
-        dossier,
-        entryPrice,
-        stopLoss,
-        takeProfit,
-        riskUsd,
-        remainingCostPerUnit,
-        plannedRiskPerUnit,
-      } = activePos;
+      const stepRes = evaluateActiveBarPhysics({
+        instrument,
+        pos: activePos,
+        bar,
+        justFilledLimitOnThisBar,
+        tickSize: scaledCosts.tickSize,
+        breakevenAtR,
+        maxHoldMinutes,
+        strategyOverrides: params.strategyOverrides,
+      });
 
-      const hitSl =
-        dossier.direction === "LONG" ? bar.low <= stopLoss : bar.high >= stopLoss;
-      const hitTp = justFilledLimitOnThisBar
-        ? false
-        : dossier.direction === "LONG"
-        ? bar.high >= takeProfit
-        : bar.low <= takeProfit;
-
-      if (hitSl || hitTp) {
-        let gappedThroughStop = false;
-        let exitPrice: number;
-
-        if (hitSl) {
-          // Honest gap-through-stop: if bar opens beyond stop, exit fills at adverse bar.open
-          if (dossier.direction === "LONG" && bar.open < stopLoss) {
-            exitPrice = bar.open;
-            gappedThroughStop = true;
-          } else if (dossier.direction === "SHORT" && bar.open > stopLoss) {
-            exitPrice = bar.open;
-            gappedThroughStop = true;
-          } else {
-            exitPrice = stopLoss;
-          }
-        } else {
-          // Conservative TP: fills strictly at takeProfit (no fictional favorable gap bonus)
-          exitPrice = takeProfit;
-        }
-
-        const grossMove =
-          dossier.direction === "LONG"
-            ? exitPrice - entryPrice
-            : entryPrice - exitPrice;
-        const netMove = grossMove - remainingCostPerUnit;
-        const netR = plannedRiskPerUnit > 0 ? netMove / plannedRiskPerUnit : -1;
-        const outcome: "WIN" | "LOSS" | "BREAKEVEN" = hitTp
-          ? "WIN"
-          : activePos.breakevenMoved
-          ? netR >= 0.05
-            ? "WIN"
-            : netR <= -0.05
-            ? "LOSS"
-            : "BREAKEVEN"
-          : "LOSS";
-        const exitReason: ExitReason = hitTp
-          ? "TP"
-          : activePos.breakevenMoved
-          ? "BREAKEVEN_STOP"
-          : "SL";
-        const pnlUsd = riskUsd * netR;
-
+      if (stepRes.closed && stepRes.exitPrice !== undefined && stepRes.netR !== undefined) {
+        const { dossier } = activePos;
+        const outcome = stepRes.outcome ?? "LOSS";
+        const pnlUsd = activePos.riskUsd * stepRes.netR;
         equity += pnlUsd;
         closedTrades.push({
           dossierId: dossier.id,
@@ -389,14 +367,14 @@ export function runFastBacktest(params: {
           signalTime: dossier.createdAt,
           fillTime: activePos.fillTime,
           exitTime: bar.time,
-          entryPrice: Number(entryPrice.toFixed(2)),
-          stopLoss,
-          takeProfit,
-          exitPrice: Number(exitPrice.toFixed(2)),
+          entryPrice: Number(activePos.entryPrice.toFixed(2)),
+          stopLoss: dossier.stopLoss,
+          takeProfit: dossier.takeProfit,
+          exitPrice: Number(stepRes.exitPrice.toFixed(2)),
           outcome,
-          exitReason,
+          exitReason: stepRes.exitReason,
           riskPct: dossier.riskPct,
-          netR: Number(netR.toFixed(3)),
+          netR: Number(stepRes.netR.toFixed(3)),
           pnlUsd: Number(pnlUsd.toFixed(2)),
           session: dossier.session,
           entryHourUtc: new Date(activePos.fillTime).getUTCHours(),
@@ -404,90 +382,19 @@ export function runFastBacktest(params: {
           setupGrade: dossier.setupGrade,
           setupArchetype: dossier.setupArchetype,
           playbookId: dossier.playbookId,
+          executionRegime: dossier.executionRegime,
+          fairValueBand: dossier.fairValueBand,
+          fairValueBasis: dossier.fairValueBasis,
+          dealingRangeBucket: dossier.dealingRangeBucket,
           psychologyContext: dossier.psychologyContext,
-          gappedThroughStop: gappedThroughStop || undefined,
+          gappedThroughStop: stepRes.gappedThroughStop || undefined,
+          crossedDataGap: activePos.crossedDataGap || undefined,
+          tp1Hit: activePos.tp1Hit || undefined,
         });
         equityCurve.push({ time: bar.time, equity: Number(equity.toFixed(2)) });
-        engine.notifyTradeClosed(bar.time, outcome, netR);
+        engine.notifyTradeClosed(bar.time, outcome, stepRes.netR);
         lastTradeExitTime = bar.time;
         activePos = null;
-      } else if (
-        maxHoldMinutes !== undefined &&
-        bar.time - activePos.fillTime >= maxHoldMinutes * 60_000
-      ) {
-        const exitPrice = bar.close;
-        const grossMove =
-          dossier.direction === "LONG"
-            ? exitPrice - entryPrice
-            : entryPrice - exitPrice;
-        const netR =
-          plannedRiskPerUnit > 0 ? (grossMove - remainingCostPerUnit) / plannedRiskPerUnit : -1;
-        const outcome: "WIN" | "LOSS" | "BREAKEVEN" =
-          netR >= 0.05 ? "WIN" : netR <= -0.05 ? "LOSS" : "BREAKEVEN";
-        const exitReason: ExitReason =
-          outcome === "WIN"
-            ? "TIME_STOP_WIN"
-            : outcome === "LOSS"
-            ? "TIME_STOP_LOSS"
-            : "TIME_STOP_BE";
-        const pnlUsd = riskUsd * netR;
-
-        equity += pnlUsd;
-        closedTrades.push({
-          dossierId: dossier.id,
-          instrument,
-          mode,
-          direction: dossier.direction,
-          signalTime: dossier.createdAt,
-          fillTime: activePos.fillTime,
-          exitTime: bar.time,
-          entryPrice: Number(entryPrice.toFixed(2)),
-          stopLoss,
-          takeProfit,
-          exitPrice: Number(exitPrice.toFixed(2)),
-          outcome,
-          exitReason,
-          riskPct: dossier.riskPct,
-          netR: Number(netR.toFixed(3)),
-          pnlUsd: Number(pnlUsd.toFixed(2)),
-          session: dossier.session,
-          entryHourUtc: new Date(activePos.fillTime).getUTCHours(),
-          magnetSwept: dossier.magnetSwept,
-          setupGrade: dossier.setupGrade,
-          setupArchetype: dossier.setupArchetype,
-          playbookId: dossier.playbookId,
-          psychologyContext: dossier.psychologyContext,
-        });
-        equityCurve.push({ time: bar.time, equity: Number(equity.toFixed(2)) });
-        engine.notifyTradeClosed(bar.time, outcome, netR);
-        lastTradeExitTime = bar.time;
-        activePos = null;
-      } else if (
-        breakevenAtR !== undefined &&
-        !activePos.breakevenMoved &&
-        !justFilledLimitOnThisBar &&
-        plannedRiskPerUnit > 0
-      ) {
-        // End-of-bar breakeven ratchet (applies strictly on subsequent 1m bars, zero same-bar lookahead)
-        const favMove =
-          dossier.direction === "LONG"
-            ? bar.high - entryPrice
-            : entryPrice - bar.low;
-        if (favMove / plannedRiskPerUnit >= breakevenAtR) {
-          const beStop = roundToTick(
-            dossier.direction === "LONG"
-              ? entryPrice + remainingCostPerUnit
-              : entryPrice - remainingCostPerUnit,
-            scaledCosts.tickSize
-          );
-          if (
-            (dossier.direction === "LONG" && beStop > activePos.stopLoss) ||
-            (dossier.direction === "SHORT" && beStop < activePos.stopLoss)
-          ) {
-            activePos.stopLoss = beStop;
-            activePos.breakevenMoved = true;
-          }
-        }
       }
     }
 
@@ -501,7 +408,9 @@ export function runFastBacktest(params: {
         bar.time - lastTradeExitTime < 3 * TF_MS["5m"];
       if (!activePos && !pendingOrder && !inPostCloseCooldown) {
         const effectiveTriggerTf =
-          isHighWr15m || isV4 ? dossier.triggerTimeframe : profile.triggerTf;
+          isHighWr15m || isV4 || isV41 || isV5
+            ? dossier.triggerTimeframe
+            : profile.triggerTf;
         const triggerAtr = getLatestAtr(engine.getCandles(effectiveTriggerTf), 14) ?? 1;
         const expiryMinutes =
           (dossier.entryType ?? "MARKET") === "LIMIT"

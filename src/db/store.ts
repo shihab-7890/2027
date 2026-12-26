@@ -5,6 +5,7 @@ import { scoreTradeConviction } from "../core/conviction";
 import type {
   AutoApprovePolicy,
   Candle,
+  ExitReason,
   HumanDecision,
   Instrument,
   SignalPhysicsAudit,
@@ -14,6 +15,7 @@ import type {
 
 export interface StoredSignalOutcome {
   simStatus: SignalPhysicsAudit["simStatus"];
+  exitReason?: ExitReason;
   netR: number | null;
   fillTime: number | null;
   exitTime: number | null;
@@ -23,6 +25,8 @@ export interface StoredSignalOutcome {
   maeR: number;
   barsHeld: number;
   overlapSkipped?: boolean;
+  tp1Hit?: boolean;
+  crossedDataGap?: boolean;
   note: string;
 }
 
@@ -317,7 +321,7 @@ export class ThinDeskStore {
 
   /**
    * Non-destructive auto-triage for a single dossier.
-   * Never overwrites settled outcomes or manual human decisions (only PENDING or prior "Auto-" decisions).
+   * Never overwrites settled outcomes, OVERLAP_INFO signals, or manual human decisions.
    */
   applyAutoTriage(
     id: string,
@@ -328,6 +332,9 @@ export class ThinDeskStore {
     }
     const existing = this.getDossierById(id);
     if (!existing) return { dossier: null, changed: false };
+    if (existing.deskStatus === "OVERLAP_INFO" || existing.alertSuppressed === true) {
+      return { dossier: existing, changed: false };
+    }
     if (SETTLED_OUTCOMES.has(existing.outcome)) {
       return { dossier: existing, changed: false };
     }
@@ -336,8 +343,8 @@ export class ThinDeskStore {
       return { dossier: existing, changed: false };
     }
 
-    const grade = existing.setupGrade;
-    const score = existing.convictionScore;
+    let grade = existing.setupGrade;
+    let score = existing.convictionScore;
     let rec = existing.deskRecommendation;
 
     if (!grade || score === undefined || !rec) {
@@ -351,33 +358,26 @@ export class ThinDeskStore {
         isExternalSweep: !existing.magnetSwept.startsWith("5M_") && !existing.magnetSwept.startsWith("15M_"),
         entryType: existing.entryType ?? "MARKET",
         setupArchetype: existing.setupArchetype,
+        playbookId: existing.playbookId,
+        executionRegime: existing.executionRegime,
+        fairValueSigma: existing.fairValueSigma,
+        rsiDivergenceBonus: Boolean(existing.rsiDivergence),
         ema20DistAtr: existing.psychologyContext?.ema20DistAtr,
         dealingRangePos: existing.psychologyContext?.dealingRangePos,
         adrUsedPct: existing.psychologyContext?.adrUsedPct,
         mentalState: existing.psychologyContext?.mentalState,
+        autoApprovePolicy: policy,
       });
       rec = computed.deskRecommendation;
-      const hydratedGrade = grade ?? computed.setupGrade;
-      const hydratedScore = score ?? computed.convictionScore;
-
-      if (rec === "AUTO_APPROVE") {
-        const note = `Auto-Approved (Grade ${hydratedGrade} • Score ${hydratedScore}/100)`;
-        if (existing.decision === "APPROVED" && existing.decisionNote === note) {
-          return { dossier: existing, changed: false };
-        }
-        return { dossier: this.updateDecision(id, "APPROVED", note), changed: true };
-      }
-      if (rec === "AUTO_VETO") {
-        const note = `Auto-Vetoed (Grade ${hydratedGrade} / Low Conviction)`;
-        if (existing.decision === "VETOED" && existing.decisionNote === note) {
-          return { dossier: existing, changed: false };
-        }
-        return { dossier: this.updateDecision(id, "VETOED", note), changed: true };
-      }
-      return { dossier: existing, changed: false };
+      grade = grade ?? computed.setupGrade;
+      score = score ?? computed.convictionScore;
     }
 
-    if (rec === "AUTO_APPROVE") {
+    const canAutoApprove =
+      rec === "AUTO_APPROVE" &&
+      (policy === "AUTO_A_PLUS_A" || (policy === "AUTO_A_PLUS_ONLY" && grade === "A+" && (score ?? 0) >= 80));
+
+    if (canAutoApprove) {
       const note = `Auto-Approved (Grade ${grade} • Score ${score}/100)`;
       if (existing.decision === "APPROVED" && existing.decisionNote === note) {
         return { dossier: existing, changed: false };
@@ -413,7 +413,13 @@ export class ThinDeskStore {
     }
 
     const rows = this.db
-      .prepare("SELECT id FROM dossiers WHERE decision = 'PENDING'")
+      .prepare(
+        `SELECT id FROM dossiers
+         WHERE decision = 'PENDING'
+           AND COALESCE(sim_overlap_skipped, 0) = 0
+           AND payload_json NOT LIKE '%"deskStatus":"OVERLAP_INFO"%'
+           AND payload_json NOT LIKE '%"alertSuppressed":true%'`
+      )
       .all() as { id: string }[];
 
     let approved = 0;
@@ -580,6 +586,8 @@ export class ThinDeskStore {
             decision,
             outcome,
             sim_status,
+            sim_overlap_skipped,
+            payload_json,
             CASE WHEN outcome IN ('WIN','LOSS','BREAKEVEN') THEN 1 ELSE 0 END AS isManualClosed,
             CASE WHEN outcome NOT IN ('WIN','LOSS','BREAKEVEN') AND sim_status IN ('WIN','LOSS','BREAKEVEN') AND COALESCE(sim_overlap_skipped, 0) = 0 THEN 1 ELSE 0 END AS isSimClosed,
             ${effStatus} AS effStatus,
@@ -588,7 +596,7 @@ export class ThinDeskStore {
         )
         SELECT
           COUNT(*) AS totalDossiers,
-          SUM(CASE WHEN decision = 'PENDING' THEN 1 ELSE 0 END) AS pendingCount,
+          SUM(CASE WHEN decision = 'PENDING' AND COALESCE(sim_overlap_skipped, 0) = 0 AND payload_json NOT LIKE '%"deskStatus":"OVERLAP_INFO"%' AND payload_json NOT LIKE '%"alertSuppressed":true%' THEN 1 ELSE 0 END) AS pendingCount,
           SUM(CASE WHEN decision = 'APPROVED' THEN 1 ELSE 0 END) AS approvedCount,
           SUM(CASE WHEN decision = 'VETOED' THEN 1 ELSE 0 END) AS vetoedCount,
 

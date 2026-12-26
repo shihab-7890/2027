@@ -1,4 +1,5 @@
 import type {
+  AutoApprovePolicy,
   DeskMentalState,
   DeskRecommendation,
   Direction,
@@ -19,7 +20,7 @@ export interface ConvictionInput {
   atrRatio: number | null;
   isExternalSweep: boolean;
   entryType?: "MARKET" | "LIMIT";
-  /** Optional v3/v4 multi-timeframe alignment & psychology fields */
+  /** Optional v3/v4/v5 multi-timeframe alignment & psychology fields */
   isMtfAligned1h15m?: boolean;
   dealingRangePos?: number;
   ema20DistAtr?: number;
@@ -30,6 +31,9 @@ export interface ConvictionInput {
   executionRegime?: ExecutionRegime;
   convictionPenalty?: number;
   softMagnetWarning?: string;
+  fairValueSigma?: number;
+  rsiDivergenceBonus?: boolean;
+  autoApprovePolicy?: AutoApprovePolicy;
 }
 
 export interface ConvictionResult {
@@ -75,9 +79,15 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
     executionRegime,
     convictionPenalty = 0,
     softMagnetWarning,
+    fairValueSigma,
+    rsiDivergenceBonus = false,
+    autoApprovePolicy = "AUTO_A_PLUS_A",
   } = input;
 
-  const isCleanRangePlaybook = playbookId === "RANGE_SWEEP_REVERSION";
+  const isCleanRangePlaybook =
+    playbookId === "RANGE_SWEEP_REVERSION" || playbookId === "M1_RANGE_SWEEP_RECLAIM";
+  const isMicro1mPlaybook =
+    playbookId === "M1_TREND_MICRO_PULLBACK" || playbookId === "M1_RANGE_SWEEP_RECLAIM";
   const alignedWithHtf =
     (direction === "LONG" && bias === "BULLISH_DRAW") ||
     (direction === "SHORT" && bias === "BEARISH_DRAW");
@@ -111,8 +121,37 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
     );
   }
 
-  // Pillar 2: Value Zone & Dealing Range Position (0..20)
-  if (ema20DistAtr !== undefined || dealingRangePos !== undefined) {
+  // Pillar 2: Value Zone & Dealing Range Position (0..20) — Split by Playbook!
+  let midRangePenalty = 0;
+  if (isCleanRangePlaybook) {
+    const dr = dealingRangePos ?? 0.5;
+    const sigma = fairValueSigma;
+    const sigmaLabel = sigma !== undefined ? `, FV ${sigma >= 0 ? "+" : ""}${sigma.toFixed(2)}σ` : "";
+    const outerExtreme =
+      direction === "LONG"
+        ? dr <= 0.25 || (sigma !== undefined && sigma <= -1.5)
+        : dr >= 0.75 || (sigma !== undefined && sigma >= 1.5);
+    const moderateBoundary =
+      direction === "LONG"
+        ? dr <= 0.35 || (sigma !== undefined && sigma <= -1.0)
+        : dr >= 0.65 || (sigma !== undefined && sigma >= 1.0);
+    const midRangeTrap =
+      dr >= 0.35 && dr <= 0.65 && (sigma === undefined || Math.abs(sigma) < 0.8);
+
+    if (outerExtreme) {
+      score += 20;
+      reasons.push(`+20 Outer range extreme (DR ${(dr * 100).toFixed(0)}%${sigmaLabel})`);
+    } else if (moderateBoundary) {
+      score += 12;
+      reasons.push(`+12 Range boundary value (DR ${(dr * 100).toFixed(0)}%${sigmaLabel})`);
+    } else if (midRangeTrap) {
+      midRangePenalty = -10;
+      reasons.push(`-10 Mid-range reversion trap (DR ${(dr * 100).toFixed(0)}%${sigmaLabel})`);
+    } else {
+      score += 4;
+      reasons.push(`+4 Sub-optimal range zone (DR ${(dr * 100).toFixed(0)}%${sigmaLabel})`);
+    }
+  } else if (ema20DistAtr !== undefined || dealingRangePos !== undefined) {
     const dist = ema20DistAtr ?? 0.5;
     const dr = dealingRangePos ?? 0.5;
     const goodDr = direction === "LONG" ? dr <= 0.7 : dr >= 0.3;
@@ -141,17 +180,23 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
     setupArchetype === "VALUE_SWEEP_RECLAIM" ||
     playbookId === "TREND_VALUE_PULLBACK" ||
     playbookId === "RANGE_SWEEP_REVERSION" ||
+    playbookId === "M1_TREND_MICRO_PULLBACK" ||
+    playbookId === "M1_RANGE_SWEEP_RECLAIM" ||
     isExternalSweep
   ) {
     score += 15;
     reasons.push(
-      playbookId === "RANGE_SWEEP_REVERSION"
-        ? "+15 Range liquidity sweep & reclaim"
-        : playbookId === "TREND_VALUE_PULLBACK"
-          ? "+15 Trend value pullback & inducement"
-          : setupArchetype === "VALUE_SWEEP_RECLAIM"
-            ? "+15 Value sweep & reclaim trap"
-            : "+15 External liquidity sweep"
+      playbookId === "M1_RANGE_SWEEP_RECLAIM"
+        ? "+15 1m Range sweep & displacement reclaim"
+        : playbookId === "M1_TREND_MICRO_PULLBACK"
+          ? "+15 1m Trend micro-sweep & POI reclaim"
+          : playbookId === "RANGE_SWEEP_REVERSION"
+            ? "+15 Range liquidity sweep & reclaim"
+            : playbookId === "TREND_VALUE_PULLBACK"
+              ? "+15 Trend value pullback & inducement"
+              : setupArchetype === "VALUE_SWEEP_RECLAIM"
+                ? "+15 Value sweep & reclaim trap"
+                : "+15 External liquidity sweep"
     );
   } else if (
     setupArchetype === "FVG_TREND_CONTINUATION" ||
@@ -214,6 +259,15 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
     `+${psychRegimePts} Psych=${mentalState} • ${session} • ATR ${atrVal.toFixed(2)}x`
   );
 
+  if (midRangePenalty !== 0) {
+    score += midRangePenalty;
+  }
+
+  if (rsiDivergenceBonus && (isCleanRangePlaybook || isMicro1mPlaybook)) {
+    score += 6;
+    reasons.push("+6 Causal RSI(14) divergence confluence");
+  }
+
   if (convictionPenalty !== 0) {
     score += convictionPenalty;
     reasons.push(
@@ -223,7 +277,7 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
     );
   }
 
-  // Hard cap for NEUTRAL_RANGE chop (except v4 RANGE_SWEEP_REVERSION intentionally trading CLEAN_RANGE)
+  // Hard cap for NEUTRAL_RANGE chop (except v4/v5 CLEAN_RANGE reversion playbooks)
   if (isNeutral && !isCleanRangePlaybook) {
     const capped = Math.min(score, 49);
     reasons.push("Hard cap: NEUTRAL_RANGE -> Grade C (Auto-Veto)");
@@ -236,9 +290,10 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
   }
 
   const finalScore = Math.max(0, Math.min(100, Math.round(score)));
+  const maxSafetyNetRR = isMicro1mPlaybook ? 3.25 : 2.55;
   const safetyCapB =
     (!isCleanRangePlaybook && counterHtf) ||
-    netRR > 2.55 ||
+    netRR > maxSafetyNetRR ||
     atrVal > 1.65 ||
     mentalState !== "CALM";
 
@@ -256,8 +311,8 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
         ? `Cap B: Mental state ${mentalState} requires human review`
         : counterHtf
           ? "Cap B: Counter-HTF requires human review"
-          : netRR > 2.55
-            ? "Cap B: Target > 2.55R requires human review"
+          : netRR > maxSafetyNetRR
+            ? `Cap B: Target > ${maxSafetyNetRR.toFixed(2)}R requires human review`
             : "Cap B: Elevated ATR > 1.65x requires human review";
     reasons.push(capReason);
     return {
@@ -272,7 +327,8 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
     return {
       convictionScore: finalScore,
       setupGrade: "A+",
-      deskRecommendation: "AUTO_APPROVE",
+      deskRecommendation:
+        autoApprovePolicy === "MANUAL_ONLY" ? "HUMAN_REVIEW" : "AUTO_APPROVE",
       gradeReasons: reasons,
     };
   }
@@ -280,7 +336,8 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
     return {
       convictionScore: finalScore,
       setupGrade: "A",
-      deskRecommendation: "AUTO_APPROVE",
+      deskRecommendation:
+        autoApprovePolicy === "AUTO_A_PLUS_A" ? "AUTO_APPROVE" : "HUMAN_REVIEW",
       gradeReasons: reasons,
     };
   }

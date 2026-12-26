@@ -1,20 +1,30 @@
+import { BurstVisibilityFilter } from "./burst-filter";
 import { StrategyEngine } from "./engine";
-import { getLatestAtr, roundToTick } from "./indicators";
+import { getLatestAtr } from "./indicators";
 import { isXauMarketClosedUtc, type RegimeGateConfig } from "./regime-gate";
 import { resolveEffectiveMinNetRR } from "./scalp-v2";
+import {
+  checkForcedFlatExit,
+  evaluateActiveBarPhysics,
+  simulateSingleSignalOutcome,
+  type MutableActivePosState,
+} from "./sim-helpers";
 import { estimateRoundTripCost } from "./sweep-trigger";
 import { isV4MultiPlaybookModel } from "./v4-playbook-engine";
+import { isV41Model } from "./v4-1-engine";
+import { isV5MicroModel } from "./v5-micro-engine";
 import {
   DEFAULT_COSTS,
   MODE_PROFILES,
+  resolveCostModelForPreset,
   TF_MS,
   type Candle,
   type CandidateAuditRecord,
   type CostModel,
   type DataQualityAudit,
   type EngineSnapshot,
-  type ExitReason,
   type Instrument,
+  type NewsBlackoutCoverage,
   type SignalPhysicsAudit,
   type StrategyExperimentConfig,
   type Timeframe,
@@ -44,6 +54,7 @@ export interface RangeAnalysisStats {
   blockedBySession: number;
   blockedByAtr: number;
   blockedByNews: number;
+  newsCalendarCoverage?: NewsBlackoutCoverage;
   signalsFound: number;
   longSignals: number;
   shortSignals: number;
@@ -476,145 +487,70 @@ export function computeSignalPhysics(
       continue;
     }
 
-    let activeStop = d.stopLoss;
-    let breakevenMoved = false;
-    let mfeR = 0;
-    let maeR = 0;
-    let barsHeld = 0;
+    let activeState: MutableActivePosState = {
+      dossier: d,
+      fillTime: fillBar.time,
+      entryPrice: fillPrice,
+      stopLoss: d.stopLoss,
+      takeProfit: d.takeProfit,
+      remainingCostPerUnit: remainingCost,
+      plannedRiskPerUnit: plannedRisk,
+      mfeR: 0,
+      maeR: 0,
+      barsHeld: 0,
+      lastSeenBarTime: fillBar.time,
+      tp1Price: d.tp1Price,
+      tp1Fraction: d.tp1Fraction,
+      runnerBeOffsetR: d.runnerBeOffsetR,
+    };
     let resolved: SignalPhysicsAudit | null = null;
 
     for (let i = fillIdx; i < candles1m.length; i++) {
       const bar = candles1m[i];
       if (bar.time > analysisEndMs) break;
-      barsHeld += 1;
       const onLimitFillBar = isLimit && i === fillIdx;
+      const stepRes = evaluateActiveBarPhysics({
+        instrument,
+        pos: activeState,
+        bar,
+        justFilledLimitOnThisBar: onLimitFillBar,
+        tickSize: costs.tickSize,
+        breakevenAtR,
+        maxHoldMinutes,
+      });
 
-      const favMove =
-        d.direction === "LONG" ? bar.high - fillPrice : fillPrice - bar.low;
-      const advMove =
-        d.direction === "LONG" ? fillPrice - bar.low : bar.high - fillPrice;
-      const curMfe = onLimitFillBar ? 0 : Math.max(0, favMove / plannedRisk);
-      const curMae = Math.max(0, advMove / plannedRisk);
-      if (curMfe > mfeR) mfeR = curMfe;
-      if (curMae > maeR) maeR = curMae;
-
-      const hitSl = d.direction === "LONG" ? bar.low <= activeStop : bar.high >= activeStop;
-      const hitTp = onLimitFillBar
-        ? false
-        : d.direction === "LONG"
-        ? bar.high >= d.takeProfit
-        : bar.low <= d.takeProfit;
-
-      if (hitSl || hitTp) {
-        let exitPrice = hitSl ? activeStop : d.takeProfit;
-        let gapped = false;
-        if (hitSl) {
-          if (d.direction === "LONG" && bar.open < activeStop) {
-            exitPrice = bar.open;
-            gapped = true;
-          } else if (d.direction === "SHORT" && bar.open > activeStop) {
-            exitPrice = bar.open;
-            gapped = true;
-          }
-        }
-        const grossMove =
-          d.direction === "LONG" ? exitPrice - fillPrice : fillPrice - exitPrice;
-        const netR = (grossMove - remainingCost) / plannedRisk;
-        const simStatus: SignalPhysicsAudit["simStatus"] = hitTp
-          ? "WIN"
-          : breakevenMoved
-          ? netR >= 0.05
-            ? "WIN"
-            : netR <= -0.05
-            ? "LOSS"
-            : "BREAKEVEN"
-          : "LOSS";
-        const exitReason: ExitReason = hitTp
-          ? "TP"
-          : breakevenMoved
-          ? "BREAKEVEN_STOP"
-          : "SL";
-
-        resolved = {
-          dossierId: d.id,
-          simStatus,
-          exitReason,
-          fillTime: fillBar.time,
-          exitTime: bar.time,
-          fillPrice: Number(fillPrice.toFixed(2)),
-          exitPrice: Number(exitPrice.toFixed(2)),
-          mfeR: Number(mfeR.toFixed(2)),
-          maeR: Number(maeR.toFixed(2)),
-          barsHeld,
-          netR: Number(netR.toFixed(2)),
-          overlapSkipped: false,
-          adverseGap: Number(adverseGap.toFixed(4)),
-          fillNetRR: Number(actualNetRR.toFixed(2)),
-          gappedThroughStop: gapped || undefined,
-          note: gapped
-            ? "Gapped through stop — filled at adverse open"
-            : exitReason === "BREAKEVEN_STOP"
-            ? "Protected breakeven stop triggered"
-            : exitReason === "SL"
-            ? "Stop hit before target"
-            : "Target hit",
-        };
-        busyUntilExitTime = bar.time;
-        break;
-      }
-
-      if (
-        maxHoldMinutes !== undefined &&
-        bar.time - fillBar.time >= maxHoldMinutes * 60_000
-      ) {
-        const exitPrice = bar.close;
-        const grossMove =
-          d.direction === "LONG" ? exitPrice - fillPrice : fillPrice - exitPrice;
-        const netR = (grossMove - remainingCost) / plannedRisk;
+      if (stepRes.closed && stepRes.exitPrice !== undefined && stepRes.netR !== undefined) {
         const simStatus: SignalPhysicsAudit["simStatus"] =
-          netR >= 0.05 ? "WIN" : netR <= -0.05 ? "LOSS" : "BREAKEVEN";
-        const exitReason: ExitReason =
-          simStatus === "WIN"
-            ? "TIME_STOP_WIN"
-            : simStatus === "LOSS"
-            ? "TIME_STOP_LOSS"
-            : "TIME_STOP_BE";
+          stepRes.outcome === "WIN"
+            ? "WIN"
+            : stepRes.outcome === "BREAKEVEN"
+              ? "BREAKEVEN"
+              : "LOSS";
 
         resolved = {
           dossierId: d.id,
           simStatus,
-          exitReason,
+          exitReason: stepRes.exitReason,
           fillTime: fillBar.time,
           exitTime: bar.time,
           fillPrice: Number(fillPrice.toFixed(2)),
-          exitPrice: Number(exitPrice.toFixed(2)),
-          mfeR: Number(mfeR.toFixed(2)),
-          maeR: Number(maeR.toFixed(2)),
-          barsHeld,
-          netR: Number(netR.toFixed(2)),
+          exitPrice: Number(stepRes.exitPrice.toFixed(2)),
+          mfeR: Number(activeState.mfeR.toFixed(2)),
+          maeR: Number(activeState.maeR.toFixed(2)),
+          barsHeld: activeState.barsHeld,
+          netR: Number(stepRes.netR.toFixed(2)),
           overlapSkipped: false,
           adverseGap: Number(adverseGap.toFixed(4)),
           fillNetRR: Number(actualNetRR.toFixed(2)),
-          note: `Max-hold time stop (${maxHoldMinutes}m) closed @ ${exitPrice.toFixed(2)}`,
+          gappedThroughStop: stepRes.gappedThroughStop || undefined,
+          crossedDataGap: activeState.crossedDataGap || undefined,
+          tp1Price: activeState.tp1Price,
+          tp1Hit: activeState.tp1Hit || undefined,
+          tp1HitTime: activeState.tp1HitTime ?? undefined,
+          note: stepRes.note ?? "",
         };
         busyUntilExitTime = bar.time;
         break;
-      }
-
-      if (breakevenAtR !== undefined && !breakevenMoved && !onLimitFillBar) {
-        if (favMove / plannedRisk >= breakevenAtR) {
-          const beStop = roundToTick(
-            d.direction === "LONG" ? fillPrice + remainingCost : fillPrice - remainingCost,
-            costs.tickSize
-          );
-          if (
-            (d.direction === "LONG" && beStop > activeStop) ||
-            (d.direction === "SHORT" && beStop < activeStop)
-          ) {
-            activeStop = beStop;
-            breakevenMoved = true;
-          }
-        }
       }
     }
 
@@ -629,13 +565,17 @@ export function computeSignalPhysics(
         exitTime: null,
         fillPrice: Number(fillPrice.toFixed(2)),
         exitPrice: null,
-        mfeR: Number(mfeR.toFixed(2)),
-        maeR: Number(maeR.toFixed(2)),
-        barsHeld,
+        mfeR: Number(activeState.mfeR.toFixed(2)),
+        maeR: Number(activeState.maeR.toFixed(2)),
+        barsHeld: activeState.barsHeld,
         netR: null,
         overlapSkipped: false,
         adverseGap: Number(adverseGap.toFixed(4)),
         fillNetRR: Number(actualNetRR.toFixed(2)),
+        crossedDataGap: activeState.crossedDataGap || undefined,
+        tp1Price: activeState.tp1Price,
+        tp1Hit: activeState.tp1Hit || undefined,
+        tp1HitTime: activeState.tp1HitTime ?? undefined,
         note: "Position still open at end of fetched window",
       });
     }
@@ -650,22 +590,13 @@ interface InlinePendingOrder {
   dossier: TradeDossier;
   expiresAt: number;
   maxAdverseGap: number;
+  triggerAtr: number;
 }
 
-interface InlineActivePos {
-  dossier: TradeDossier;
-  fillTime: number;
-  entryPrice: number;
-  stopLoss: number;
-  takeProfit: number;
-  remainingCostPerUnit: number;
-  plannedRiskPerUnit: number;
+interface InlineActivePos extends MutableActivePosState {
   adverseGap: number;
   fillNetRR: number;
-  mfeR: number;
-  maeR: number;
-  barsHeld: number;
-  breakevenMoved?: boolean;
+  triggerAtr: number;
 }
 
 /**
@@ -680,13 +611,18 @@ export function analyzeMergedCandlesStartToEnd(
 ): RangeAnalysisResult {
   const startedAt = Date.now();
   const profile = MODE_PROFILES[params.mode];
+  const baseCosts = params.strategyOverrides?.costPreset
+    ? resolveCostModelForPreset(params.instrument, params.strategyOverrides.costPreset)
+    : DEFAULT_COSTS[params.instrument];
   const mergedCosts: CostModel = {
-    ...DEFAULT_COSTS[params.instrument],
+    ...baseCosts,
     ...params.costModel,
   };
   const effectiveMinNetRR = resolveEffectiveMinNetRR(params.mode, params.strategyOverrides);
   const scalpModel = params.strategyOverrides?.scalpModel;
   const isV4 = isV4MultiPlaybookModel(scalpModel);
+  const isV41 = isV41Model(scalpModel);
+  const isV5 = isV5MicroModel(scalpModel);
   const isHighWr15m =
     params.mode === "SCALP" &&
     (scalpModel === "HIGH_WR_15M_PULLBACK" || scalpModel === "HIGH_WR_15M_DUAL");
@@ -695,7 +631,9 @@ export function analyzeMergedCandlesStartToEnd(
     (scalpModel === "TREND_PULLBACK_FVG" || scalpModel === "HYBRID_DUAL_SCALP");
   const postCloseCooldownMs = useTrendCooldown ? 3 * TF_MS["5m"] : 0;
   const breakevenAtR = params.strategyOverrides?.breakevenAtR;
-  const maxHoldMinutes = params.strategyOverrides?.maxHoldMinutes;
+  const maxHoldMinutes =
+    params.strategyOverrides?.maxHoldMinutes ??
+    (isV5 ? params.strategyOverrides?.v5TimeStopMinutes ?? 30 : undefined);
 
   const candidates: CandidateAuditRecord[] = [];
   const engine = new StrategyEngine({
@@ -703,7 +641,7 @@ export function analyzeMergedCandlesStartToEnd(
     mode: params.mode,
     riskPctOverride: params.riskPctOverride,
     regimeConfig: params.regimeConfig,
-    costModel: params.costModel,
+    costModel: mergedCosts,
     strategyOverrides: params.strategyOverrides,
     onCandidateResolved: (record) => {
       if (record.resolvedAt >= params.analysisStartMs && record.resolvedAt <= params.analysisEndMs) {
@@ -715,6 +653,8 @@ export function analyzeMergedCandlesStartToEnd(
   const collector = new FullWindowChartCollector(params.analysisStartMs, params.analysisEndMs);
   const signals: TradeDossier[] = [];
   const physicsById = new Map<string, SignalPhysicsAudit>();
+  const burstFilter = new BurstVisibilityFilter(params.strategyOverrides);
+  const suppressedOrOverlapAudit = new Map<string, { dossier: TradeDossier; triggerAtr: number }>();
 
   let pendingOrder: InlinePendingOrder | null = null;
   let activePos: InlineActivePos | null = null;
@@ -725,7 +665,7 @@ export function analyzeMergedCandlesStartToEnd(
   let activeRegimeEvaluations = 0;
   let blockedBySession = 0;
   let blockedByAtr = 0;
-  const blockedByNews = 0;
+  let blockedByNews = 0;
   let longSignals = 0;
   let shortSignals = 0;
 
@@ -747,7 +687,12 @@ export function analyzeMergedCandlesStartToEnd(
 
     // STEP 1: Inline pending order fill on bar open / limit touch (after analysisStartMs)
     if (bar.time >= params.analysisStartMs && pendingOrder && !activePos) {
-      if (bar.time > pendingOrder.expiresAt) {
+      const forcedFlatPending = checkForcedFlatExit(
+        params.instrument,
+        bar.time,
+        params.strategyOverrides
+      );
+      if (bar.time > pendingOrder.expiresAt || forcedFlatPending !== null) {
         const d = pendingOrder.dossier;
         physicsById.set(d.id, {
           dossierId: d.id,
@@ -761,8 +706,9 @@ export function analyzeMergedCandlesStartToEnd(
           barsHeld: 0,
           netR: null,
           overlapSkipped: false,
-          note:
-            (d.entryType ?? "MARKET") === "LIMIT"
+          note: forcedFlatPending
+            ? `Cancelled before fill at ${forcedFlatPending} window`
+            : (d.entryType ?? "MARKET") === "LIMIT"
               ? "Limit order expired before limit price was touched"
               : "No eligible post-close open fill before expiry/range end",
         });
@@ -848,9 +794,14 @@ export function analyzeMergedCandlesStartToEnd(
                 plannedRiskPerUnit: plannedRisk,
                 adverseGap: 0,
                 fillNetRR: actualNetRR,
+                triggerAtr: pendingOrder.triggerAtr,
                 mfeR: 0,
                 maeR: 0,
                 barsHeld: 0,
+                lastSeenBarTime: bar.time,
+                tp1Price: d.tp1Price,
+                tp1Fraction: d.tp1Fraction,
+                runnerBeOffsetR: d.runnerBeOffsetR,
               };
               engine.notifyTradeOpened(bar.time);
               pendingOrder = null;
@@ -895,10 +846,10 @@ export function analyzeMergedCandlesStartToEnd(
               gappedPastStop || gappedPastTarget
                 ? "Open gapped past Stop Loss or Take Profit"
                 : adverseGap > pendingOrder.maxAdverseGap
-                ? `Adverse open gap ${adverseGap.toFixed(2)} > max ${pendingOrder.maxAdverseGap.toFixed(2)} (0.35x trigger ATR)`
-                : actualNetRR < effectiveMinNetRR
-                ? `Fill-time Net R:R ${actualNetRR.toFixed(2)} < min ${effectiveMinNetRR.toFixed(2)}`
-                : "Order skipped at open revalidation";
+                  ? `Adverse open gap ${adverseGap.toFixed(2)} > max ${pendingOrder.maxAdverseGap.toFixed(2)} (0.35x trigger ATR)`
+                  : actualNetRR < effectiveMinNetRR
+                    ? `Fill-time Net R:R ${actualNetRR.toFixed(2)} < min ${effectiveMinNetRR.toFixed(2)}`
+                    : "Order skipped at open revalidation";
             physicsById.set(d.id, {
               dossierId: d.id,
               simStatus: "UNFILLED",
@@ -927,9 +878,14 @@ export function analyzeMergedCandlesStartToEnd(
               plannedRiskPerUnit: plannedRisk,
               adverseGap,
               fillNetRR: actualNetRR,
+              triggerAtr: pendingOrder.triggerAtr,
               mfeR: 0,
               maeR: 0,
               barsHeld: 0,
+              lastSeenBarTime: bar.time,
+              tp1Price: d.tp1Price,
+              tp1Fraction: d.tp1Fraction,
+              runnerBeOffsetR: d.runnerBeOffsetR,
             };
             engine.notifyTradeOpened(bar.time);
             pendingOrder = null;
@@ -938,162 +894,65 @@ export function analyzeMergedCandlesStartToEnd(
       }
     }
 
-    // STEP 2: Inline active position evaluation (SL before TP; conservative breakeven ratchet & time-stop)
+    // STEP 2: Inline active position evaluation via shared conservative physics
     if (bar.time >= params.analysisStartMs && activePos) {
-      const {
-        dossier,
-        entryPrice,
-        stopLoss,
-        takeProfit,
-        remainingCostPerUnit,
-        plannedRiskPerUnit,
-      } = activePos;
-      activePos.barsHeld += 1;
+      const stepRes = evaluateActiveBarPhysics({
+        instrument: params.instrument,
+        pos: activePos,
+        bar,
+        justFilledLimitOnThisBar,
+        tickSize: mergedCosts.tickSize,
+        breakevenAtR,
+        maxHoldMinutes,
+        strategyOverrides: params.strategyOverrides,
+      });
 
-      const favMove =
-        dossier.direction === "LONG" ? bar.high - entryPrice : entryPrice - bar.low;
-      const advMove =
-        dossier.direction === "LONG" ? entryPrice - bar.low : bar.high - entryPrice;
-      const curMfe =
-        !justFilledLimitOnThisBar && plannedRiskPerUnit > 0
-          ? Math.max(0, favMove / plannedRiskPerUnit)
-          : 0;
-      const curMae =
-        plannedRiskPerUnit > 0 ? Math.max(0, advMove / plannedRiskPerUnit) : 0;
-      if (curMfe > activePos.mfeR) activePos.mfeR = curMfe;
-      if (curMae > activePos.maeR) activePos.maeR = curMae;
-
-      const hitSl =
-        dossier.direction === "LONG" ? bar.low <= stopLoss : bar.high >= stopLoss;
-      const hitTp = justFilledLimitOnThisBar
-        ? false
-        : dossier.direction === "LONG"
-        ? bar.high >= takeProfit
-        : bar.low <= takeProfit;
-
-      if (hitSl || hitTp) {
-        let exitPrice = hitSl ? stopLoss : takeProfit;
-        let gapped = false;
-        if (hitSl) {
-          if (dossier.direction === "LONG" && bar.open < stopLoss) {
-            exitPrice = bar.open;
-            gapped = true;
-          } else if (dossier.direction === "SHORT" && bar.open > stopLoss) {
-            exitPrice = bar.open;
-            gapped = true;
-          }
-        }
-        const grossMove =
-          dossier.direction === "LONG" ? exitPrice - entryPrice : entryPrice - exitPrice;
-        const netR =
-          plannedRiskPerUnit > 0 ? (grossMove - remainingCostPerUnit) / plannedRiskPerUnit : -1;
-        const simStatus: SignalPhysicsAudit["simStatus"] = hitTp
-          ? "WIN"
-          : activePos.breakevenMoved
-          ? netR >= 0.05
-            ? "WIN"
-            : netR <= -0.05
-            ? "LOSS"
-            : "BREAKEVEN"
-          : "LOSS";
-        const exitReason: ExitReason = hitTp
-          ? "TP"
-          : activePos.breakevenMoved
-          ? "BREAKEVEN_STOP"
-          : "SL";
-
-        physicsById.set(dossier.id, {
-          dossierId: dossier.id,
-          simStatus,
-          exitReason,
-          fillTime: activePos.fillTime,
-          exitTime: bar.time,
-          fillPrice: Number(entryPrice.toFixed(2)),
-          exitPrice: Number(exitPrice.toFixed(2)),
-          mfeR: Number(activePos.mfeR.toFixed(2)),
-          maeR: Number(activePos.maeR.toFixed(2)),
-          barsHeld: activePos.barsHeld,
-          netR: Number(netR.toFixed(2)),
-          overlapSkipped: false,
-          adverseGap: Number(activePos.adverseGap.toFixed(4)),
-          fillNetRR: Number(activePos.fillNetRR.toFixed(2)),
-          gappedThroughStop: gapped || undefined,
-          note: gapped
-            ? "Gapped through stop — filled at adverse open"
-            : exitReason === "BREAKEVEN_STOP"
-            ? "Protected breakeven stop triggered"
-            : exitReason === "SL"
-            ? "Stop hit before target"
-            : "Target hit",
-        });
-
-        const closedOutcome: "WIN" | "LOSS" | "BREAKEVEN" =
-          simStatus === "WIN" ? "WIN" : simStatus === "BREAKEVEN" ? "BREAKEVEN" : "LOSS";
-        engine.notifyTradeClosed(bar.time, closedOutcome, netR);
-        lastTradeExitTime = bar.time;
-        activePos = null;
-      } else if (
-        maxHoldMinutes !== undefined &&
-        bar.time - activePos.fillTime >= maxHoldMinutes * 60_000
-      ) {
-        const exitPrice = bar.close;
-        const grossMove =
-          dossier.direction === "LONG" ? exitPrice - entryPrice : entryPrice - exitPrice;
-        const netR =
-          plannedRiskPerUnit > 0 ? (grossMove - remainingCostPerUnit) / plannedRiskPerUnit : -1;
+      if (stepRes.closed && stepRes.exitPrice !== undefined && stepRes.netR !== undefined) {
         const simStatus: SignalPhysicsAudit["simStatus"] =
-          netR >= 0.05 ? "WIN" : netR <= -0.05 ? "LOSS" : "BREAKEVEN";
-        const exitReason: ExitReason =
-          simStatus === "WIN"
-            ? "TIME_STOP_WIN"
-            : simStatus === "LOSS"
-            ? "TIME_STOP_LOSS"
-            : "TIME_STOP_BE";
+          stepRes.outcome === "WIN"
+            ? "WIN"
+            : stepRes.outcome === "BREAKEVEN"
+              ? "BREAKEVEN"
+              : "LOSS";
 
-        physicsById.set(dossier.id, {
-          dossierId: dossier.id,
+        physicsById.set(activePos.dossier.id, {
+          dossierId: activePos.dossier.id,
           simStatus,
-          exitReason,
+          exitReason: stepRes.exitReason,
           fillTime: activePos.fillTime,
           exitTime: bar.time,
-          fillPrice: Number(entryPrice.toFixed(2)),
-          exitPrice: Number(exitPrice.toFixed(2)),
+          fillPrice: Number(activePos.entryPrice.toFixed(2)),
+          exitPrice: Number(stepRes.exitPrice.toFixed(2)),
           mfeR: Number(activePos.mfeR.toFixed(2)),
           maeR: Number(activePos.maeR.toFixed(2)),
           barsHeld: activePos.barsHeld,
-          netR: Number(netR.toFixed(2)),
+          netR: Number(stepRes.netR.toFixed(2)),
           overlapSkipped: false,
           adverseGap: Number(activePos.adverseGap.toFixed(4)),
           fillNetRR: Number(activePos.fillNetRR.toFixed(2)),
-          note: `Max-hold time stop (${maxHoldMinutes}m) closed @ ${exitPrice.toFixed(2)}`,
+          gappedThroughStop: stepRes.gappedThroughStop || undefined,
+          crossedDataGap: activePos.crossedDataGap || undefined,
+          tp1Price: activePos.tp1Price,
+          tp1Hit: activePos.tp1Hit || undefined,
+          tp1HitTime: activePos.tp1HitTime ?? undefined,
+          note: stepRes.note ?? "",
         });
 
-        const closedOutcome: "WIN" | "LOSS" | "BREAKEVEN" =
-          simStatus === "WIN" ? "WIN" : simStatus === "BREAKEVEN" ? "BREAKEVEN" : "LOSS";
-        engine.notifyTradeClosed(bar.time, closedOutcome, netR);
+        const closeOutcome = stepRes.outcome ?? "LOSS";
+        engine.notifyTradeClosed(bar.time, closeOutcome, stepRes.netR, {
+          magnetPrice: activePos.dossier.magnetPrice,
+          direction: activePos.dossier.direction,
+          atr: activePos.triggerAtr,
+        });
+        burstFilter.recordClosedOutcome({
+          exitTimeMs: bar.time,
+          outcome: closeOutcome,
+          direction: activePos.dossier.direction,
+          magnetPrice: activePos.dossier.magnetPrice,
+          atr: activePos.triggerAtr,
+        });
         lastTradeExitTime = bar.time;
         activePos = null;
-      } else if (
-        breakevenAtR !== undefined &&
-        !activePos.breakevenMoved &&
-        !justFilledLimitOnThisBar &&
-        plannedRiskPerUnit > 0
-      ) {
-        if (favMove / plannedRiskPerUnit >= breakevenAtR) {
-          const beStop = roundToTick(
-            dossier.direction === "LONG"
-              ? entryPrice + remainingCostPerUnit
-              : entryPrice - remainingCostPerUnit,
-            mergedCosts.tickSize
-          );
-          if (
-            (dossier.direction === "LONG" && beStop > activePos.stopLoss) ||
-            (dossier.direction === "SHORT" && beStop < activePos.stopLoss)
-          ) {
-            activePos.stopLoss = beStop;
-            activePos.breakevenMoved = true;
-          }
-        }
       }
     }
 
@@ -1123,11 +982,15 @@ export function analyzeMergedCandlesStartToEnd(
 
     const regimeEvalTrigger = isHighWr15m
       ? Boolean(closed["1h"] || closed["15m"])
-      : Boolean(closed[profile.setupTf] || closed[profile.triggerTf]);
+      : isV5
+        ? Boolean(closed["15m"] || closed["5m"])
+        : Boolean(closed[profile.setupTf] || closed[profile.triggerTf]);
     if (regimeEvalTrigger) {
       const regime = engine.getSnapshot().regime;
       if (regime.allowed) {
         activeRegimeEvaluations += 1;
+      } else if (regime.inNewsBlackout) {
+        blockedByNews += 1;
       } else if (
         regime.reason.startsWith("XAU_WEEKEND") ||
         regime.reason.startsWith("XAU_OUTSIDE") ||
@@ -1146,6 +1009,7 @@ export function analyzeMergedCandlesStartToEnd(
         regime.reason.startsWith("BTC_WEEKEND") ||
         regime.reason.startsWith("NY_13H") ||
         regime.reason.startsWith("UNTRADEABLE_NOISE") ||
+        regime.reason.startsWith("TRANSITION_CHOP") ||
         regime.reason.startsWith("REGIME_INCOMPLETE")
       ) {
         blockedByAtr += 1;
@@ -1157,6 +1021,11 @@ export function analyzeMergedCandlesStartToEnd(
       if (dossier.direction === "LONG") longSignals += 1;
       else shortSignals += 1;
 
+      const effectiveTriggerTf =
+        isHighWr15m || isV4 || isV41 || isV5
+          ? dossier.triggerTimeframe
+          : profile.triggerTf;
+      const triggerAtr = getLatestAtr(engine.getCandles(effectiveTriggerTf), 14) ?? 1;
       const blockedByActive = Boolean(activePos || pendingOrder);
       const blockedByCooldown =
         !blockedByActive &&
@@ -1165,19 +1034,46 @@ export function analyzeMergedCandlesStartToEnd(
         bar.time - lastTradeExitTime < postCloseCooldownMs;
 
       if (!blockedByActive && !blockedByCooldown) {
-        const effectiveTriggerTf =
-          isHighWr15m || isV4 ? dossier.triggerTimeframe : profile.triggerTf;
-        const triggerAtr = getLatestAtr(engine.getCandles(effectiveTriggerTf), 14) ?? 1;
-        const isLimit = (dossier.entryType ?? "MARKET") === "LIMIT";
-        const expiryMinutes = isLimit
-          ? dossier.limitExpiryMinutes ?? profile.entryExpiryMinutes
-          : profile.entryExpiryMinutes;
-        pendingOrder = {
-          dossier,
-          expiresAt: bar.time + expiryMinutes * 60_000,
-          maxAdverseGap: 0.35 * triggerAtr,
-        };
+        const burstDec = burstFilter.evaluate(dossier, triggerAtr);
+        if (params.strategyOverrides?.burstFilterEnabled) {
+          dossier.visibleOnChart = burstDec.visibleOnChart;
+          dossier.alertSuppressed = burstDec.alertSuppressed;
+          dossier.visibilityReason = burstDec.visibilityReason;
+        }
+        if (burstDec.alertSuppressed) {
+          suppressedOrOverlapAudit.set(dossier.id, { dossier, triggerAtr });
+          physicsById.set(dossier.id, {
+            dossierId: dossier.id,
+            simStatus: "UNFILLED",
+            fillTime: null,
+            exitTime: null,
+            fillPrice: null,
+            exitPrice: null,
+            mfeR: 0,
+            maeR: 0,
+            barsHeld: 0,
+            netR: null,
+            overlapSkipped: false,
+            note: `[SUPPRESSED:${burstDec.visibilityReason}] ${burstDec.detail}`,
+          });
+        } else {
+          const isLimit = (dossier.entryType ?? "MARKET") === "LIMIT";
+          const expiryMinutes = isLimit
+            ? dossier.limitExpiryMinutes ?? profile.entryExpiryMinutes
+            : profile.entryExpiryMinutes;
+          pendingOrder = {
+            dossier,
+            expiresAt: bar.time + expiryMinutes * 60_000,
+            maxAdverseGap: 0.35 * triggerAtr,
+            triggerAtr,
+          };
+        }
       } else {
+        dossier.deskStatus = "OVERLAP_INFO";
+        dossier.visibleOnChart = false;
+        dossier.alertSuppressed = true;
+        dossier.visibilityReason = "OVERLAP_INFO";
+        suppressedOrOverlapAudit.set(dossier.id, { dossier, triggerAtr });
         physicsById.set(dossier.id, {
           dossierId: dossier.id,
           simStatus: "SKIPPED_WHILE_BUSY",
@@ -1259,6 +1155,23 @@ export function analyzeMergedCandlesStartToEnd(
     gapped4h: chartCandlesByTf["4h"].filter((c) => c.hasGap).length,
   };
 
+  // Attach standalone counterfactual outcomes for suppressed/overlap signals (Filter Precision Audit)
+  for (const [id, item] of suppressedOrOverlapAudit.entries()) {
+    const existing = physicsById.get(id);
+    if (!existing) continue;
+    existing.standaloneOutcome = simulateSingleSignalOutcome({
+      dossier: item.dossier,
+      candles1m: params.candles1m,
+      analysisEndMs: params.analysisEndMs,
+      costs: mergedCosts,
+      triggerAtr: item.triggerAtr,
+      minNetRR: effectiveMinNetRR,
+      breakevenAtR,
+      maxHoldMinutes,
+      strategyOverrides: params.strategyOverrides,
+    });
+  }
+
   const signalPhysics = signals
     .map((s) => physicsById.get(s.id))
     .filter((r): r is SignalPhysicsAudit => r !== undefined);
@@ -1278,6 +1191,9 @@ export function analyzeMergedCandlesStartToEnd(
       blockedBySession,
       blockedByAtr,
       blockedByNews,
+      ...(params.strategyOverrides?.newsCalendarCoverage
+        ? { newsCalendarCoverage: params.strategyOverrides.newsCalendarCoverage }
+        : {}),
       signalsFound: signals.length,
       longSignals,
       shortSignals,

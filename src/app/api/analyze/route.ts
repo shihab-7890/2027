@@ -21,6 +21,7 @@ export async function POST(request: Request) {
     useBaseline?: unknown;
     scalpVariant?: unknown;
     autoApprovePolicy?: unknown;
+    costPreset?: unknown;
     cleanOldRecords?: unknown;
   };
   try {
@@ -87,6 +88,8 @@ export async function POST(request: Request) {
     if (
       v !== "V4_MULTI_PLAYBOOK_5M" &&
       v !== "V4_MULTI_PLAYBOOK_15M" &&
+      v !== "V4_1_MULTI_PLAYBOOK_5M" &&
+      v !== "V5_MICRO_SCALP_1M" &&
       v !== "EXTERNAL_SWEEP_V1" &&
       v !== "REVERSAL_TIGHT_15R" &&
       v !== "TREND_PULLBACK_FVG" &&
@@ -97,7 +100,7 @@ export async function POST(request: Request) {
       return NextResponse.json(
         {
           error:
-            "scalpVariant must be V4_MULTI_PLAYBOOK_5M, V4_MULTI_PLAYBOOK_15M, HIGH_WR_15M_PULLBACK, HIGH_WR_15M_DUAL, HYBRID_DUAL_SCALP, TREND_PULLBACK_FVG, REVERSAL_TIGHT_15R, or EXTERNAL_SWEEP_V1",
+            "scalpVariant must be V4_MULTI_PLAYBOOK_5M, V4_1_MULTI_PLAYBOOK_5M, V5_MICRO_SCALP_1M, V4_MULTI_PLAYBOOK_15M, HIGH_WR_15M_PULLBACK, HIGH_WR_15M_DUAL, HYBRID_DUAL_SCALP, TREND_PULLBACK_FVG, REVERSAL_TIGHT_15R, or EXTERNAL_SWEEP_V1",
         },
         { status: 400 }
       );
@@ -115,13 +118,28 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "autoApprovePolicy must be a string" }, { status: 400 });
     }
     const p = body.autoApprovePolicy.toUpperCase();
-    if (p !== "AUTO_A_PLUS_A" && p !== "MANUAL_ONLY") {
+    if (p !== "AUTO_A_PLUS_A" && p !== "AUTO_A_PLUS_ONLY" && p !== "MANUAL_ONLY") {
       return NextResponse.json(
-        { error: "autoApprovePolicy must be AUTO_A_PLUS_A or MANUAL_ONLY" },
+        { error: "autoApprovePolicy must be AUTO_A_PLUS_A, AUTO_A_PLUS_ONLY, or MANUAL_ONLY" },
         { status: 400 }
       );
     }
     autoApprovePolicy = p;
+  }
+
+  let costPreset: "RAW_ECN" | "MODERATE_LIVE" | "FINAGE_STRESS" | undefined;
+  if (body.costPreset !== undefined && body.costPreset !== null && body.costPreset !== "") {
+    if (typeof body.costPreset !== "string") {
+      return NextResponse.json({ error: "costPreset must be a string" }, { status: 400 });
+    }
+    const cp = body.costPreset.toUpperCase();
+    if (cp !== "RAW_ECN" && cp !== "MODERATE_LIVE" && cp !== "FINAGE_STRESS") {
+      return NextResponse.json(
+        { error: "costPreset must be RAW_ECN, MODERATE_LIVE, or FINAGE_STRESS" },
+        { status: 400 }
+      );
+    }
+    costPreset = cp;
   }
 
   try {
@@ -136,6 +154,7 @@ export async function POST(request: Request) {
       useBaseline,
       scalpVariant,
       autoApprovePolicy,
+      costPreset,
       ...(cleanOldRecords !== undefined ? { cleanOldRecords } : {}),
     });
     return NextResponse.json(result);

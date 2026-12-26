@@ -13,7 +13,7 @@ import {
 } from "./finage-rest";
 
 export const PILOT_MIN_BARS = 10_000;
-export const PILOT_WARMUP_DAYS = 6;
+export const PILOT_WARMUP_DAYS = 14;
 
 export interface PilotLoadResult {
   candles: Candle[];

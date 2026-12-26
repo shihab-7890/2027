@@ -105,10 +105,19 @@ export interface PendingSweep {
 }
 
 export type HumanDecision = "PENDING" | "APPROVED" | "VETOED";
+export type DeskStatus = HumanDecision | "OVERLAP_INFO";
+export type VisibilityReason =
+  | "VISIBLE_EXECUTABLE"
+  | "OVERLAP_INFO"
+  | "PENDING_HUMAN_REVIEW"
+  | "HIDDEN_SAME_ZONE_REPEAT"
+  | "HIDDEN_LOW_QUALITY_BURST"
+  | "HIDDEN_BURST_CAP"
+  | "HIDDEN_NY_LATE_QUALITY";
 export type TradeOutcome = "OPEN" | "WIN" | "LOSS" | "BREAKEVEN" | "EXPIRED" | "SKIPPED";
 export type SetupGrade = "A+" | "A" | "B" | "C";
 export type DeskRecommendation = "AUTO_APPROVE" | "HUMAN_REVIEW" | "AUTO_VETO";
-export type AutoApprovePolicy = "AUTO_A_PLUS_A" | "MANUAL_ONLY";
+export type AutoApprovePolicy = "AUTO_A_PLUS_A" | "AUTO_A_PLUS_ONLY" | "MANUAL_ONLY";
 
 export type DeskMentalState =
   | "CALM"
@@ -136,12 +145,15 @@ export type PsychologyBlockReason =
 export type PlaybookId =
   | "TREND_VALUE_PULLBACK"
   | "SESSION_BOS_CONTINUATION"
-  | "RANGE_SWEEP_REVERSION";
+  | "RANGE_SWEEP_REVERSION"
+  | "M1_TREND_MICRO_PULLBACK"
+  | "M1_RANGE_SWEEP_RECLAIM";
 
 export type ExecutionRegime =
   | "TREND_BULL"
   | "TREND_BEAR"
   | "CLEAN_RANGE"
+  | "TRANSITION_CHOP"
   | "UNTRADEABLE_NOISE";
 
 export type SetupArchetype =
@@ -223,6 +235,7 @@ export interface TradeDossier {
   triggerCandleTime: number;
   notes: string[];
   decision: HumanDecision;
+  deskStatus?: DeskStatus;
   decisionNote?: string;
   decidedAt?: number;
   outcome: TradeOutcome;
@@ -238,6 +251,21 @@ export interface TradeDossier {
   executionRegime?: ExecutionRegime;
   softMagnetWarning?: string;
   convictionPenalty?: number;
+  fairValueBasis?: "VWAP" | "TWAP_NO_VOLUME";
+  fairValueSigma?: number;
+  fairValueBand?: string;
+  dealingRangePos?: number;
+  dealingRangeBucket?: string;
+  rsiDivergence?: "BULLISH" | "BEARISH" | null;
+  tp1Price?: number;
+  tp1Fraction?: number;
+  runnerBeOffsetR?: number;
+  v5ExitMode?: V5ExitMode;
+  targetMode?: V4TargetMode;
+  softMagnetWallR?: number;
+  visibleOnChart?: boolean;
+  alertSuppressed?: boolean;
+  visibilityReason?: VisibilityReason;
   psychologyContext?: TradePsychologyContext;
 }
 
@@ -267,7 +295,26 @@ export type ScalpModel =
   | "HIGH_WR_15M_PULLBACK"
   | "HIGH_WR_15M_DUAL"
   | "V4_MULTI_PLAYBOOK_5M"
-  | "V4_MULTI_PLAYBOOK_15M";
+  | "V4_MULTI_PLAYBOOK_15M"
+  | "V4_1_MULTI_PLAYBOOK_5M"
+  | "V5_MICRO_SCALP_1M";
+
+export type CostPreset = "RAW_ECN" | "MODERATE_LIVE" | "FINAGE_STRESS";
+export type V4TargetMode = "FIXED_1_25" | "FIXED_1_50" | "SPLIT_1_25_AND_2_25";
+export type V5EntryModel = "LIMIT_50_DISPLACEMENT" | "LIMIT_1M_FVG" | "MARKET_NEXT_1M_OPEN";
+export type V5ExitMode =
+  | "FIXED_2_0R"
+  | "FIXED_2_5R"
+  | "FIXED_3_0R"
+  | "SPLIT_1_25_AND_3_0"
+  | "SPLIT_1_5_AND_3_0";
+export type NewsBlackoutCoverage = "FULL" | "PARTIAL" | "MISSING";
+
+export interface NewsBlackoutEventInput {
+  name: string;
+  utcMs: number;
+  impact?: string;
+}
 
 export interface StrategyExperimentConfig {
   /** Opt-in strategy engine mode (default: "EXTERNAL_SWEEP_V1" = untouched Phase 2-5 baseline) */
@@ -326,6 +373,47 @@ export interface StrategyExperimentConfig {
   tightShiftAnchor?: boolean;
   /** Wick-noise tolerance on sweepExtreme invalidation before displacement: invalidate immediately on close beyond sweepExtreme OR wick beyond sweepExtreme +/- buffer * triggerAtr (default: 0) */
   sweepWickBufferAtr?: number;
+  /** --- V4.1 & V5 Upgrade Toggles (strictly opt-in; defaults preserve legacy parity) --- */
+  costPreset?: CostPreset;
+  autoApprovePolicy?: AutoApprovePolicy;
+  enableNewsBlackout?: boolean;
+  newsBlackoutEvents?: NewsBlackoutEventInput[];
+  newsBufferMinutes?: number;
+  newsCalendarCoverage?: NewsBlackoutCoverage;
+  entryCutoffUtcHour?: number;
+  hardBlockOpposingWallR?: number;
+  requireRegimePlaybookMatch?: boolean;
+  trendDealingRangeMaxChasing?: number | null;
+  disableP1Wick?: boolean;
+  adrFomoLimitPct?: number;
+  targetMode?: V4TargetMode;
+  enableRsiDivergenceBonus?: boolean;
+  v5EntryModel?: V5EntryModel;
+  v5ExitMode?: V5ExitMode;
+  v5TimeStopMinutes?: number;
+  v5TiltLossLock?: number;
+  v5PoiMaxBars?: number;
+  v5MaxTradesPerPoi?: number;
+  v5PostWinCooldownMin?: number;
+  v5PostLossCooldownMin?: number;
+  v5DailyLossLimitR?: number;
+  v5MaxDailyTrades?: number;
+  dailyRolloverFlatUtcHour?: number;
+  dailyRolloverFlatUtcMinute?: number;
+  fridayWeekendFlatUtcHour?: number;
+  fridayWeekendFlatUtcMinute?: number;
+  /** --- Adaptive Burst Filtering & V4.1 Verified Accuracy Gates --- */
+  trendLongMaxDrPos?: number | null;
+  trendShortMinDrPos?: number | null;
+  trendMinBodyRatio?: number;
+  blockWrongSideRangeFade?: boolean;
+  nyLateMode?: "ALL" | "A_PLUS_P1_SWEEP_ONLY" | "HARD_CUTOFF_16";
+  entryCutoffUtcMinute?: number;
+  burstFilterEnabled?: boolean;
+  maxVisiblePerHour?: number;
+  burstWindowMinutes?: number;
+  sameZoneAtrMult?: number;
+  sameZonePostLossCooldownMinutes?: number;
 }
 
 export interface EngineSnapshot {
@@ -344,9 +432,14 @@ export type ExitReason =
   | "TP"
   | "SL"
   | "BREAKEVEN_STOP"
+  | "TP1_BE"
+  | "TP1_TP2"
+  | "TIME_STOP"
   | "TIME_STOP_WIN"
   | "TIME_STOP_LOSS"
-  | "TIME_STOP_BE";
+  | "TIME_STOP_BE"
+  | "ROLLOVER_FLAT"
+  | "WEEKEND_FLAT";
 
 export interface SimulatedTrade {
   dossierId: string;
@@ -366,12 +459,18 @@ export interface SimulatedTrade {
   netR: number;
   pnlUsd: number;
   gappedThroughStop?: boolean;
+  crossedDataGap?: boolean;
+  tp1Hit?: boolean;
   session: SessionTag;
   entryHourUtc: number;
   magnetSwept: string;
   setupGrade?: SetupGrade;
   setupArchetype?: SetupArchetype;
   playbookId?: PlaybookId;
+  executionRegime?: ExecutionRegime;
+  fairValueBand?: string;
+  fairValueBasis?: "VWAP" | "TWAP_NO_VOLUME";
+  dealingRangeBucket?: string;
   psychologyContext?: TradePsychologyContext;
 }
 
@@ -479,6 +578,15 @@ export interface SignalPhysicsAudit {
   adverseGap?: number;
   fillNetRR?: number;
   gappedThroughStop?: boolean;
+  crossedDataGap?: boolean;
+  tp1Price?: number;
+  tp1Hit?: boolean;
+  tp1HitTime?: number | null;
+  standaloneOutcome?: {
+    simStatus: "WIN" | "LOSS" | "BREAKEVEN" | "OPEN_AT_END" | "UNFILLED";
+    netR: number | null;
+    exitReason?: ExitReason;
+  };
   note: string;
 }
 
@@ -538,3 +646,47 @@ export const DEFAULT_COSTS: Record<Instrument, CostModel> = {
     minStep: 0.0001,
   },
 };
+
+export const XAU_COST_PRESETS: Record<CostPreset, CostModel> = {
+  RAW_ECN: {
+    spread: 0.14,
+    commissionPerUnit: 0.07,
+    slippagePerSide: 0.02, // round-trip 0.14 + 0.07 + 0.04 = $0.25/oz
+    tickSize: 0.01,
+    minStep: 1,
+  },
+  MODERATE_LIVE: {
+    spread: 0.23,
+    commissionPerUnit: 0.07,
+    slippagePerSide: 0.05, // round-trip 0.23 + 0.07 + 0.10 = $0.40/oz
+    tickSize: 0.01,
+    minStep: 1,
+  },
+  FINAGE_STRESS: {
+    ...DEFAULT_COSTS.XAUUSD, // round-trip 0.30 + 0.07 + 0.20 = $0.57/oz
+  },
+};
+
+export function resolveCostModelForPreset(
+  instrument: Instrument,
+  preset: CostPreset = "FINAGE_STRESS",
+  override?: Partial<CostModel>
+): CostModel {
+  let base: CostModel;
+  if (instrument === "XAUUSD") {
+    base = { ...XAU_COST_PRESETS[preset] };
+  } else {
+    const mult = preset === "RAW_ECN" ? 0.5 : preset === "MODERATE_LIVE" ? 0.75 : 1.0;
+    const btcBase = DEFAULT_COSTS.BTCUSD;
+    base = {
+      ...btcBase,
+      spread: btcBase.spread * mult,
+      feePctPerSide: btcBase.feePctPerSide !== undefined ? btcBase.feePctPerSide * mult : undefined,
+      makerFeePctPerSide:
+        btcBase.makerFeePctPerSide !== undefined ? btcBase.makerFeePctPerSide * mult : undefined,
+      slippagePctPerSide:
+        btcBase.slippagePctPerSide !== undefined ? btcBase.slippagePctPerSide * mult : undefined,
+    };
+  }
+  return override ? { ...base, ...override } : base;
+}

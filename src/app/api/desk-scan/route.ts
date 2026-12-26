@@ -76,9 +76,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "autoApprovePolicy must be a string" }, { status: 400 });
     }
     const p = body.autoApprovePolicy.toUpperCase();
-    if (p !== "AUTO_A_PLUS_A" && p !== "MANUAL_ONLY") {
+    if (p !== "AUTO_A_PLUS_A" && p !== "AUTO_A_PLUS_ONLY" && p !== "MANUAL_ONLY") {
       return NextResponse.json(
-        { error: "autoApprovePolicy must be AUTO_A_PLUS_A or MANUAL_ONLY" },
+        { error: "autoApprovePolicy must be AUTO_A_PLUS_A, AUTO_A_PLUS_ONLY, or MANUAL_ONLY" },
         { status: 400 }
       );
     }

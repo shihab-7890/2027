@@ -1,4 +1,7 @@
+import fs from "node:fs";
+import path from "node:path";
 import { computeEmaSeries } from "@/core/indicators";
+import { assessNewsCalendarCoverage } from "@/core/news-blackout";
 import {
   PRODUCTION_PROFILES,
   resolveActiveProfile,
@@ -12,20 +15,23 @@ import {
   computePortfolioSummary,
   type PortfolioSummaryStats,
 } from "@/core/report-builder";
-import type {
-  AutoApprovePolicy,
-  Candle,
-  CandidateAuditRecord,
-  DataQualityAudit,
-  EngineSnapshot,
-  ExitReason,
-  Instrument,
-  ScalpModel,
-  SignalPhysicsAudit,
-  StrategyExperimentConfig,
-  Timeframe,
-  TradeDossier,
-  TradingMode,
+import {
+  resolveCostModelForPreset,
+  type AutoApprovePolicy,
+  type Candle,
+  type CandidateAuditRecord,
+  type CostPreset,
+  type DataQualityAudit,
+  type EngineSnapshot,
+  type ExitReason,
+  type Instrument,
+  type NewsBlackoutEventInput,
+  type ScalpModel,
+  type SignalPhysicsAudit,
+  type StrategyExperimentConfig,
+  type Timeframe,
+  type TradeDossier,
+  type TradingMode,
 } from "@/core/types";
 import { generateRealisticDemoCandles } from "@/data/demo-generator";
 import {
@@ -41,6 +47,40 @@ import {
 import { getDeskStore } from "@/db/store";
 import { getLocalArchivesStatus } from "@/lib/archives";
 import { getRiskEnvConfig } from "@/lib/env";
+
+function loadNewsBlackoutFileEvents(): {
+  bufferMinutes: number;
+  events: NewsBlackoutEventInput[];
+} {
+  try {
+    const filePath = path.join(process.cwd(), "data", "news-blackouts.json");
+    if (!fs.existsSync(filePath)) return { bufferMinutes: 15, events: [] };
+    const raw = JSON.parse(fs.readFileSync(filePath, "utf-8")) as {
+      bufferMinutes?: number;
+      events?: { name?: string; utc?: string; impact?: string }[];
+    };
+    const events: NewsBlackoutEventInput[] = [];
+    for (const ev of raw.events ?? []) {
+      if (!ev.utc) continue;
+      const utcMs = Date.parse(ev.utc);
+      if (!Number.isFinite(utcMs)) continue;
+      events.push({
+        name: ev.name ?? "USD Macro Event",
+        utcMs,
+        impact: ev.impact,
+      });
+    }
+    return {
+      bufferMinutes:
+        typeof raw.bufferMinutes === "number" && Number.isFinite(raw.bufferMinutes)
+          ? raw.bufferMinutes
+          : 15,
+      events,
+    };
+  } catch {
+    return { bufferMinutes: 15, events: [] };
+  }
+}
 
 export type DataSourceRequest = "AUTO" | "FINAGE" | "DEMO";
 export type DataSourceUsed = "FINAGE_REST" | "DEMO_SIMULATION";
@@ -66,6 +106,7 @@ export interface AnalyzeRequestParams {
   useBaseline?: boolean;
   scalpVariant?: ScalpModel;
   autoApprovePolicy?: AutoApprovePolicy;
+  costPreset?: CostPreset;
   cleanOldRecords?: boolean;
 }
 
@@ -81,6 +122,8 @@ export interface SignalOutcomeEntry {
   maeR?: number;
   barsHeld?: number;
   overlapSkipped?: boolean;
+  tp1Hit?: boolean;
+  crossedDataGap?: boolean;
   note?: string;
 }
 
@@ -266,7 +309,7 @@ class OnDemandDeskRuntime {
     const { instrument, mode } = params;
     const currentMinuteUtc = Math.floor(Date.now() / 60_000) * 60_000;
     const todayUtcIso = new Date(currentMinuteUtc).toISOString().slice(0, 10);
-    const warmupDays = mode === "SCALP" ? 6 : 10;
+    const warmupDays = mode === "SCALP" ? 14 : 10;
 
     let analysisStartIso: string;
     let analysisEndIso: string;
@@ -421,15 +464,38 @@ class OnDemandDeskRuntime {
       };
     }
 
-    // Architecture v4 + Phase 2-5: Pure Start-to-End Candle-by-Candle Causal Analysis
-    // Use deterministic DEFAULT_COSTS[instrument] for historical reproducibility (liveSpread stays UI/meta only).
+    // Architecture v4 / v4.1 / v5: Pure Start-to-End Candle-by-Candle Causal Analysis
     const useBaseline = Boolean(params.useBaseline);
     const defaultVariant: ScalpModel =
       mode === "SCALP" ? "V4_MULTI_PLAYBOOK_5M" : "V4_MULTI_PLAYBOOK_15M";
     const scalpVariant: ScalpModel = params.scalpVariant ?? defaultVariant;
     const autoApprovePolicy: AutoApprovePolicy = params.autoApprovePolicy ?? "AUTO_A_PLUS_A";
     const activeProfile = resolveActiveProfile(instrument, mode, scalpVariant, useBaseline);
-    const strategyOverrides: StrategyExperimentConfig = activeProfile.overrides;
+    const baseOverrides: StrategyExperimentConfig = {
+      ...activeProfile.overrides,
+      autoApprovePolicy,
+      ...(params.costPreset ? { costPreset: params.costPreset } : {}),
+    };
+
+    if (baseOverrides.enableNewsBlackout) {
+      const newsFile = loadNewsBlackoutFileEvents();
+      const coverage = assessNewsCalendarCoverage({
+        events: newsFile.events,
+        windowStartMs: analysisStartMs,
+        windowEndMs: analysisEndMs,
+      });
+      baseOverrides.newsBlackoutEvents = newsFile.events;
+      baseOverrides.newsBufferMinutes = baseOverrides.newsBufferMinutes ?? newsFile.bufferMinutes;
+      baseOverrides.newsCalendarCoverage = coverage;
+    }
+
+    const effectiveCostPreset: CostPreset | undefined =
+      params.costPreset ?? baseOverrides.costPreset;
+    const costModelOverride = effectiveCostPreset
+      ? resolveCostModelForPreset(instrument, effectiveCostPreset)
+      : undefined;
+
+    const strategyOverrides: StrategyExperimentConfig = baseOverrides;
     const riskEnv = getRiskEnvConfig();
     const analysis = analyzeMergedCandlesStartToEnd({
       instrument,
@@ -438,6 +504,7 @@ class OnDemandDeskRuntime {
       analysisStartMs,
       analysisEndMs,
       riskPctOverride: mode === "SCALP" ? riskEnv.scalpRiskPct : riskEnv.swingRiskPct,
+      costModel: costModelOverride,
       strategyOverrides,
     });
 
@@ -449,24 +516,10 @@ class OnDemandDeskRuntime {
       ? store.pruneProfileDossiersOutsideRun(instrument, mode, emittedIds, true)
       : 0;
 
-    // Persist emitted dossiers syncing fresh math payload_json while strictly preserving human workflow fields,
-    // then apply non-destructive auto-triage when policy is AUTO_A_PLUS_A.
-    const signals: TradeDossier[] = [];
-    for (const d of analysis.signals) {
-      store.saveDossier(d);
-      if (autoApprovePolicy === "AUTO_A_PLUS_A") {
-        store.applyAutoTriage(d.id, autoApprovePolicy);
-      }
-      const hydrated = store.getDossierById(d.id) ?? d;
-      signals.push(hydrated);
-    }
-    signals.reverse(); // Newest first
-
     const physicsById = new Map<string, SignalPhysicsAudit>();
     const signalOutcomes: Record<string, SignalOutcomeEntry> = {};
     for (const p of analysis.signalPhysics) {
       physicsById.set(p.dossierId, p);
-      store.saveSimulatedPhysics(p);
       signalOutcomes[p.dossierId] = {
         simStatus: p.simStatus,
         exitReason: p.exitReason,
@@ -479,13 +532,39 @@ class OnDemandDeskRuntime {
         maeR: p.maeR,
         barsHeld: p.barsHeld,
         overlapSkipped: p.overlapSkipped,
+        tp1Hit: p.tp1Hit,
+        crossedDataGap: p.crossedDataGap,
         note: p.note,
       };
     }
 
+    // Persist emitted dossiers syncing fresh math payload_json while strictly preserving human workflow fields,
+    // then apply non-destructive auto-triage when policy allows (skipping OVERLAP_INFO signals).
+    const signals: TradeDossier[] = [];
+    for (const d of analysis.signals) {
+      const phys = physicsById.get(d.id);
+      if (phys?.overlapSkipped || d.deskStatus === "OVERLAP_INFO") {
+        d.deskStatus = "OVERLAP_INFO";
+      }
+      store.saveDossier(d);
+      if (phys) {
+        store.saveSimulatedPhysics(phys);
+      }
+      if (
+        d.deskStatus !== "OVERLAP_INFO" &&
+        d.alertSuppressed !== true &&
+        (autoApprovePolicy === "AUTO_A_PLUS_A" || autoApprovePolicy === "AUTO_A_PLUS_ONLY")
+      ) {
+        store.applyAutoTriage(d.id, autoApprovePolicy);
+      }
+      const hydrated = store.getDossierById(d.id) ?? d;
+      signals.push(hydrated);
+    }
+    signals.reverse(); // Newest first
+
     const portfolioSummary = computePortfolioSummary(signals, physicsById, daysRequested);
     const approvedPortfolioSummary = computePortfolioSummary(
-      signals.filter((s) => s.decision === "APPROVED"),
+      signals.filter((s) => s.decision === "APPROVED" && s.deskStatus !== "OVERLAP_INFO"),
       physicsById,
       daysRequested
     );

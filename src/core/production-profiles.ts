@@ -266,6 +266,85 @@ export function resolveScalpProfile(
     };
   }
 
+  if (scalpVariant === "V4_1_MULTI_PLAYBOOK_5M") {
+    return {
+      key: `${instrument}:SCALP`,
+      instrument,
+      mode: "SCALP",
+      status: "EXPERIMENTAL_PAPER",
+      badgeLabel: "V4.1 PAPER 5M",
+      holdoutVerified: false,
+      summary:
+        "v4.1 Multi-Playbook 5m: Causal VWAP/TWAP + ADX/CHOP + RVOL climax guard + Trend body>=0.35 & wrong-side range fade guard + Adaptive Burst Filter (15m win / 45m loss / 60m same-zone, 2/hr cap) + NY_LATE A+ P1_SWEEP.",
+      overrides: {
+        scalpModel: "V4_1_MULTI_PLAYBOOK_5M",
+        enabledPlaybooks: ["TREND_VALUE_PULLBACK", "RANGE_SWEEP_REVERSION"],
+        entryModel: "MARKET_NEXT_OPEN",
+        targetMode: "FIXED_1_25",
+        targetNetRR: 1.25,
+        minBarCompleteness: 0.8,
+        softOpposingMagnetHandling: true,
+        hardBlockOpposingWallR: 0.25,
+        requireRegimePlaybookMatch: true,
+        trendDealingRangeMaxChasing: 0.85,
+        trendMinBodyRatio: 0.35,
+        blockWrongSideRangeFade: true,
+        nyLateMode: "A_PLUS_P1_SWEEP_ONLY",
+        burstFilterEnabled: true,
+        maxVisiblePerHour: 2,
+        burstWindowMinutes: 60,
+        sameZoneAtrMult: 0.5,
+        sameZonePostLossCooldownMinutes: 60,
+        disableP1Wick: true,
+        adrFomoLimitPct: 0.85,
+        enablePsychologyGuards: true,
+        enableNewsBlackout: true,
+        newsBufferMinutes: 15,
+        fridayCutoffUtcHour: 17,
+        dailyRolloverFlatUtcHour: 20,
+        dailyRolloverFlatUtcMinute: 30,
+        fridayWeekendFlatUtcHour: 19,
+        fridayWeekendFlatUtcMinute: 30,
+      },
+    };
+  }
+
+  if (scalpVariant === "V5_MICRO_SCALP_1M") {
+    return {
+      key: `${instrument}:SCALP`,
+      instrument,
+      mode: "SCALP",
+      status: "EXPERIMENTAL_PAPER",
+      badgeLabel: "V5 1M LAB",
+      holdoutVerified: false,
+      summary:
+        "v5 1m Micro-Scalp (1:2–1:3 R:R): 1H/15m/5m POI + causal 1m micro-sweep & displacement BOS + cost-aware SL bounds ($2.50–$5.00), 30m time-stop, daily rollover flat-out & short-scalp cooldowns.",
+      overrides: {
+        scalpModel: "V5_MICRO_SCALP_1M",
+        enabledPlaybooks: ["M1_TREND_MICRO_PULLBACK", "M1_RANGE_SWEEP_RECLAIM"],
+        v5EntryModel: "LIMIT_50_DISPLACEMENT",
+        v5ExitMode: "SPLIT_1_25_AND_3_0",
+        v5TimeStopMinutes: 30,
+        maxHoldMinutes: 30,
+        v5TiltLossLock: 3,
+        v5PostWinCooldownMin: 5,
+        v5PostLossCooldownMin: 15,
+        v5DailyLossLimitR: 2.5,
+        v5MaxDailyTrades: 6,
+        minNetRROverride: 1.5,
+        minBarCompleteness: 0.8,
+        enablePsychologyGuards: true,
+        enableNewsBlackout: true,
+        newsBufferMinutes: 15,
+        fridayCutoffUtcHour: 17,
+        dailyRolloverFlatUtcHour: 20,
+        dailyRolloverFlatUtcMinute: 30,
+        fridayWeekendFlatUtcHour: 19,
+        fridayWeekendFlatUtcMinute: 30,
+      },
+    };
+  }
+
   if (scalpVariant === "V4_MULTI_PLAYBOOK_15M") {
     return PRODUCTION_PROFILES[`${instrument}:SWING`];
   }

@@ -1471,7 +1471,7 @@ function testPhase5ProductionAndParity(): void {
   const deepMd = buildDeepReportMarkdown(deepInput);
   const deepCsv = buildDeepReportCsv(deepInput);
 
-  assert.equal(deepJson.schemaVersion, "1.2.0");
+  assert.equal(deepJson.schemaVersion, "1.3.0");
   assert.ok(deepJson.portfolioSummary.limitOrdersPlaced >= deepJson.portfolioSummary.limitOrdersFilled);
   assert.ok(Array.isArray(deepJson.breakdowns.byArchetype));
   assert.ok(Array.isArray(deepJson.breakdowns.byHourUtc));
@@ -1482,7 +1482,7 @@ function testPhase5ProductionAndParity(): void {
   }
 
   console.log(
-    `PASS [15/18] Phase 5 + High-WR 15m v3 Production Registry, v1.2.0 Deep Report & Limit Parity (signals=${swingAnalysis.signals.length}, limits=${deepJson.portfolioSummary.limitOrdersFilled}/${deepJson.portfolioSummary.limitOrdersPlaced})`
+    `PASS [15/18] Phase 5 + High-WR 15m v3 Production Registry, v1.3.0 Deep Report & Limit Parity (signals=${swingAnalysis.signals.length}, limits=${deepJson.portfolioSummary.limitOrdersFilled}/${deepJson.portfolioSummary.limitOrdersPlaced})`
   );
 }
 

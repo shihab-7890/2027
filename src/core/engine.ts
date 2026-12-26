@@ -28,6 +28,22 @@ import {
   type V4RegimeClassification,
 } from "./v4-playbook-engine";
 import {
+  classifyV41ExecutionRegime,
+  evaluateV41MultiPlaybookSetup,
+  getV41PsychologyConfig,
+  isV41Model,
+} from "./v4-1-engine";
+import {
+  classifyV5MicroRegime,
+  evaluateV5MicroScalp1m,
+  getV5PsychologyConfig,
+  isV5MicroModel,
+  V5PoiTracker,
+} from "./v5-micro-engine";
+import type { CausalRegimeClassification } from "./regime";
+import { evaluateNewsBlackoutWindow } from "./news-blackout";
+import { SessionVwapTracker, type SessionVwapSnapshot } from "./vwap";
+import {
   DEFAULT_COSTS,
   MODE_PROFILES,
   type Candle,
@@ -77,7 +93,13 @@ export class StrategyEngine {
   private lastTrendSignalTime: number | null = null;
   private lastHighWrSignalTime: number | null = null;
   private lastV4SignalTime: number | null = null;
+  private lastV41SignalTime: number | null = null;
+  private lastV5SignalTime: number | null = null;
   private lastV4Classification: V4RegimeClassification | null = null;
+  private lastCausalClassification: CausalRegimeClassification | null = null;
+  private readonly vwapTracker = new SessionVwapTracker(0);
+  private lastVwapSnap: SessionVwapSnapshot | null = null;
+  private readonly v5PoiTracker = new V5PoiTracker();
   private currentDayKey: number | null = null;
   private currentDayHigh: number | null = null;
   private currentDayLow: number | null = null;
@@ -105,11 +127,18 @@ export class StrategyEngine {
       options.mode,
       options.strategyOverrides
     );
-    const isV4 = isV4MultiPlaybookModel(options.strategyOverrides?.scalpModel);
+    const scalpModel = options.strategyOverrides?.scalpModel;
+    const isV4 = isV4MultiPlaybookModel(scalpModel);
+    const isV41 = isV41Model(scalpModel);
+    const isV5 = isV5MicroModel(scalpModel);
     this.psychTracker = new DeskPsychologyTracker(
-      isV4
-        ? getV4PsychologyConfig(options.mode, options.strategyOverrides?.psychologyConfig)
-        : options.strategyOverrides?.psychologyConfig
+      isV5
+        ? getV5PsychologyConfig(options.strategyOverrides?.psychologyConfig, options.strategyOverrides)
+        : isV41
+          ? getV41PsychologyConfig(options.strategyOverrides?.psychologyConfig, options.strategyOverrides)
+          : isV4
+            ? getV4PsychologyConfig(options.mode, options.strategyOverrides?.psychologyConfig)
+            : options.strategyOverrides?.psychologyConfig
     );
     this.regimeConfig = {
       ...DEFAULT_REGIME_CONFIG,
@@ -137,9 +166,10 @@ export class StrategyEngine {
   notifyTradeClosed(
     exitTimeMs: number,
     outcome: "WIN" | "LOSS" | "BREAKEVEN",
-    netR: number
+    netR: number,
+    context?: { magnetPrice?: number; direction?: "LONG" | "SHORT"; atr?: number }
   ): void {
-    this.psychTracker.onTradeClosed(exitTimeMs, outcome, netR);
+    this.psychTracker.onTradeClosed(exitTimeMs, outcome, netR, context);
   }
 
   private isHighWr15mMode(): boolean {
@@ -161,8 +191,11 @@ export class StrategyEngine {
 
   getSnapshot(): EngineSnapshot {
     const dedupTol = this.getDedupTolerance();
-    const isV4 = isV4MultiPlaybookModel(this.strategyOverrides?.scalpModel);
-    const telemetryTf = isV4 ? MODE_PROFILES[this.mode].triggerTf : "15m";
+    const scalpModel = this.strategyOverrides?.scalpModel;
+    const isV4 = isV4MultiPlaybookModel(scalpModel);
+    const isV41 = isV41Model(scalpModel);
+    const isV5 = isV5MicroModel(scalpModel);
+    const telemetryTf = isV4 || isV41 || isV5 ? MODE_PROFILES[this.mode].triggerTf : "15m";
     const telemetryCandles = this.aggregator.getCandles(telemetryTf);
     const d1Candles = this.aggregator.getCandles("1d");
     const psychology = this.psychTracker.getTelemetry({
@@ -209,6 +242,7 @@ export class StrategyEngine {
     }
 
     const { closed } = this.aggregator.ingest1m(bar);
+    this.lastVwapSnap = this.vwapTracker.ingest1m(bar);
     const baseProfile = MODE_PROFILES[this.mode];
     const profile =
       this.riskPctOverride !== undefined
@@ -226,24 +260,75 @@ export class StrategyEngine {
       this.magnets.onDailyClose(closed["1d"]);
     }
 
-    const isV4 = isV4MultiPlaybookModel(this.strategyOverrides?.scalpModel);
+    const rawScalpModel = this.strategyOverrides?.scalpModel;
+    const isV4 = isV4MultiPlaybookModel(rawScalpModel);
+    const isV41 = isV41Model(rawScalpModel);
+    const isV5 = isV5MicroModel(rawScalpModel);
     const scalpModel =
       this.mode === "SCALP"
-        ? this.strategyOverrides?.scalpModel ?? "EXTERNAL_SWEEP_V1"
+        ? rawScalpModel ?? "EXTERNAL_SWEEP_V1"
         : isV4
-          ? this.strategyOverrides!.scalpModel!
+          ? rawScalpModel!
           : "EXTERNAL_SWEEP_V1";
     const isHighWr15m =
       this.mode === "SCALP" &&
       (scalpModel === "HIGH_WR_15M_PULLBACK" || scalpModel === "HIGH_WR_15M_DUAL");
 
     // Refresh Context Bias & Layer 1 Regime Gate whenever Setup or Trigger TF closes
-    const shouldEvaluate = isHighWr15m
-      ? Boolean(closed["1h"] || closed["15m"] || closed["5m"])
-      : Boolean(closed[profile.setupTf] || closed[profile.triggerTf]);
+    const shouldEvaluate = isV5
+      ? true
+      : isHighWr15m
+        ? Boolean(closed["1h"] || closed["15m"] || closed["5m"])
+        : Boolean(closed[profile.setupTf] || closed[profile.triggerTf]);
     if (!shouldEvaluate) return null;
 
-    if (isV4) {
+    if (isV5) {
+      if (closed["15m"] || closed["5m"] || closed["1h"] || !this.lastCausalClassification) {
+        const classification = classifyV5MicroRegime({
+          instrument: this.instrument,
+          barTimeMs: bar.time,
+          candles15m: this.aggregator.getCandles("15m"),
+          candles1h: this.aggregator.getCandles("1h"),
+          candles5m: this.aggregator.getCandles("5m"),
+          strategyOverrides: this.strategyOverrides,
+        });
+        this.lastCausalClassification = classification;
+        this.lastBias = classification.bias;
+        this.lastTrendStackLabel = classification.trendStackLabel;
+        this.lastRegime = classification.regime;
+      } else if (
+        this.strategyOverrides?.enableNewsBlackout &&
+        this.strategyOverrides.newsBlackoutEvents?.length
+      ) {
+        const news = evaluateNewsBlackoutWindow({
+          barTimeMs: bar.time,
+          events: this.strategyOverrides.newsBlackoutEvents,
+          bufferMinutes: this.strategyOverrides.newsBufferMinutes ?? 15,
+          enabled: true,
+        });
+        if (news.inNewsBlackout) {
+          this.lastRegime = {
+            ...this.lastRegime,
+            allowed: false,
+            inNewsBlackout: true,
+            reason: news.reason,
+          };
+        }
+      }
+    } else if (isV41) {
+      const classification = classifyV41ExecutionRegime({
+        instrument: this.instrument,
+        barTimeMs: bar.time,
+        contextCandles: this.aggregator.getCandles(profile.setupTf),
+        macroCandles: this.aggregator.getCandles(profile.contextSecondary),
+        triggerCandles: this.aggregator.getCandles(profile.triggerTf),
+        strategyOverrides: this.strategyOverrides,
+      });
+      this.lastCausalClassification = classification;
+      this.lastBias = classification.bias;
+      this.lastTrendStackLabel = classification.trendStackLabel;
+      this.lastRegime = classification.regime;
+    } else if (isV4) {
       const contextCandles = this.aggregator.getCandles(profile.setupTf);
       const macroCandles = this.aggregator.getCandles(profile.contextSecondary);
       const triggerCandles = this.aggregator.getCandles(profile.triggerTf);
@@ -307,6 +392,104 @@ export class StrategyEngine {
     );
     const dedupTol = setupAtrForDedup && setupAtrForDedup > 0 ? 0.15 * setupAtrForDedup : 0;
     const activeMagnets = this.magnets.getActiveMagnets(bar.close, dedupTol);
+
+    // Layer 3 V5 1m Micro-Scalp Engine
+    if (isV5) {
+      if (closed["15m"]) {
+        this.magnets.retireConsumed(
+          closed["15m"],
+          setupAtrForDedup,
+          this.pendingSweep?.magnet.id
+        );
+      }
+      if (closed["5m"] && this.lastCausalClassification) {
+        this.v5PoiTracker.on5mClose({
+          nowMs: bar.time,
+          classification: this.lastCausalClassification,
+          candles5m: this.aggregator.getCandles("5m"),
+          candles15m: this.aggregator.getCandles("15m"),
+          activeMagnets,
+          vwapSnap: this.lastVwapSnap,
+          strategyOverrides: this.strategyOverrides,
+        });
+      }
+      if (this.lastCausalClassification && this.lastRegime.allowed) {
+        const d1Candles = this.aggregator.getCandles("1d");
+        const adr10 = computeRollingAdr(d1Candles, 10);
+        const v5Eval = evaluateV5MicroScalp1m({
+          instrument: this.instrument,
+          profile: { ...profile, setupTf: "15m", triggerTf: "1m" },
+          nowMs: bar.time,
+          classification: this.lastCausalClassification,
+          candles1m: this.aggregator.getCandles("1m"),
+          candles5m: this.aggregator.getCandles("5m"),
+          candles15m: this.aggregator.getCandles("15m"),
+          poiTracker: this.v5PoiTracker,
+          activeMagnets,
+          costs: this.costs,
+          liveSpread,
+          adr10,
+          currentDayHigh: this.currentDayHigh,
+          currentDayLow: this.currentDayLow,
+          lastSignalTime: this.lastV5SignalTime,
+          psychTracker: this.psychTracker,
+          vwapSnap: this.lastVwapSnap,
+          strategyOverrides: this.strategyOverrides,
+        });
+        if (v5Eval.status === "SIGNAL") {
+          this.lastV5SignalTime = bar.time;
+          this.v5PoiTracker.markPoiTradeUsed(v5Eval.poiId);
+          this.onCandidateResolved?.(v5Eval.candidate);
+          return v5Eval.dossier;
+        }
+        if (v5Eval.status === "REJECTED") {
+          this.onCandidateResolved?.(v5Eval.candidate);
+        }
+      }
+      return null;
+    }
+
+    // Layer 3 V4.1 Multi-Playbook 5m Engine
+    if (isV41) {
+      if (closed[profile.setupTf]) {
+        this.magnets.retireConsumed(
+          closed[profile.setupTf]!,
+          setupAtrForDedup,
+          this.pendingSweep?.magnet.id
+        );
+      }
+      if (closed[profile.triggerTf] && this.lastCausalClassification) {
+        const triggerCandles = this.aggregator.getCandles(profile.triggerTf);
+        const d1Candles = this.aggregator.getCandles("1d");
+        const adr10 = computeRollingAdr(d1Candles, 10);
+        const v41Eval = evaluateV41MultiPlaybookSetup({
+          instrument: this.instrument,
+          profile,
+          nowMs: bar.time,
+          classification: this.lastCausalClassification,
+          triggerCandles,
+          activeMagnets,
+          costs: this.costs,
+          liveSpread,
+          adr10,
+          currentDayHigh: this.currentDayHigh,
+          currentDayLow: this.currentDayLow,
+          lastSignalTime: this.lastV41SignalTime,
+          psychTracker: this.psychTracker,
+          vwapSnap: this.lastVwapSnap,
+          strategyOverrides: this.strategyOverrides,
+        });
+        if (v41Eval.status === "SIGNAL") {
+          this.lastV41SignalTime = bar.time;
+          this.onCandidateResolved?.(v41Eval.candidate);
+          return v41Eval.dossier;
+        }
+        if (v41Eval.status === "REJECTED") {
+          this.onCandidateResolved?.(v41Eval.candidate);
+        }
+      }
+      return null;
+    }
 
     // Layer 3 Architecture v4 Multi-Playbook Engine (runs cleanly on closed trigger TF: 5m SCALP / 15m SWING)
     if (isV4) {

@@ -19,9 +19,13 @@ export async function POST(request: Request) {
 
   const rawPolicy =
     typeof body?.policy === "string" ? body.policy.toUpperCase() : "AUTO_A_PLUS_A";
-  if (rawPolicy !== "AUTO_A_PLUS_A" && rawPolicy !== "MANUAL_ONLY") {
+  if (
+    rawPolicy !== "AUTO_A_PLUS_A" &&
+    rawPolicy !== "AUTO_A_PLUS_ONLY" &&
+    rawPolicy !== "MANUAL_ONLY"
+  ) {
     return NextResponse.json(
-      { error: "policy must be AUTO_A_PLUS_A or MANUAL_ONLY" },
+      { error: "policy must be AUTO_A_PLUS_A, AUTO_A_PLUS_ONLY, or MANUAL_ONLY" },
       { status: 400 }
     );
   }

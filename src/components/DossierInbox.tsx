@@ -26,6 +26,8 @@ interface DossierInboxProps {
   runLabel?: string;
   inboxScope?: InboxScope;
   onScopeChange?: (scope: InboxScope) => void;
+  showFiltered?: boolean;
+  filteredOutCount?: number;
   selectedId: string | null;
   loading?: boolean;
   loadingText?: string;
@@ -50,6 +52,8 @@ export function DossierInbox({
   runLabel,
   inboxScope = "CURRENT_RUN",
   onScopeChange,
+  showFiltered = false,
+  filteredOutCount = 0,
   selectedId,
   loading = false,
   loadingText,
@@ -65,7 +69,13 @@ export function DossierInbox({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedPsych, setExpandedPsych] = useState<Record<string, boolean>>({});
 
-  const pendingCount = dossiers.filter((d) => d.decision === "PENDING").length;
+  const pendingCount = dossiers.filter(
+    (d) =>
+      d.deskStatus !== "OVERLAP_INFO" &&
+      !d.alertSuppressed &&
+      d.visibleOnChart !== false &&
+      d.decision === "PENDING"
+  ).length;
   const visible =
     filter === "ALL" ? dossiers : dossiers.filter((d) => d.decision === filter);
 
@@ -132,6 +142,7 @@ export function DossierInbox({
           Showing <strong className="text-zinc-200">{visible.length}</strong> of{" "}
           <strong className="text-zinc-200">{dossiers.length}</strong>{" "}
           {hasActiveRun && inboxScope === "CURRENT_RUN" ? "run signals" : "persisted signals"}
+          {!showFiltered && filteredOutCount > 0 ? ` (${filteredOutCount} filtered)` : ""}
         </span>
         <div className="flex items-center gap-1.5">
           {runSignalIds && (
@@ -289,6 +300,16 @@ export function DossierInbox({
                                 label: "P3 RANGE",
                                 cls: "border-violet-500/35 bg-violet-500/10 text-violet-300",
                               }
+                            : tag === "M1_TREND_MICRO_PULLBACK"
+                            ? {
+                                label: "M1 PULLBACK",
+                                cls: "border-emerald-500/35 bg-emerald-500/10 text-emerald-300",
+                              }
+                            : tag === "M1_RANGE_SWEEP_RECLAIM"
+                            ? {
+                                label: "M1 RANGE",
+                                cls: "border-fuchsia-500/35 bg-fuchsia-500/10 text-fuchsia-300",
+                              }
                             : tag === "VALUE_SWEEP_RECLAIM"
                             ? {
                                 label: "SWEEP RECLAIM",
@@ -327,30 +348,38 @@ export function DossierInbox({
                   </div>
 
                   {(() => {
+                    const isOverlap = d.deskStatus === "OVERLAP_INFO";
+                    const isSuppressed =
+                      !isOverlap && (d.alertSuppressed === true || d.visibleOnChart === false);
                     const isAuto = (d.decisionNote ?? "").startsWith("Auto-");
-                    const label =
-                      d.decision === "APPROVED"
-                        ? isAuto
-                          ? "AUTO-APPROVED"
-                          : "MANUAL"
-                        : d.decision === "VETOED"
-                        ? isAuto
-                          ? "AUTO-VETOED"
-                          : "MANUAL"
-                        : "PENDING";
+                    const label = isOverlap
+                      ? "OVERLAP_INFO"
+                      : isSuppressed
+                        ? (d.visibilityReason ?? "HIDDEN_BURST").replace(/^HIDDEN_/, "HIDDEN: ")
+                        : d.decision === "APPROVED"
+                          ? isAuto
+                            ? "AUTO-APPROVED"
+                            : "MANUAL"
+                          : d.decision === "VETOED"
+                            ? isAuto
+                              ? "AUTO-VETOED"
+                              : "MANUAL"
+                            : "PENDING";
                     return (
                       <span
-                        title={d.decision}
+                        title={d.visibilityReason ?? d.deskStatus ?? d.decision}
                         className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
-                          d.decision === "APPROVED"
-                            ? isAuto
-                              ? "bg-emerald-500/20 text-emerald-300"
-                              : "bg-sky-500/20 text-sky-300"
-                            : d.decision === "VETOED"
-                            ? isAuto
-                              ? "bg-zinc-800 text-zinc-400"
-                              : "bg-rose-500/15 text-rose-300"
-                            : "bg-amber-500/20 text-amber-300"
+                          isOverlap || isSuppressed
+                            ? "bg-zinc-800 text-amber-300/90"
+                            : d.decision === "APPROVED"
+                              ? isAuto
+                                ? "bg-emerald-500/20 text-emerald-300"
+                                : "bg-sky-500/20 text-sky-300"
+                              : d.decision === "VETOED"
+                                ? isAuto
+                                  ? "bg-zinc-800 text-zinc-400"
+                                  : "bg-rose-500/15 text-rose-300"
+                                : "bg-amber-500/20 text-amber-300"
                         }`}
                       >
                         {label}
@@ -502,7 +531,7 @@ export function DossierInbox({
                 )}
 
                 {/* Layer 4 Human Veto & 1-Click Override Actions */}
-                {d.decision === "PENDING" && (
+                {d.deskStatus !== "OVERLAP_INFO" && d.decision === "PENDING" && (
                   <div className="mt-3 flex gap-2">
                     <button
                       type="button"
@@ -645,7 +674,18 @@ export function DossierInbox({
                       ? "text-cyan-300"
                       : "text-zinc-500";
                   const exitTag =
-                    sim.exitReason === "TIME_STOP_WIN" || sim.exitReason === "TIME_STOP_LOSS"
+                    sim.exitReason === "TP1_TP2"
+                      ? " [TP1+TP2]"
+                      : sim.exitReason === "TP1_BE"
+                      ? " [TP1+BE]"
+                      : sim.exitReason === "ROLLOVER_FLAT"
+                      ? " [ROLLOVER]"
+                      : sim.exitReason === "WEEKEND_FLAT"
+                      ? " [WKND]"
+                      : sim.exitReason === "TIME_STOP_WIN" ||
+                          sim.exitReason === "TIME_STOP_LOSS" ||
+                          sim.exitReason === "TIME_STOP_BE" ||
+                          sim.exitReason === "TIME_STOP"
                       ? " [TIME]"
                       : sim.exitReason === "BREAKEVEN_STOP"
                       ? " [BE]"
@@ -661,9 +701,22 @@ export function DossierInbox({
                       ? "OPEN AT END"
                       : "UNFILLED";
                   return (
-                    <div className="mt-2.5 flex items-center justify-between border-t border-zinc-800 pt-2 text-[11px]">
-                      <span className="text-zinc-500">Sim Physics Result</span>
-                      <span className={`font-mono font-semibold ${tone}`}>{label}</span>
+                    <div className="mt-2.5 space-y-1 border-t border-zinc-800 pt-2 text-[11px]">
+                      <div className="flex items-center justify-between">
+                        <span className="text-zinc-500">Sim Physics Result</span>
+                        <span className={`font-mono font-semibold ${tone}`}>{label}</span>
+                      </div>
+                      {sim.standaloneOutcome && (
+                        <div className="flex items-center justify-between text-[10px] text-amber-200/80">
+                          <span>Counterfactual (if executed)</span>
+                          <span className="font-mono">
+                            {sim.standaloneOutcome.simStatus}
+                            {sim.standaloneOutcome.netR !== null
+                              ? ` (${sim.standaloneOutcome.netR >= 0 ? "+" : ""}${sim.standaloneOutcome.netR.toFixed(2)}R)`
+                              : ""}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   );
                 })()}

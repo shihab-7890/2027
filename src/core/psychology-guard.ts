@@ -44,6 +44,8 @@ export interface PsychologyEvalInput {
   reclaimedPriorBoundary?: boolean;
   enableGuards: boolean;
   fridayCutoffUtcHour?: number;
+  magnetPrice?: number;
+  sameZonePostLossCooldownMinutes?: number;
 }
 
 function getUtcDayKey(ms: number): number {
@@ -64,6 +66,9 @@ export class DeskPsychologyTracker {
   private consecutiveLosses = 0;
   private lastClosedOutcome: TradeOutcome | null = null;
   private lastClosedTimeMs: number | null = null;
+  private lastLossMagnetPrice: number | null = null;
+  private lastLossDirection: Direction | null = null;
+  private lastLossAtr: number | null = null;
   private totalBlocked = 0;
   private blocksByReason: Partial<Record<PsychologyBlockReason, number>> = {};
 
@@ -96,7 +101,8 @@ export class DeskPsychologyTracker {
   onTradeClosed(
     exitTimeMs: number,
     outcome: "WIN" | "LOSS" | "BREAKEVEN",
-    netR: number
+    netR: number,
+    context?: { magnetPrice?: number; direction?: Direction; atr?: number }
   ): void {
     this.ensureDaySync(exitTimeMs);
     this.dailyPnlR = Number((this.dailyPnlR + netR).toFixed(4));
@@ -104,6 +110,11 @@ export class DeskPsychologyTracker {
     this.lastClosedTimeMs = exitTimeMs;
     if (outcome === "LOSS") {
       this.consecutiveLosses += 1;
+      if (context?.magnetPrice !== undefined) {
+        this.lastLossMagnetPrice = context.magnetPrice;
+        this.lastLossDirection = context.direction ?? null;
+        this.lastLossAtr = context.atr ?? null;
+      }
     } else if (outcome === "WIN") {
       this.consecutiveLosses = 0;
     }
@@ -251,16 +262,31 @@ export class DeskPsychologyTracker {
         checksPassed.push("PROFIT_PROTECT_OK");
       }
 
-      // 6 & 7. Post-loss & post-win cooldowns
+      // 6 & 7. Post-loss & post-win cooldowns (with smart same-zone repeat post-loss check)
       if (this.lastClosedTimeMs !== null) {
         const elapsedMin = (input.nowMs - this.lastClosedTimeMs) / 60_000;
+        const zoneAtrTol = 0.5 * Math.max(input.atr15m, this.lastLossAtr ?? 0);
+        const isSameLossZone =
+          this.lastClosedOutcome === "LOSS" &&
+          input.magnetPrice !== undefined &&
+          this.lastLossMagnetPrice !== null &&
+          (this.lastLossDirection === null || this.lastLossDirection === input.direction) &&
+          zoneAtrTol > 0 &&
+          Math.abs(input.magnetPrice - this.lastLossMagnetPrice) <= zoneAtrTol;
+        const effectivePostLossCooldown =
+          isSameLossZone && input.sameZonePostLossCooldownMinutes !== undefined
+            ? Math.max(cfg.postLossCooldownMinutes, input.sameZonePostLossCooldownMinutes)
+            : cfg.postLossCooldownMinutes;
+
         if (
           this.lastClosedOutcome === "LOSS" &&
-          elapsedMin < cfg.postLossCooldownMinutes
+          elapsedMin < effectivePostLossCooldown
         ) {
           fail(
             "PSYCH_POST_LOSS_COOLDOWN",
-            `Post-loss cooldown ${elapsedMin.toFixed(0)}m < ${cfg.postLossCooldownMinutes}m`
+            isSameLossZone && elapsedMin >= cfg.postLossCooldownMinutes
+              ? `Same-zone post-loss cooldown ${elapsedMin.toFixed(0)}m < ${effectivePostLossCooldown}m`
+              : `Post-loss cooldown ${elapsedMin.toFixed(0)}m < ${effectivePostLossCooldown}m`
           );
         } else if (
           this.lastClosedOutcome === "WIN" &&

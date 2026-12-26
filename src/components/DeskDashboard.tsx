@@ -2,12 +2,15 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getProductionProfile, resolveScalpProfile } from "@/core/production-profiles";
+import { computeMaxDrawdownR, computeMedian, computeWilson95 } from "@/core/sim-helpers";
 import type {
   AutoApprovePolicy,
   Candle,
+  CostPreset,
   EngineSnapshot,
   HumanDecision,
   Instrument,
+  NewsBlackoutCoverage,
   PlaybookId,
   ScalpModel,
   Timeframe,
@@ -95,6 +98,7 @@ interface RangeAnalysisStats {
   blockedBySession: number;
   blockedByAtr: number;
   blockedByNews: number;
+  newsCalendarCoverage?: NewsBlackoutCoverage;
   signalsFound: number;
   longSignals: number;
   shortSignals: number;
@@ -140,9 +144,14 @@ interface PortfolioSummaryStats {
   losses: number;
   breakevens?: number;
   winRatePct: number;
+  wilson95LowPct?: number;
+  wilson95HighPct?: number;
   expectancyR: number;
   profitFactor: number;
   totalNetR: number;
+  maxDrawdownR?: number;
+  medianHoldMinutes?: number;
+  partialTp1Count?: number;
   limitOrdersPlaced: number;
   limitOrdersFilled: number;
   limitFillRatePct: number | null;
@@ -302,9 +311,11 @@ export function DeskDashboard() {
   const [sourceChoice, setSourceChoice] = useState<"AUTO" | "DEMO">("AUTO");
   const [forceRefresh, setForceRefresh] = useState(false);
   const [scalpVariant, setScalpVariant] = useState<ScalpModel>("V4_MULTI_PLAYBOOK_5M");
+  const [costPreset, setCostPreset] = useState<CostPreset>("FINAGE_STRESS");
   const [autoApprovePolicy, setAutoApprovePolicy] =
     useState<AutoApprovePolicy>("AUTO_A_PLUS_A");
-  const [markersFilter, setMarkersFilter] = useState<"ALL" | "APPROVED_ONLY">("ALL");
+  const [markersFilter, setMarkersFilter] = useState<"ALL" | "APPROVED_ONLY">("APPROVED_ONLY");
+  const [showFilteredSignals, setShowFilteredSignals] = useState(false);
   const [playbookFilter, setPlaybookFilter] = useState<"ALL" | PlaybookId>("ALL");
   const [inboxScope, setInboxScope] = useState<InboxScope>("CURRENT_RUN");
   const [showEmas, setShowEmas] = useState(true);
@@ -437,7 +448,7 @@ export function DeskDashboard() {
             endDate,
             source: sourceChoice,
             forceRefresh,
-            ...(targetMode === "SCALP" ? { scalpVariant } : {}),
+            ...(targetMode === "SCALP" ? { scalpVariant, costPreset } : {}),
             autoApprovePolicy,
           }
         : {
@@ -446,7 +457,7 @@ export function DeskDashboard() {
             days,
             source: sourceChoice,
             forceRefresh,
-            ...(targetMode === "SCALP" ? { scalpVariant } : {}),
+            ...(targetMode === "SCALP" ? { scalpVariant, costPreset } : {}),
             autoApprovePolicy,
           };
 
@@ -626,7 +637,9 @@ export function DeskDashboard() {
       const res = await fetch("/api/dossiers/auto-triage", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ policy: "AUTO_A_PLUS_A" }),
+        body: JSON.stringify({
+          policy: autoApprovePolicy === "MANUAL_ONLY" ? "AUTO_A_PLUS_A" : autoApprovePolicy,
+        }),
       });
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
@@ -807,8 +820,12 @@ export function DeskDashboard() {
       let openAtEnd = 0;
       let limitOrdersPlaced = 0;
       let limitOrdersFilled = 0;
+      let partialTp1Count = 0;
+      const netRs: number[] = [];
+      const holdMins: number[] = [];
 
-      for (const d of list) {
+      const orderedList = [...list].sort((a, b) => a.triggerCandleTime - b.triggerCandleTime);
+      for (const d of orderedList) {
         const o = mergedOutcomes[d.id];
         const isManualClosed =
           d.outcome === "WIN" || d.outcome === "LOSS" || d.outcome === "BREAKEVEN";
@@ -816,6 +833,7 @@ export function DeskDashboard() {
 
         if (isManualClosed) {
           const r = d.realizedR ?? 0;
+          netRs.push(r);
           if (d.outcome === "WIN") {
             wins += 1;
             if (r > 0) grossWinR += r;
@@ -847,6 +865,9 @@ export function DeskDashboard() {
           }
         } else if (o.simStatus === "WIN" && o.netR !== null) {
           wins += 1;
+          if (o.tp1Hit) partialTp1Count += 1;
+          netRs.push(o.netR);
+          if (o.barsHeld && o.barsHeld > 0) holdMins.push(o.barsHeld);
           if (o.netR >= 0) grossWinR += o.netR;
           else grossLossR += Math.abs(o.netR);
           if (isLimit) {
@@ -855,6 +876,9 @@ export function DeskDashboard() {
           }
         } else if (o.simStatus === "LOSS" && o.netR !== null) {
           losses += 1;
+          if (o.tp1Hit) partialTp1Count += 1;
+          netRs.push(o.netR);
+          if (o.barsHeld && o.barsHeld > 0) holdMins.push(o.barsHeld);
           if (o.netR <= 0) grossLossR += Math.abs(o.netR);
           else grossWinR += o.netR;
           if (isLimit) {
@@ -863,9 +887,14 @@ export function DeskDashboard() {
           }
         } else if (o.simStatus === "BREAKEVEN") {
           breakevens += 1;
+          if (o.tp1Hit) partialTp1Count += 1;
+          if (o.barsHeld && o.barsHeld > 0) holdMins.push(o.barsHeld);
           if (o.netR !== null) {
+            netRs.push(o.netR);
             if (o.netR >= 0) grossWinR += o.netR;
             else grossLossR += Math.abs(o.netR);
+          } else {
+            netRs.push(0);
           }
           if (isLimit) {
             limitOrdersPlaced += 1;
@@ -876,16 +905,22 @@ export function DeskDashboard() {
 
       const closedTrades = wins + losses + breakevens;
       const totalNetR = grossWinR - grossLossR;
+      const wilson = computeWilson95(wins, closedTrades);
       return {
         closedTrades,
         wins,
         losses,
         breakevens,
         winRatePct: closedTrades > 0 ? Number(((wins / closedTrades) * 100).toFixed(1)) : 0,
+        wilson95LowPct: wilson.lowPct,
+        wilson95HighPct: wilson.highPct,
         expectancyR: closedTrades > 0 ? Number((totalNetR / closedTrades).toFixed(3)) : 0,
         profitFactor:
           grossLossR > 0 ? Number((grossWinR / grossLossR).toFixed(2)) : grossWinR > 0 ? 99 : 0,
         totalNetR: Number(totalNetR.toFixed(2)),
+        maxDrawdownR: computeMaxDrawdownR(netRs),
+        medianHoldMinutes: computeMedian(holdMins),
+        partialTp1Count,
         limitOrdersPlaced,
         limitOrdersFilled,
         limitFillRatePct:
@@ -907,7 +942,15 @@ export function DeskDashboard() {
     }
     return {
       liveAllSummary: compute(runSignals),
-      liveApprovedSummary: compute(runSignals.filter((d) => d.decision === "APPROVED")),
+      liveApprovedSummary: compute(
+        runSignals.filter(
+          (d) =>
+            d.decision === "APPROVED" &&
+            d.deskStatus !== "OVERLAP_INFO" &&
+            !d.alertSuppressed &&
+            d.visibleOnChart !== false
+        )
+      ),
     };
   }, [currentRunMeta, dossiers, mergedOutcomes]);
 
@@ -930,11 +973,15 @@ export function DeskDashboard() {
       "TREND_VALUE_PULLBACK",
       "SESSION_BOS_CONTINUATION",
       "RANGE_SWEEP_REVERSION",
+      "M1_TREND_MICRO_PULLBACK",
+      "M1_RANGE_SWEEP_RECLAIM",
     ];
     const stats: Record<PlaybookId, { count: number; closed: number; wins: number; wr: number }> = {
       TREND_VALUE_PULLBACK: { count: 0, closed: 0, wins: 0, wr: 0 },
       SESSION_BOS_CONTINUATION: { count: 0, closed: 0, wins: 0, wr: 0 },
       RANGE_SWEEP_REVERSION: { count: 0, closed: 0, wins: 0, wr: 0 },
+      M1_TREND_MICRO_PULLBACK: { count: 0, closed: 0, wins: 0, wr: 0 },
+      M1_RANGE_SWEEP_RECLAIM: { count: 0, closed: 0, wins: 0, wr: 0 },
     };
     for (const d of scopedDossiers) {
       const pb = (d.playbookId ?? d.setupArchetype) as PlaybookId | undefined;
@@ -953,12 +1000,33 @@ export function DeskDashboard() {
     return { total: scopedDossiers.length, byId: stats };
   }, [scopedDossiers, mergedOutcomes]);
 
-  const filteredDossiers = useMemo(() => {
+  const playbookFilteredDossiers = useMemo(() => {
     if (playbookFilter === "ALL") return scopedDossiers;
     return scopedDossiers.filter((d) => (d.playbookId ?? d.setupArchetype) === playbookFilter);
   }, [scopedDossiers, playbookFilter]);
 
-  const chartDossiers = filteredDossiers;
+  const filteredOutCount = useMemo(
+    () =>
+      playbookFilteredDossiers.filter(
+        (d) =>
+          d.alertSuppressed === true ||
+          d.visibleOnChart === false ||
+          d.deskStatus === "OVERLAP_INFO"
+      ).length,
+    [playbookFilteredDossiers]
+  );
+
+  const inboxDossiers = useMemo(() => {
+    if (showFilteredSignals) return playbookFilteredDossiers;
+    return playbookFilteredDossiers.filter(
+      (d) =>
+        d.alertSuppressed !== true &&
+        d.visibleOnChart !== false &&
+        d.deskStatus !== "OVERLAP_INFO"
+    );
+  }, [playbookFilteredDossiers, showFilteredSignals]);
+
+  const chartDossiers = playbookFilteredDossiers;
 
   const selectedDossier = useMemo(
     () => dossiers.find((d) => d.id === selectedDossierId) ?? null,
@@ -1137,9 +1205,11 @@ export function DeskDashboard() {
                   onClick={() => {
                     const defaultTf: Timeframe =
                       m === "SCALP"
-                        ? scalpVariant.startsWith("HIGH_WR_15M")
-                          ? "15m"
-                          : "5m"
+                        ? scalpVariant === "V5_MICRO_SCALP_1M"
+                          ? "1m"
+                          : scalpVariant.startsWith("HIGH_WR_15M")
+                            ? "15m"
+                            : "5m"
                         : "15m";
                     setMode(m);
                     setTf(defaultTf);
@@ -1163,9 +1233,13 @@ export function DeskDashboard() {
                     {m}{" "}
                     <span className="text-[10px] opacity-75">
                       {m === "SCALP"
-                        ? scalpVariant.startsWith("HIGH_WR_15M")
-                          ? "(15m v3)"
-                          : "(15m → 5m • v4)"
+                        ? scalpVariant === "V5_MICRO_SCALP_1M"
+                          ? "(5m → 1m • v5)"
+                          : scalpVariant === "V4_1_MULTI_PLAYBOOK_5M"
+                            ? "(15m → 5m • v4.1)"
+                            : scalpVariant.startsWith("HIGH_WR_15M")
+                              ? "(15m v3)"
+                              : "(15m → 5m • v4)"
                         : "(1h → 15m • v4)"}
                     </span>
                   </span>
@@ -1223,25 +1297,49 @@ export function DeskDashboard() {
 
             <div className="mx-0.5 h-5 w-px bg-zinc-800" />
 
-            {/* Desk Auto-Approval Policy Toggle */}
+            {/* Desk Auto-Approval Policy Cycle */}
             <button
               type="button"
               onClick={() =>
                 setAutoApprovePolicy((prev) =>
-                  prev === "AUTO_A_PLUS_A" ? "MANUAL_ONLY" : "AUTO_A_PLUS_A"
+                  prev === "AUTO_A_PLUS_A"
+                    ? "AUTO_A_PLUS_ONLY"
+                    : prev === "AUTO_A_PLUS_ONLY"
+                      ? "MANUAL_ONLY"
+                      : "AUTO_A_PLUS_A"
                 )
               }
               className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                 autoApprovePolicy === "AUTO_A_PLUS_A"
                   ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                  : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                  : autoApprovePolicy === "AUTO_A_PLUS_ONLY"
+                    ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
               }`}
-              title="Auto-approve Grade A+/A setups, auto-veto Grade C/NEUTRAL_RANGE, hold Grade B for review"
+              title="Cycle Desk Auto-Approval policy: A+/A -> A+ Only -> Manual Only"
             >
               {autoApprovePolicy === "AUTO_A_PLUS_A"
-                ? "Auto-Approve A+/A: ON"
-                : "Desk Policy: Manual Only"}
+                ? "Auto-Approve: A+/A"
+                : autoApprovePolicy === "AUTO_A_PLUS_ONLY"
+                  ? "Auto-Approve: A+ Only"
+                  : "Desk Policy: Manual Only"}
             </button>
+
+            {/* Cost Preset */}
+            {mode === "SCALP" && (
+              <label className="flex items-center gap-1.5 text-xs text-zinc-400">
+                Cost
+                <select
+                  value={costPreset}
+                  onChange={(e) => setCostPreset(e.target.value as CostPreset)}
+                  className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200"
+                >
+                  <option value="FINAGE_STRESS">Finage Stress ($0.57)</option>
+                  <option value="MODERATE_LIVE">Moderate Live ($0.40)</option>
+                  <option value="RAW_ECN">Raw ECN ($0.25)</option>
+                </select>
+              </label>
+            )}
 
             {/* Source */}
             <label className="flex items-center gap-1.5 text-xs text-zinc-400">
@@ -1318,7 +1416,7 @@ export function DeskDashboard() {
           </div>
         </div>
 
-        {/* SCALP Engine Switcher + Honest Lab / v4 Banner */}
+        {/* SCALP Engine Switcher + Honest Lab / v4 / v4.1 / v5 Banner */}
         {mode === "SCALP" && (
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -1326,6 +1424,8 @@ export function DeskDashboard() {
               {(
                 [
                   { id: "V4_MULTI_PLAYBOOK_5M", label: "v4 Multi-Playbook 5m (Default)" },
+                  { id: "V4_1_MULTI_PLAYBOOK_5M", label: "v4.1 Multi-Playbook 5m" },
+                  { id: "V5_MICRO_SCALP_1M", label: "v5 Micro-Scalp 1m" },
                   { id: "HIGH_WR_15M_PULLBACK", label: "v3 15m Pullback" },
                   { id: "HYBRID_DUAL_SCALP", label: "v2 Legacy (5m)" },
                   { id: "EXTERNAL_SWEEP_V1", label: "V1 Retired" },
@@ -1336,7 +1436,9 @@ export function DeskDashboard() {
                   type="button"
                   onClick={() => {
                     setScalpVariant(opt.id);
-                    if (opt.id.startsWith("HIGH_WR_15M")) {
+                    if (opt.id === "V5_MICRO_SCALP_1M") {
+                      setTf("1m");
+                    } else if (opt.id.startsWith("HIGH_WR_15M")) {
                       setTf("15m");
                     } else {
                       setTf("5m");
@@ -1346,7 +1448,9 @@ export function DeskDashboard() {
                     scalpVariant === opt.id
                       ? opt.id === "EXTERNAL_SWEEP_V1"
                         ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
-                        : opt.id === "V4_MULTI_PLAYBOOK_5M" || opt.id === "HIGH_WR_15M_PULLBACK"
+                        : opt.id === "V4_MULTI_PLAYBOOK_5M" ||
+                            opt.id === "V4_1_MULTI_PLAYBOOK_5M" ||
+                            opt.id === "HIGH_WR_15M_PULLBACK"
                         ? "border-emerald-500/45 bg-emerald-500/20 text-emerald-200"
                         : "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
                       : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
@@ -1367,6 +1471,32 @@ export function DeskDashboard() {
                   <strong>V1 RETIRED</strong> — External session-extreme fades showed negative
                   expectancy on 5m scalps. Switch to <strong>v4 Multi-Playbook 5m (Default)</strong> or{" "}
                   <strong>SWING</strong>.
+                </span>
+              </div>
+            ) : scalpVariant === "V4_1_MULTI_PLAYBOOK_5M" ? (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-100"
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-300" />
+                <span>
+                  <strong>V4.1 MULTI-PLAYBOOK 5M</strong> — Causal VWAP/TWAP + ADX/CHOP + Trend
+                  body &ge; 0.35 + wrong-side range guard + Adaptive Burst Filter (15m win / 45m
+                  loss / 60m same-zone, 2/hr cap) + NY_LATE A+ P1_SWEEP. Benchmark via{" "}
+                  <code className="font-mono">npm run ablate:v5</code>.
+                </span>
+              </div>
+            ) : scalpVariant === "V5_MICRO_SCALP_1M" ? (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-lg border border-cyan-500/35 bg-cyan-500/10 px-3.5 py-2 text-xs text-cyan-100"
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0 text-cyan-300" />
+                <span>
+                  <strong>V5 MICRO-SCALP 1M</strong> — 1H/15m/5m POI + causal 1m micro-sweep &amp;
+                  displacement BOS (1:2–1:3 R:R split TP1 + next-bar BE), cost-aware SL bounds
+                  ($2.50–$5.00), 30m time-stop &amp; rollover flat-out. Benchmark via{" "}
+                  <code className="font-mono">npm run ablate:v5</code>.
                 </span>
               </div>
             ) : scalpVariant === "V4_MULTI_PLAYBOOK_5M" ? (
@@ -1439,7 +1569,7 @@ export function DeskDashboard() {
               />
             </label>
             <span className="text-[11px] text-zinc-500">
-              Includes automatic +{mode === "SCALP" ? 6 : 10}d indicator warmup
+              Includes automatic +{mode === "SCALP" ? 14 : 10}d indicator warmup
             </span>
           </div>
         )}
@@ -1629,6 +1759,20 @@ export function DeskDashboard() {
                 <span className="text-emerald-400">{displayedAnalysisStats.longSignals}L</span>/
                 <span className="text-rose-400">{displayedAnalysisStats.shortSignals}S</span>)
               </span>
+              {displayedAnalysisStats.newsCalendarCoverage && (
+                <>
+                  <span className="text-zinc-600">|</span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                      displayedAnalysisStats.newsCalendarCoverage === "FULL"
+                        ? "bg-emerald-500/15 text-emerald-300"
+                        : "bg-amber-500/15 text-amber-300"
+                    }`}
+                  >
+                    News: {displayedAnalysisStats.newsCalendarCoverage} ({displayedAnalysisStats.blockedByNews} blk)
+                  </span>
+                </>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] text-zinc-400">
@@ -1915,6 +2059,19 @@ export function DeskDashboard() {
                 >
                   EMA 20/50: {showEmas ? "ON" : "OFF"}
                 </button>
+                <button
+                  type="button"
+                  aria-pressed={showFilteredSignals}
+                  onClick={() => setShowFilteredSignals((prev) => !prev)}
+                  className={`rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium transition ${
+                    showFilteredSignals
+                      ? "border-amber-500/45 bg-amber-500/20 text-amber-200"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                  }`}
+                  title="Show burst-suppressed, overlap, and unfilled/vetoed markers on chart & Signal List"
+                >
+                  Show Filtered ({filteredOutCount})
+                </button>
               </div>
               <div className="flex flex-wrap items-center gap-3 font-mono text-[10px] text-zinc-500">
                 <span className="text-emerald-400">✓ WIN</span>
@@ -1940,11 +2097,16 @@ export function DeskDashboard() {
                 All Playbooks ({playbookStats.total})
               </button>
               {(
-                [
-                  { id: "TREND_VALUE_PULLBACK", label: "P1 Pullback" },
-                  { id: "SESSION_BOS_CONTINUATION", label: "P2 Session BOS" },
-                  { id: "RANGE_SWEEP_REVERSION", label: "P3 Range Sweep" },
-                ] as { id: PlaybookId; label: string }[]
+                (scalpVariant === "V5_MICRO_SCALP_1M" && mode === "SCALP"
+                  ? [
+                      { id: "M1_TREND_MICRO_PULLBACK", label: "M1 Pullback" },
+                      { id: "M1_RANGE_SWEEP_RECLAIM", label: "M1 Range Sweep" },
+                    ]
+                  : [
+                      { id: "TREND_VALUE_PULLBACK", label: "P1 Pullback" },
+                      { id: "SESSION_BOS_CONTINUATION", label: "P2 Session BOS" },
+                      { id: "RANGE_SWEEP_REVERSION", label: "P3 Range Sweep" },
+                    ]) as { id: PlaybookId; label: string }[]
               ).map((pb) => {
                 const st = playbookStats.byId[pb.id];
                 const isActive = playbookFilter === pb.id;
@@ -1978,6 +2140,8 @@ export function DeskDashboard() {
             selectedDossier={selectedDossier}
             signalOutcomes={mergedOutcomes}
             markersFilter={markersFilter}
+            showFiltered={showFilteredSignals}
+            onSelectDossier={(d) => setSelectedDossierId(d ? d.id : null)}
             emptyCta={`Select ${instrument} (${mode}) and click Fetch & Analyze to pull candles and run 4-Layer analysis.`}
             loading={analyzing}
             loadingLabel={`Analyzing ${instrument} (${mode})`}
@@ -2060,6 +2224,11 @@ export function DeskDashboard() {
                     : ""}
                   {snapshot?.psychology ? ` • PsychBlk ${snapshot.psychology.totalBlocked}` : ""}
                 </div>
+                {liveAllSummary.closedTrades > 0 && (
+                  <div className="mt-1 font-mono text-[10px] text-zinc-400">
+                    Wilson [{(liveAllSummary.wilson95LowPct ?? 0).toFixed(0)}–{(liveAllSummary.wilson95HighPct ?? 0).toFixed(0)}%] • MaxDD {(liveAllSummary.maxDrawdownR ?? 0).toFixed(2)}R • MedHold {liveAllSummary.medianHoldMinutes ?? 0}m
+                  </div>
+                )}
               </div>
 
               <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5">
@@ -2116,6 +2285,11 @@ export function DeskDashboard() {
                     ? ` • Fill ${liveApprovedSummary.limitFillRatePct.toFixed(0)}%`
                     : ""}
                 </div>
+                {liveApprovedSummary.closedTrades > 0 && (
+                  <div className="mt-1 font-mono text-[10px] text-emerald-300/80">
+                    Wilson [{(liveApprovedSummary.wilson95LowPct ?? 0).toFixed(0)}–{(liveApprovedSummary.wilson95HighPct ?? 0).toFixed(0)}%] • MaxDD {(liveApprovedSummary.maxDrawdownR ?? 0).toFixed(2)}R • MedHold {liveApprovedSummary.medianHoldMinutes ?? 0}m
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -2258,7 +2432,7 @@ export function DeskDashboard() {
             <span className="text-[11px] text-zinc-500">Click to focus chart</span>
           </div>
           <DossierInbox
-            dossiers={filteredDossiers}
+            dossiers={inboxDossiers}
             signalOutcomes={mergedOutcomes}
             runSignalIds={currentRunMeta?.signalIds ?? null}
             hasActiveRun={currentRunMeta !== null}
@@ -2267,6 +2441,8 @@ export function DeskDashboard() {
             runLabel={currentRunMeta ? `${currentRunMeta.daysRequested}D Run` : undefined}
             inboxScope={inboxScope}
             onScopeChange={setInboxScope}
+            showFiltered={showFilteredSignals}
+            filteredOutCount={filteredOutCount}
             selectedId={selectedDossierId}
             loading={initialLoading || analyzing}
             loadingText={

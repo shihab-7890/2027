@@ -27,6 +27,7 @@
     "ablate:scalp-v2:demo": "tsx src/cli/ablate-scalp-v2.ts --demo",
     "ablate:high-wr": "tsx src/cli/ablate-high-wr.ts",
     "ablate:v4": "tsx src/cli/ablate-v4.ts",
+    "ablate:v5": "tsx src/cli/ablate-v5.ts",
     "verify": "tsx scripts/verify-system.ts"
   },
   "dependencies": {

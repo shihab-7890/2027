@@ -26,6 +26,7 @@ export interface FetchReport {
   analysisEndIso: string;
   totalMerged1mBars: number;
   fetchDurationMs: number;
+  warnings?: string[];
 }
 
 export interface FetchMergedRangeParams {
@@ -38,8 +39,14 @@ export interface FetchMergedRangeParams {
   maxDaysPerChunk?: number;
   /** Optional read callback for cache-aware historical chunk reuse */
   getCachedRange?: (fromMs: number, toMsInclusive: number) => Candle[];
-  /** Optional write callback to persist freshly fetched canonical bars */
+  /** Optional lightweight daily bar count query for cache checks without loading raw Candle[] */
+  getCachedDayCounts?: (fromMs: number, toMsInclusive: number) => Map<string, number>;
+  /** Optional write callback to persist freshly fetched canonical bars at the end of the run */
   onNewBars?: (bars: readonly Candle[]) => void;
+  /** Optional per-chunk write callback to persist each freshly fetched canonical chunk and drop RAM immediately */
+  onChunkBars?: (bars: readonly Candle[]) => void;
+  /** When true, avoids accumulating allSources / freshlyFetched / merged Candle[] in RAM (returns candles: []) */
+  streamToStoreOnly?: boolean;
   /** Optional custom chunk fetcher (used by tests to inject mock chunks) */
   chunkFetcher?: (instrument: Instrument, from: string, to: string, apiKey: string) => Promise<Candle[]>;
   /** Override pacing delay (default 200ms) */
@@ -353,12 +360,11 @@ export function expectedOpenMinutesForDay(instrument: Instrument, dayIso: string
   return 1440;
 }
 
-function hasAdequateDailyCoverage(instrument: Instrument, bars: readonly Candle[], chunk: DateChunk): boolean {
-  const counts = new Map<string, number>();
-  for (const b of bars) {
-    const day = new Date(b.time).toISOString().slice(0, 10);
-    counts.set(day, (counts.get(day) ?? 0) + 1);
-  }
+function hasAdequateDailyCoverageFromCounts(
+  instrument: Instrument,
+  counts: ReadonlyMap<string, number>,
+  chunk: DateChunk
+): boolean {
   const startMs = Date.parse(`${chunk.from}T00:00:00Z`);
   for (let i = 0; i < chunk.days; i++) {
     const dayIso = new Date(startMs + i * 86_400_000).toISOString().slice(0, 10);
@@ -370,6 +376,15 @@ function hasAdequateDailyCoverage(instrument: Instrument, bars: readonly Candle[
     }
   }
   return true;
+}
+
+function hasAdequateDailyCoverage(instrument: Instrument, bars: readonly Candle[], chunk: DateChunk): boolean {
+  const counts = new Map<string, number>();
+  for (const b of bars) {
+    const day = new Date(b.time).toISOString().slice(0, 10);
+    counts.set(day, (counts.get(day) ?? 0) + 1);
+  }
+  return hasAdequateDailyCoverageFromCounts(instrument, counts, chunk);
 }
 
 /**
@@ -493,10 +508,13 @@ export async function fetchMergedFinageRange(
   const retryBaseMs = params.retryBaseMs ?? RETRY_BASE_MS;
   const fetcher = params.chunkFetcher ?? fetchFinage1mChunk;
 
+  const streamOnly = Boolean(params.streamToStoreOnly);
   const chunks = buildDynamicFinageChunks(params.warmupStartIso, params.endIso, maxDaysPerChunk);
   const failedChunks: string[] = [];
+  const warnings: string[] = [];
   const allSources: Candle[][] = [];
   const freshlyFetched: Candle[] = [];
+  let streamedTotalBars = 0;
   let chunksFetchedFromApi = 0;
   let chunksReusedFromCache = 0;
   let firstApiError: Error | null = null;
@@ -509,28 +527,60 @@ export async function fetchMergedFinageRange(
     const yesterdayUtcIso = shiftIsoDateDays(todayUtcIso, -1);
     const isCompletedHistorical = chunk.to < yesterdayUtcIso;
 
-    if (!params.forceRefresh && isCompletedHistorical && params.getCachedRange) {
-      const cached = params.getCachedRange(fromMs, toMsInclusive);
+    if (!params.forceRefresh && isCompletedHistorical) {
       const expected = estimateExpectedChunkBars(params.instrument, chunk);
       const minRequired = expected === 0 ? 0 : Math.floor(expected * 0.85);
-      if (expected > 0 && cached.length >= minRequired && hasAdequateDailyCoverage(params.instrument, cached, chunk)) {
-        allSources.push(cached);
-        chunksReusedFromCache += 1;
-        continue;
-      }
       if (expected === 0 && params.instrument === "XAUUSD") {
         // Pure Saturday closed window — skip unnecessary API call
         chunksReusedFromCache += 1;
         continue;
       }
+      if (streamOnly && params.getCachedDayCounts) {
+        const dayCounts = params.getCachedDayCounts(fromMs, toMsInclusive);
+        let cachedCount = 0;
+        for (const c of dayCounts.values()) cachedCount += c;
+        if (
+          expected > 0 &&
+          cachedCount >= minRequired &&
+          hasAdequateDailyCoverageFromCounts(params.instrument, dayCounts, chunk)
+        ) {
+          streamedTotalBars += cachedCount;
+          chunksReusedFromCache += 1;
+          continue;
+        }
+      } else if (params.getCachedRange) {
+        const cached = params.getCachedRange(fromMs, toMsInclusive);
+        if (
+          expected > 0 &&
+          cached.length >= minRequired &&
+          hasAdequateDailyCoverage(params.instrument, cached, chunk)
+        ) {
+          if (streamOnly) {
+            streamedTotalBars += cached.length;
+          } else {
+            allSources.push(cached);
+          }
+          chunksReusedFromCache += 1;
+          continue;
+        }
+      }
     }
 
     if (authFailed) {
       failedChunks.push(`${chunk.from}..${chunk.to}`);
-      if (params.getCachedRange) {
+      if (streamOnly && params.getCachedDayCounts) {
+        const dayCounts = params.getCachedDayCounts(fromMs, toMsInclusive);
+        let cachedCount = 0;
+        for (const c of dayCounts.values()) cachedCount += c;
+        if (cachedCount > 0) {
+          streamedTotalBars += cachedCount;
+          chunksReusedFromCache += 1;
+        }
+      } else if (params.getCachedRange) {
         const fallback = params.getCachedRange(fromMs, toMsInclusive);
         if (fallback.length > 0) {
-          allSources.push(fallback);
+          if (streamOnly) streamedTotalBars += fallback.length;
+          else allSources.push(fallback);
           chunksReusedFromCache += 1;
         }
       }
@@ -551,8 +601,50 @@ export async function fetchMergedFinageRange(
         retryBaseMs
       );
       chunksFetchedFromApi += 1;
-      allSources.push(bars);
-      freshlyFetched.push(...bars);
+      const cleanFetchedChunk = mergeCanonical1mBars([bars], currentMinuteUtc, params.instrument);
+      let existingCount = 0;
+      let cleanExistingChunk: Candle[] | null = null;
+      if (streamOnly && params.getCachedDayCounts) {
+        const dayCounts = params.getCachedDayCounts(fromMs, toMsInclusive);
+        for (const c of dayCounts.values()) existingCount += c;
+      } else if (params.getCachedRange) {
+        const existingForGuard = params.getCachedRange(fromMs, toMsInclusive);
+        if (existingForGuard.length > 0) {
+          cleanExistingChunk = mergeCanonical1mBars(
+            [existingForGuard],
+            currentMinuteUtc,
+            params.instrument
+          );
+          existingCount = cleanExistingChunk.length;
+        }
+      }
+
+      if (existingCount > 0 && cleanFetchedChunk.length < existingCount) {
+        warnings.push(
+          `SKIPPED_GAPPIER_REFETCH: ${chunk.from}..${chunk.to} (kept ${existingCount} cached bars over ${cleanFetchedChunk.length} fetched)`
+        );
+        if (streamOnly) {
+          streamedTotalBars += existingCount;
+        } else if (cleanExistingChunk) {
+          allSources.push(cleanExistingChunk);
+        }
+        chunksReusedFromCache += 1;
+      } else {
+        if (cleanFetchedChunk.length > 0 && params.onChunkBars) {
+          params.onChunkBars(cleanFetchedChunk);
+        }
+        if (streamOnly) {
+          if (!params.onChunkBars && params.onNewBars && cleanFetchedChunk.length > 0) {
+            params.onNewBars(cleanFetchedChunk);
+          }
+          streamedTotalBars += cleanFetchedChunk.length;
+        } else {
+          allSources.push(bars);
+          if (!params.onChunkBars) {
+            freshlyFetched.push(...bars);
+          }
+        }
+      }
     } catch (err) {
       const label = `${chunk.from}..${chunk.to}`;
       failedChunks.push(label);
@@ -560,10 +652,16 @@ export async function fetchMergedFinageRange(
         firstApiError = err;
       }
       // If we have cached bars for this chunk, salvage them while still recording the failure
-      if (params.getCachedRange) {
+      if (streamOnly && params.getCachedDayCounts) {
+        const dayCounts = params.getCachedDayCounts(fromMs, toMsInclusive);
+        let cachedCount = 0;
+        for (const c of dayCounts.values()) cachedCount += c;
+        if (cachedCount > 0) streamedTotalBars += cachedCount;
+      } else if (params.getCachedRange) {
         const fallback = params.getCachedRange(fromMs, toMsInclusive);
         if (fallback.length > 0) {
-          allSources.push(fallback);
+          if (streamOnly) streamedTotalBars += fallback.length;
+          else allSources.push(fallback);
         }
       }
       // Stop issuing further API calls on auth failures (401/403), while still draining cached chunks
@@ -573,8 +671,29 @@ export async function fetchMergedFinageRange(
     }
   }
 
+  if (streamOnly) {
+    if (streamedTotalBars === 0 && firstApiError) {
+      throw firstApiError;
+    }
+    return {
+      candles: [],
+      fetchReport: {
+        totalChunks: chunks.length,
+        chunksFetchedFromApi,
+        chunksReusedFromCache,
+        failedChunks,
+        warmupStartIso: params.warmupStartIso,
+        analysisStartIso: params.analysisStartIso ?? params.warmupStartIso,
+        analysisEndIso: params.endIso,
+        totalMerged1mBars: streamedTotalBars,
+        fetchDurationMs: Date.now() - startedAt,
+        ...(warnings.length > 0 ? { warnings } : {}),
+      },
+    };
+  }
+
   const merged = mergeCanonical1mBars(allSources, currentMinuteUtc, params.instrument);
-  if (freshlyFetched.length > 0 && params.onNewBars) {
+  if (freshlyFetched.length > 0 && params.onNewBars && !params.onChunkBars) {
     const cleanFresh = mergeCanonical1mBars([freshlyFetched], currentMinuteUtc, params.instrument);
     if (cleanFresh.length > 0) {
       params.onNewBars(cleanFresh);
@@ -597,6 +716,7 @@ export async function fetchMergedFinageRange(
       analysisEndIso: params.endIso,
       totalMerged1mBars: merged.length,
       fetchDurationMs: Date.now() - startedAt,
+      ...(warnings.length > 0 ? { warnings } : {}),
     },
   };
 }

@@ -666,7 +666,8 @@ function testDeepDiagnosticReport(): void {
   assert.ok(md.includes("## 1. Automated Strategy-Improvement Bottlenecks"));
   assert.ok(md.includes("## 1B. Performance Breakdowns"));
   assert.ok(md.includes("## 3. Sweep Candidate Funnel & Rejection Audit"));
-  assert.ok(md.includes("**All Signals Physics:**"));
+  assert.ok(md.includes("**All Signals Physics (Raw):**"));
+  assert.ok(md.includes("**All Signals Physics (Ex-Outage >60m):**"));
   assert.ok(md.includes("**Approved Signals Only Physics:**"));
   if (res.signals.length > 0) {
     assert.ok(md.includes("### 4B. Complete Per-Trade Audit Log"));

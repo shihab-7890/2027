@@ -1,11 +1,13 @@
 import { BurstVisibilityFilter } from "./burst-filter";
 import { StrategyEngine } from "./engine";
 import { getLatestAtr } from "./indicators";
+import { assessMacroCalendarCoverage } from "./macro-calendar";
 import { isXauMarketClosedUtc, type RegimeGateConfig } from "./regime-gate";
 import { resolveEffectiveMinNetRR } from "./scalp-v2";
 import {
   checkForcedFlatExit,
   evaluateActiveBarPhysics,
+  resolveV4ExitConfig,
   simulateSingleSignalOutcome,
   type MutableActivePosState,
 } from "./sim-helpers";
@@ -72,6 +74,16 @@ export interface RangeAnalysisParams {
   regimeConfig?: Partial<RegimeGateConfig>;
   costModel?: Partial<CostModel>;
   strategyOverrides?: StrategyExperimentConfig;
+}
+
+export interface StreamedRangeAnalysisParams
+  extends Omit<RangeAnalysisParams, "candles1m"> {
+  candles1m: Iterable<Candle>;
+  /**
+   * Optional streaming cursor opener for counterfactual standalone outcomes of
+   * suppressed/overlap-skipped signals (avoids retaining the full 1m array in RAM).
+   */
+  open1mCursor?: (fromMs: number) => IterableIterator<Candle>;
 }
 
 export interface RangeAnalysisResult {
@@ -544,6 +556,7 @@ export function computeSignalPhysics(
           fillNetRR: Number(actualNetRR.toFixed(2)),
           gappedThroughStop: stepRes.gappedThroughStop || undefined,
           crossedDataGap: activeState.crossedDataGap || undefined,
+          crossedOutage: activeState.crossedOutage || undefined,
           tp1Price: activeState.tp1Price,
           tp1Hit: activeState.tp1Hit || undefined,
           tp1HitTime: activeState.tp1HitTime ?? undefined,
@@ -573,6 +586,7 @@ export function computeSignalPhysics(
         adverseGap: Number(adverseGap.toFixed(4)),
         fillNetRR: Number(actualNetRR.toFixed(2)),
         crossedDataGap: activeState.crossedDataGap || undefined,
+        crossedOutage: activeState.crossedOutage || undefined,
         tp1Price: activeState.tp1Price,
         tp1Hit: activeState.tp1Hit || undefined,
         tp1HitTime: activeState.tp1HitTime ?? undefined,
@@ -606,8 +620,29 @@ interface InlineActivePos extends MutableActivePosState {
  * with backtest-runner.ts and validation-splits.ts).
  * Zero network, DB, React, or Node imports.
  */
+/**
+ * Pure Start-to-End Streaming Causal Range Analyzer.
+ * Accepts any single-pass Iterable<Candle> (e.g. better-sqlite3 stmt.iterate()) so the server
+ * never holds tens of thousands of raw 1m bars in heap RAM. Byte-for-byte parity with
+ * analyzeMergedCandlesStartToEnd().
+ */
+export function analyzeStreamedCandlesStartToEnd(
+  params: StreamedRangeAnalysisParams
+): RangeAnalysisResult {
+  return runRangeAnalysisCore(params, params.candles1m, params.open1mCursor);
+}
+
 export function analyzeMergedCandlesStartToEnd(
   params: RangeAnalysisParams
+): RangeAnalysisResult {
+  return runRangeAnalysisCore(params, params.candles1m, undefined, params.candles1m);
+}
+
+function runRangeAnalysisCore(
+  params: Omit<RangeAnalysisParams, "candles1m">,
+  candleSource: Iterable<Candle>,
+  open1mCursor?: (fromMs: number) => IterableIterator<Candle>,
+  bufferedCandlesForCounterfactual?: readonly Candle[]
 ): RangeAnalysisResult {
   const startedAt = Date.now();
   const profile = MODE_PROFILES[params.mode];
@@ -618,6 +653,12 @@ export function analyzeMergedCandlesStartToEnd(
     ...baseCosts,
     ...params.costModel,
   };
+  const gateCosts: CostModel | null = params.strategyOverrides?.signalGateReferenceCostPreset
+    ? resolveCostModelForPreset(
+        params.instrument,
+        params.strategyOverrides.signalGateReferenceCostPreset
+      )
+    : null;
   const effectiveMinNetRR = resolveEffectiveMinNetRR(params.mode, params.strategyOverrides);
   const scalpModel = params.strategyOverrides?.scalpModel;
   const isV4 = isV4MultiPlaybookModel(scalpModel);
@@ -630,7 +671,9 @@ export function analyzeMergedCandlesStartToEnd(
     params.mode === "SCALP" &&
     (scalpModel === "TREND_PULLBACK_FVG" || scalpModel === "HYBRID_DUAL_SCALP");
   const postCloseCooldownMs = useTrendCooldown ? 3 * TF_MS["5m"] : 0;
-  const breakevenAtR = params.strategyOverrides?.breakevenAtR;
+  const resolvedExit = resolveV4ExitConfig(params.strategyOverrides);
+  const breakevenAtR = resolvedExit.breakevenAtR;
+  const beProtectStopOffsetR = resolvedExit.beProtectStopOffsetR;
   const maxHoldMinutes =
     params.strategyOverrides?.maxHoldMinutes ??
     (isV5 ? params.strategyOverrides?.v5TimeStopMinutes ?? 30 : undefined);
@@ -674,14 +717,17 @@ export function analyzeMergedCandlesStartToEnd(
   let missingMinutes = 0;
   let largestGapMinutes = 0;
 
-  for (let i = 0; i < params.candles1m.length; i++) {
-    const bar = params.candles1m[i];
-    if (bar.time > params.analysisEndMs) {
-      continue;
-    }
-    if (!isBarEligibleForMarket(params.instrument, bar)) {
-      continue;
-    }
+  const iterator = candleSource[Symbol.iterator]();
+  try {
+    let step: IteratorResult<Candle>;
+    while (!(step = iterator.next()).done) {
+      const bar = step.value;
+      if (bar.time > params.analysisEndMs) {
+        continue;
+      }
+      if (!isBarEligibleForMarket(params.instrument, bar)) {
+        continue;
+      }
 
     let justFilledLimitOnThisBar = false;
 
@@ -765,8 +811,28 @@ export function analyzeMergedCandlesStartToEnd(
             const plannedRisk = rawRisk + remainingCost;
             const plannedReward = rawReward - remainingCost;
             const actualNetRR = plannedRisk > 0 ? plannedReward / plannedRisk : 0;
+            let gateNetRR = actualNetRR;
+            if (gateCosts) {
+              const gfc = estimateRoundTripCost(
+                params.instrument,
+                limitAnchor,
+                gateCosts,
+                undefined,
+                "LIMIT"
+              );
+              const gFill =
+                d.direction === "LONG"
+                  ? limitAnchor + gfc.entryEmbeddedCost
+                  : limitAnchor - gfc.entryEmbeddedCost;
+              const gRawRisk = d.direction === "LONG" ? gFill - d.stopLoss : d.stopLoss - gFill;
+              const gRawReward =
+                d.direction === "LONG" ? d.takeProfit - gFill : gFill - d.takeProfit;
+              const gRisk = gRawRisk + gfc.remainingExitCost;
+              const gReward = gRawReward - gfc.remainingExitCost;
+              gateNetRR = gRisk > 0 ? gReward / gRisk : 0;
+            }
 
-            if (plannedRisk <= 0 || actualNetRR < effectiveMinNetRR) {
+            if (plannedRisk <= 0 || gateNetRR < effectiveMinNetRR) {
               physicsById.set(d.id, {
                 dossierId: d.id,
                 simStatus: "UNFILLED",
@@ -802,6 +868,7 @@ export function analyzeMergedCandlesStartToEnd(
                 tp1Price: d.tp1Price,
                 tp1Fraction: d.tp1Fraction,
                 runnerBeOffsetR: d.runnerBeOffsetR,
+                beProtectStopOffsetR,
               };
               engine.notifyTradeOpened(bar.time);
               pendingOrder = null;
@@ -834,21 +901,41 @@ export function analyzeMergedCandlesStartToEnd(
           const plannedRisk = rawRisk + remainingCost;
           const plannedReward = rawReward - remainingCost;
           const actualNetRR = plannedRisk > 0 ? plannedReward / plannedRisk : 0;
+          let gateNetRR = actualNetRR;
+          if (gateCosts) {
+            const gfc = estimateRoundTripCost(
+              params.instrument,
+              bar.open,
+              gateCosts,
+              undefined,
+              "MARKET"
+            );
+            const gFill =
+              d.direction === "LONG"
+                ? bar.open + gfc.entryEmbeddedCost
+                : bar.open - gfc.entryEmbeddedCost;
+            const gRawRisk = d.direction === "LONG" ? gFill - d.stopLoss : d.stopLoss - gFill;
+            const gRawReward =
+              d.direction === "LONG" ? d.takeProfit - gFill : gFill - d.takeProfit;
+            const gRisk = gRawRisk + gfc.remainingExitCost;
+            const gReward = gRawReward - gfc.remainingExitCost;
+            gateNetRR = gRisk > 0 ? gReward / gRisk : 0;
+          }
 
           if (
             gappedPastStop ||
             gappedPastTarget ||
             adverseGap > pendingOrder.maxAdverseGap ||
             plannedRisk <= 0 ||
-            actualNetRR < effectiveMinNetRR
+            gateNetRR < effectiveMinNetRR
           ) {
             const cancelReason =
               gappedPastStop || gappedPastTarget
                 ? "Open gapped past Stop Loss or Take Profit"
                 : adverseGap > pendingOrder.maxAdverseGap
                   ? `Adverse open gap ${adverseGap.toFixed(2)} > max ${pendingOrder.maxAdverseGap.toFixed(2)} (0.35x trigger ATR)`
-                  : actualNetRR < effectiveMinNetRR
-                    ? `Fill-time Net R:R ${actualNetRR.toFixed(2)} < min ${effectiveMinNetRR.toFixed(2)}`
+                  : gateNetRR < effectiveMinNetRR
+                    ? `Fill-time Net R:R ${gateNetRR.toFixed(2)} < min ${effectiveMinNetRR.toFixed(2)}`
                     : "Order skipped at open revalidation";
             physicsById.set(d.id, {
               dossierId: d.id,
@@ -886,6 +973,7 @@ export function analyzeMergedCandlesStartToEnd(
               tp1Price: d.tp1Price,
               tp1Fraction: d.tp1Fraction,
               runnerBeOffsetR: d.runnerBeOffsetR,
+              beProtectStopOffsetR,
             };
             engine.notifyTradeOpened(bar.time);
             pendingOrder = null;
@@ -932,6 +1020,7 @@ export function analyzeMergedCandlesStartToEnd(
           fillNetRR: Number(activePos.fillNetRR.toFixed(2)),
           gappedThroughStop: stepRes.gappedThroughStop || undefined,
           crossedDataGap: activePos.crossedDataGap || undefined,
+          crossedOutage: activePos.crossedOutage || undefined,
           tp1Price: activePos.tp1Price,
           tp1Hit: activePos.tp1Hit || undefined,
           tp1HitTime: activePos.tp1HitTime ?? undefined,
@@ -941,14 +1030,18 @@ export function analyzeMergedCandlesStartToEnd(
         const closeOutcome = stepRes.outcome ?? "LOSS";
         engine.notifyTradeClosed(bar.time, closeOutcome, stepRes.netR, {
           magnetPrice: activePos.dossier.magnetPrice,
+          magnetKind: activePos.dossier.magnetSwept,
           direction: activePos.dossier.direction,
           atr: activePos.triggerAtr,
+          entryTimeMs: activePos.fillTime,
         });
         burstFilter.recordClosedOutcome({
           exitTimeMs: bar.time,
           outcome: closeOutcome,
           direction: activePos.dossier.direction,
+          magnetKind: activePos.dossier.magnetSwept,
           magnetPrice: activePos.dossier.magnetPrice,
+          entryPrice: activePos.dossier.intendedEntry,
           atr: activePos.triggerAtr,
         });
         lastTradeExitTime = bar.time;
@@ -1093,6 +1186,15 @@ export function analyzeMergedCandlesStartToEnd(
         });
       }
     }
+    }
+  } finally {
+    if (typeof iterator.return === "function") {
+      try {
+        iterator.return();
+      } catch {
+        // Ignore cursor close errors
+      }
+    }
   }
 
   // Finalize any unfilled pending order or still-open active position cleanly at analysisEndMs
@@ -1159,17 +1261,50 @@ export function analyzeMergedCandlesStartToEnd(
   for (const [id, item] of suppressedOrOverlapAudit.entries()) {
     const existing = physicsById.get(id);
     if (!existing) continue;
-    existing.standaloneOutcome = simulateSingleSignalOutcome({
-      dossier: item.dossier,
-      candles1m: params.candles1m,
-      analysisEndMs: params.analysisEndMs,
-      costs: mergedCosts,
-      triggerAtr: item.triggerAtr,
-      minNetRR: effectiveMinNetRR,
-      breakevenAtR,
-      maxHoldMinutes,
-      strategyOverrides: params.strategyOverrides,
-    });
+    if (bufferedCandlesForCounterfactual) {
+      existing.standaloneOutcome = simulateSingleSignalOutcome({
+        dossier: item.dossier,
+        candles1m: bufferedCandlesForCounterfactual,
+        analysisEndMs: params.analysisEndMs,
+        costs: mergedCosts,
+        triggerAtr: item.triggerAtr,
+        minNetRR: effectiveMinNetRR,
+        breakevenAtR,
+        maxHoldMinutes,
+        strategyOverrides: params.strategyOverrides,
+      });
+    } else if (open1mCursor) {
+      const confirmCloseTime =
+        item.dossier.triggerCandleTime + TF_MS[item.dossier.triggerTimeframe];
+      const cursor = open1mCursor(confirmCloseTime);
+      const localSlice: Candle[] = [];
+      try {
+        for (const cb of cursor) {
+          if (cb.time > params.analysisEndMs) break;
+          localSlice.push(cb);
+          if (localSlice.length > 4_320) break; // cap counterfactual slice at 3 trading days
+        }
+      } finally {
+        if (typeof cursor.return === "function") {
+          try {
+            cursor.return();
+          } catch {
+            // Ignore cursor close errors
+          }
+        }
+      }
+      existing.standaloneOutcome = simulateSingleSignalOutcome({
+        dossier: item.dossier,
+        candles1m: localSlice,
+        analysisEndMs: params.analysisEndMs,
+        costs: mergedCosts,
+        triggerAtr: item.triggerAtr,
+        minNetRR: effectiveMinNetRR,
+        breakevenAtR,
+        maxHoldMinutes,
+        strategyOverrides: params.strategyOverrides,
+      });
+    }
   }
 
   const signalPhysics = signals
@@ -1193,7 +1328,14 @@ export function analyzeMergedCandlesStartToEnd(
       blockedByNews,
       ...(params.strategyOverrides?.newsCalendarCoverage
         ? { newsCalendarCoverage: params.strategyOverrides.newsCalendarCoverage }
-        : {}),
+        : params.strategyOverrides?.enableMacroNewsBlackout
+          ? {
+              newsCalendarCoverage: assessMacroCalendarCoverage(
+                params.analysisStartMs,
+                params.analysisEndMs
+              ),
+            }
+          : {}),
       signalsFound: signals.length,
       longSignals,
       shortSignals,

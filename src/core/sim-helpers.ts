@@ -56,8 +56,155 @@ export function computeMedian(values: readonly number[]): number {
   return Number(((sorted[mid - 1] + sorted[mid]) / 2).toFixed(2));
 }
 
+const NEW_YORK_FORMATTER = new Intl.DateTimeFormat("en-US", {
+  timeZone: "America/New_York",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  weekday: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+export interface NewYorkLocalTime {
+  dateIso: string;
+  weekday: string; // Mon..Sun
+  hour: number;
+  minute: number;
+  minutesSinceMidnight: number;
+}
+
 /**
- * Checks whether a bar triggers daily rollover flat-out (e.g. 20:30 UTC) or Friday weekend flat-out (e.g. 19:30 UTC).
+ * Pure DST-exact America/New_York local time conversion via Intl.DateTimeFormat.
+ */
+export function getNewYorkLocalTime(timestampMs: number): NewYorkLocalTime {
+  const parts = NEW_YORK_FORMATTER.formatToParts(new Date(timestampMs));
+  let year = "";
+  let month = "";
+  let day = "";
+  let weekday = "";
+  let hour = 0;
+  let minute = 0;
+  for (const p of parts) {
+    if (p.type === "year") year = p.value;
+    else if (p.type === "month") month = p.value;
+    else if (p.type === "day") day = p.value;
+    else if (p.type === "weekday") weekday = p.value;
+    else if (p.type === "hour") hour = Number(p.value) % 24;
+    else if (p.type === "minute") minute = Number(p.value);
+  }
+  return {
+    dateIso: `${year}-${month}-${day}`,
+    weekday,
+    hour,
+    minute,
+    minutesSinceMidnight: hour * 60 + minute,
+  };
+}
+
+/**
+ * Pure DST-exact US Eastern 08:25–08:45 ET macro release window check via Intl.DateTimeFormat.
+ */
+export function isUsMacro0830EtWindowIntl(timestampMs: number): boolean {
+  const ny = getNewYorkLocalTime(timestampMs);
+  if (ny.weekday === "Sat" || ny.weekday === "Sun") return false;
+  return ny.minutesSinceMidnight >= 8 * 60 + 25 && ny.minutesSinceMidnight <= 8 * 60 + 45;
+}
+
+export interface OvernightSwapResult {
+  swapUsd: number;
+  swapR: number;
+  rollovers: number;
+  wedRollovers: number;
+  totalDayUnits: number;
+}
+
+/**
+ * Pure DST-exact XAUUSD overnight swap accrual across weekday 17:00 ET rollovers.
+ * Charges `swapPctPerDay * entryPrice` per rollover crossed between `fillTimeMs` and `exitTimeMs`,
+ * with 3x triple-swap on Wednesday 17:00 ET. Skips Saturday/Sunday rollovers.
+ */
+export function computeOvernightSwapCost(params: {
+  entryPrice: number;
+  plannedRiskPerUnit: number;
+  fillTimeMs: number;
+  exitTimeMs: number;
+  swapPctPerDay?: number;
+}): OvernightSwapResult {
+  const { entryPrice, plannedRiskPerUnit, fillTimeMs, exitTimeMs } = params;
+  const rate = params.swapPctPerDay ?? 0.00015;
+  if (!(rate > 0) || !(entryPrice > 0) || exitTimeMs <= fillTimeMs) {
+    return { swapUsd: 0, swapR: 0, rollovers: 0, wedRollovers: 0, totalDayUnits: 0 };
+  }
+
+  let rollovers = 0;
+  let wedRollovers = 0;
+  let totalDayUnits = 0;
+  const seenEtDates = new Set<string>();
+
+  // Step hourly from just after fill to exit (exact 17:00 ET boundary detection handles DST switches cleanly)
+  const ONE_HOUR_MS = 3_600_000;
+  const startHour = Math.floor(fillTimeMs / ONE_HOUR_MS) * ONE_HOUR_MS + ONE_HOUR_MS;
+  for (let t = startHour; t <= exitTimeMs; t += ONE_HOUR_MS) {
+    const ny = getNewYorkLocalTime(t);
+    if (ny.hour !== 17) continue;
+    if (ny.weekday === "Sat" || ny.weekday === "Sun") continue;
+    if (seenEtDates.has(ny.dateIso)) continue;
+    seenEtDates.add(ny.dateIso);
+    const mult = ny.weekday === "Wed" ? 3 : 1;
+    rollovers += 1;
+    if (ny.weekday === "Wed") wedRollovers += 1;
+    totalDayUnits += mult;
+  }
+
+  const swapUsd = entryPrice * rate * totalDayUnits;
+  const swapR = plannedRiskPerUnit > 0 ? swapUsd / plannedRiskPerUnit : 0;
+  return {
+    swapUsd: Number(swapUsd.toFixed(4)),
+    swapR: Number(swapR.toFixed(4)),
+    rollovers,
+    wedRollovers,
+    totalDayUnits,
+  };
+}
+
+/**
+ * Pure Pearson correlation between two equal-length numeric series.
+ * Returns null if length < 2 or either series has zero variance.
+ */
+export function computePearsonCorrelation(
+  a: readonly number[],
+  b: readonly number[]
+): number | null {
+  if (a.length !== b.length || a.length < 2) return null;
+  const n = a.length;
+  let sumA = 0;
+  let sumB = 0;
+  for (let i = 0; i < n; i++) {
+    sumA += a[i];
+    sumB += b[i];
+  }
+  const meanA = sumA / n;
+  const meanB = sumB / n;
+  let cov = 0;
+  let varA = 0;
+  let varB = 0;
+  for (let i = 0; i < n; i++) {
+    const da = a[i] - meanA;
+    const db = b[i] - meanB;
+    cov += da * db;
+    varA += da * da;
+    varB += db * db;
+  }
+  const denom = Math.sqrt(varA * varB);
+  if (!(denom > 1e-12)) return null;
+  return Number((cov / denom).toFixed(3));
+}
+
+/**
+ * Checks whether a bar triggers daily rollover flat-out (UTC hour/min or DST-exact 16:30 ET)
+ * or Friday weekend flat-out (UTC hour/min or DST-exact Friday 15:30 ET).
  * Only fires when explicitly configured in strategyOverrides (preserves legacy behavior).
  */
 export function checkForcedFlatExit(
@@ -66,6 +213,23 @@ export function checkForcedFlatExit(
   overrides?: StrategyExperimentConfig
 ): "ROLLOVER_FLAT" | "WEEKEND_FLAT" | null {
   if (!overrides || instrument !== "XAUUSD") return null;
+
+  // Phase 1 DST-exact CME Globex gold rollover protection (17:00–18:00 ET daily break)
+  if (overrides.dstRolloverFlatEt) {
+    const ny = getNewYorkLocalTime(barTimeMs);
+    if (ny.weekday === "Fri" && ny.minutesSinceMidnight >= 15 * 60 + 30) {
+      return "WEEKEND_FLAT";
+    }
+    if (
+      ny.weekday !== "Sat" &&
+      ny.minutesSinceMidnight >= 16 * 60 + 30 &&
+      ny.minutesSinceMidnight < 18 * 60
+    ) {
+      return "ROLLOVER_FLAT";
+    }
+    return null;
+  }
+
   const d = new Date(barTimeMs);
   const day = d.getUTCDay();
   const utcMin = d.getUTCHours() * 60 + d.getUTCMinutes();
@@ -101,6 +265,93 @@ export function countMissingEligibleBetween(
   return missing;
 }
 
+/**
+ * Resolves effective breakevenAtR and beProtectStopOffsetR from explicit overrides or exitModel.
+ * Leaves legacy undefined behavior completely unchanged when neither is set.
+ */
+export function resolveV4ExitConfig(overrides?: StrategyExperimentConfig): {
+  breakevenAtR?: number;
+  beProtectStopOffsetR?: number;
+  swingTrailMinMfeR?: number;
+} {
+  const exitModel = overrides?.exitModel;
+  if (exitModel === "BE_PROTECT_1_10R") {
+    return {
+      breakevenAtR: overrides?.breakevenAtR ?? 1.1,
+      beProtectStopOffsetR: overrides?.beProtectStopOffsetR ?? 0.05,
+    };
+  }
+  if (exitModel === "BE_PROTECT_0_95R") {
+    return {
+      breakevenAtR: overrides?.breakevenAtR ?? 0.95,
+      beProtectStopOffsetR: overrides?.beProtectStopOffsetR ?? 0.05,
+    };
+  }
+  if (exitModel === "BE_PROTECT_0_90R") {
+    return {
+      breakevenAtR: overrides?.breakevenAtR ?? 0.9,
+      beProtectStopOffsetR: overrides?.beProtectStopOffsetR ?? 0.05,
+    };
+  }
+  if (exitModel === "SWING_HL_LH_TRAIL") {
+    return {
+      breakevenAtR: overrides?.breakevenAtR,
+      beProtectStopOffsetR: overrides?.beProtectStopOffsetR,
+      swingTrailMinMfeR: 0.85,
+    };
+  }
+  return {
+    breakevenAtR: overrides?.breakevenAtR,
+    beProtectStopOffsetR: overrides?.beProtectStopOffsetR,
+  };
+}
+
+/**
+ * Pure causal confirmed swing pivot level finder (leftBars=2, rightBars=2).
+ * Only considers pivots where `i + rightBars <= candles.length - 1` (strictly closed).
+ */
+export function getLatestConfirmedSwingStop(params: {
+  candles: readonly Candle[];
+  direction: Direction;
+  atr: number;
+  leftBars?: number;
+  rightBars?: number;
+  bufferAtrMult?: number;
+  tickSize: number;
+}): number | null {
+  const left = params.leftBars ?? 2;
+  const right = params.rightBars ?? 2;
+  const buf = (params.bufferAtrMult ?? 0.1) * Math.max(0, params.atr);
+  const cs = params.candles;
+  if (cs.length < left + right + 1) return null;
+
+  for (let i = cs.length - 1 - right; i >= left; i--) {
+    const p = cs[i];
+    if (params.direction === "LONG") {
+      let isPivotLow = true;
+      for (let k = i - left; k <= i + right; k++) {
+        if (k === i) continue;
+        if (cs[k].low <= p.low) {
+          isPivotLow = false;
+          break;
+        }
+      }
+      if (isPivotLow) return roundToTick(p.low - buf, params.tickSize);
+    } else {
+      let isPivotHigh = true;
+      for (let k = i - left; k <= i + right; k++) {
+        if (k === i) continue;
+        if (cs[k].high >= p.high) {
+          isPivotHigh = false;
+          break;
+        }
+      }
+      if (isPivotHigh) return roundToTick(p.high + buf, params.tickSize);
+    }
+  }
+  return null;
+}
+
 export interface MutableActivePosState {
   dossier: TradeDossier;
   fillTime: number;
@@ -114,6 +365,7 @@ export interface MutableActivePosState {
   barsHeld: number;
   lastSeenBarTime: number;
   crossedDataGap?: boolean;
+  crossedOutage?: boolean;
   breakevenMoved?: boolean;
   tp1Price?: number;
   tp1Fraction?: number;
@@ -121,6 +373,7 @@ export interface MutableActivePosState {
   tp1HitTime?: number | null;
   tp1NetR?: number;
   runnerBeOffsetR?: number;
+  beProtectStopOffsetR?: number;
 }
 
 export interface ActiveBarEvaluationResult {
@@ -152,6 +405,7 @@ export function evaluateActiveBarPhysics(params: {
   breakevenAtR?: number;
   maxHoldMinutes?: number;
   strategyOverrides?: StrategyExperimentConfig;
+  confirmedSwingStop?: number | null;
 }): ActiveBarEvaluationResult {
   const {
     instrument,
@@ -170,6 +424,7 @@ export function evaluateActiveBarPhysics(params: {
   if (pos.lastSeenBarTime > 0 && bar.time > pos.lastSeenBarTime) {
     const gap = countMissingEligibleBetween(instrument, pos.lastSeenBarTime, bar.time);
     if (gap > 3) pos.crossedDataGap = true;
+    if (gap > 60) pos.crossedOutage = true;
   }
   pos.lastSeenBarTime = bar.time;
   pos.barsHeld += 1;
@@ -194,6 +449,116 @@ export function evaluateActiveBarPhysics(params: {
     return f * pos.tp1NetR + (1 - f) * exitPxNetR;
   };
 
+  // 0. Daily Rollover / Weekend Hard Flat-Out evaluated at bar OPEN (after adverse gap-through-stop check)
+  const forcedFlat = checkForcedFlatExit(instrument, bar.time, strategyOverrides);
+  if (forcedFlat) {
+    const gappedStopAtOpen =
+      dir === "LONG" ? bar.open <= stopLoss : bar.open >= stopLoss;
+    if (gappedStopAtOpen) {
+      const legNetR = calcNetR(bar.open);
+      const netR = combineNetR(legNetR);
+      const exitReason: ExitReason = pos.tp1Hit
+        ? "TP1_BE"
+        : pos.breakevenMoved
+          ? "BREAKEVEN_STOP"
+          : "SL";
+      const outcome: "WIN" | "LOSS" | "BREAKEVEN" = pos.tp1Hit
+        ? netR >= 0.05
+          ? "WIN"
+          : netR <= -0.05
+            ? "LOSS"
+            : "BREAKEVEN"
+        : pos.breakevenMoved
+          ? netR >= -0.05 && netR <= 0.15
+            ? "BREAKEVEN"
+            : netR > 0.15
+              ? "WIN"
+              : "LOSS"
+          : "LOSS";
+      return {
+        closed: true,
+        exitPrice: bar.open,
+        netR,
+        outcome,
+        exitReason,
+        gappedThroughStop: true,
+        note: "Gapped through stop at forced-flat open — filled at adverse open",
+      };
+    }
+    const exitPrice = bar.open;
+    const netR = combineNetR(calcNetR(exitPrice));
+    const outcome: "WIN" | "LOSS" | "BREAKEVEN" =
+      netR >= 0.05 ? "WIN" : netR <= -0.05 ? "LOSS" : "BREAKEVEN";
+    return {
+      closed: true,
+      exitPrice,
+      netR,
+      outcome,
+      exitReason: forcedFlat,
+      gappedThroughStop: false,
+      note:
+        forcedFlat === "WEEKEND_FLAT"
+          ? `Friday weekend flat-out @ open ${exitPrice.toFixed(2)}`
+          : `Daily rollover flat-out @ open ${exitPrice.toFixed(2)}`,
+    };
+  }
+
+  // 0b. Max-Hold Time Stop evaluated strictly at bar OPEN (after adverse gap-through-stop check)
+  if (maxHoldMinutes !== undefined && bar.time - pos.fillTime >= maxHoldMinutes * 60_000) {
+    const gappedStopAtOpen =
+      dir === "LONG" ? bar.open <= stopLoss : bar.open >= stopLoss;
+    if (gappedStopAtOpen) {
+      const legNetR = calcNetR(bar.open);
+      const netR = combineNetR(legNetR);
+      const exitReason: ExitReason = pos.tp1Hit
+        ? "TP1_BE"
+        : pos.breakevenMoved
+          ? "BREAKEVEN_STOP"
+          : "SL";
+      const outcome: "WIN" | "LOSS" | "BREAKEVEN" = pos.tp1Hit
+        ? netR >= 0.05
+          ? "WIN"
+          : netR <= -0.05
+            ? "LOSS"
+            : "BREAKEVEN"
+        : pos.breakevenMoved
+          ? netR >= -0.05 && netR <= 0.15
+            ? "BREAKEVEN"
+            : netR > 0.15
+              ? "WIN"
+              : "LOSS"
+          : "LOSS";
+      return {
+        closed: true,
+        exitPrice: bar.open,
+        netR,
+        outcome,
+        exitReason,
+        gappedThroughStop: true,
+        note: "Gapped through stop at time-stop open — filled at adverse open",
+      };
+    }
+    const exitPrice = bar.open;
+    const netR = combineNetR(calcNetR(exitPrice));
+    const outcome: "WIN" | "LOSS" | "BREAKEVEN" =
+      netR >= 0.05 ? "WIN" : netR <= -0.05 ? "LOSS" : "BREAKEVEN";
+    const exitReason: ExitReason =
+      outcome === "WIN"
+        ? "TIME_STOP_WIN"
+        : outcome === "LOSS"
+          ? "TIME_STOP_LOSS"
+          : "TIME_STOP_BE";
+    return {
+      closed: true,
+      exitPrice,
+      netR,
+      outcome,
+      exitReason,
+      gappedThroughStop: false,
+      note: `Max-hold time stop (${maxHoldMinutes}m) closed @ open ${exitPrice.toFixed(2)}`,
+    };
+  }
+
   // 1. Stop Loss evaluated FIRST (strict worst-case)
   const hitSl = dir === "LONG" ? bar.low <= stopLoss : bar.high >= stopLoss;
   if (hitSl) {
@@ -215,7 +580,7 @@ export function evaluateActiveBarPhysics(params: {
       outcome = netR >= 0.05 ? "WIN" : netR <= -0.05 ? "LOSS" : "BREAKEVEN";
     } else if (pos.breakevenMoved) {
       exitReason = "BREAKEVEN_STOP";
-      outcome = netR >= 0.05 ? "WIN" : netR <= -0.05 ? "LOSS" : "BREAKEVEN";
+      outcome = netR >= -0.05 && netR <= 0.15 ? "BREAKEVEN" : netR > 0.15 ? "WIN" : "LOSS";
     } else {
       exitReason = "SL";
       outcome = "LOSS";
@@ -285,66 +650,48 @@ export function evaluateActiveBarPhysics(params: {
     }
   }
 
-  // 4. Daily Rollover / Weekend Hard Flat-Out (when configured)
-  const forcedFlat = checkForcedFlatExit(instrument, bar.time, strategyOverrides);
-  if (forcedFlat) {
-    const exitPrice = bar.close;
-    const netR = combineNetR(calcNetR(exitPrice));
-    const outcome: "WIN" | "LOSS" | "BREAKEVEN" =
-      netR >= 0.05 ? "WIN" : netR <= -0.05 ? "LOSS" : "BREAKEVEN";
-    return {
-      closed: true,
-      exitPrice,
-      netR,
-      outcome,
-      exitReason: forcedFlat,
-      gappedThroughStop: false,
-      note:
-        forcedFlat === "WEEKEND_FLAT"
-          ? `Friday weekend flat-out @ ${exitPrice.toFixed(2)}`
-          : `Daily rollover flat-out @ ${exitPrice.toFixed(2)}`,
-    };
-  }
+  // 5. (TIME_STOP handled strictly at bar OPEN in step 0b above)
 
-  // 5. Max-Hold Time Stop
-  if (maxHoldMinutes !== undefined && bar.time - pos.fillTime >= maxHoldMinutes * 60_000) {
-    const exitPrice = bar.close;
-    const netR = combineNetR(calcNetR(exitPrice));
-    const outcome: "WIN" | "LOSS" | "BREAKEVEN" =
-      netR >= 0.05 ? "WIN" : netR <= -0.05 ? "LOSS" : "BREAKEVEN";
-    const exitReason: ExitReason =
-      outcome === "WIN"
-        ? "TIME_STOP_WIN"
-        : outcome === "LOSS"
-          ? "TIME_STOP_LOSS"
-          : "TIME_STOP_BE";
-    return {
-      closed: true,
-      exitPrice,
-      netR,
-      outcome,
-      exitReason,
-      gappedThroughStop: false,
-      note: `Max-hold time stop (${maxHoldMinutes}m) closed @ ${exitPrice.toFixed(2)}`,
-    };
-  }
-
-  // 6. Legacy end-of-bar breakevenAtR ratchet (when TP1 didn't already move SL)
+  // 6. End-of-bar breakevenAtR ratchet (applies strictly on next 1m bar; supports optional +offsetR)
+  const effectiveBe = resolveV4ExitConfig(strategyOverrides);
+  const activeBeAtR = breakevenAtR ?? effectiveBe.breakevenAtR;
+  const activeBeOffsetR =
+    pos.beProtectStopOffsetR ?? effectiveBe.beProtectStopOffsetR ?? 0;
   if (
-    breakevenAtR !== undefined &&
+    activeBeAtR !== undefined &&
     !pos.breakevenMoved &&
     !justFilledLimitOnThisBar &&
     plannedRiskPerUnit > 0
   ) {
-    if (favMove / plannedRiskPerUnit >= breakevenAtR) {
+    if (favMove / plannedRiskPerUnit >= activeBeAtR) {
+      const beOffsetPrice =
+        remainingCostPerUnit + activeBeOffsetR * plannedRiskPerUnit;
       const beStop = roundToTick(
-        dir === "LONG" ? entryPrice + remainingCostPerUnit : entryPrice - remainingCostPerUnit,
+        dir === "LONG" ? entryPrice + beOffsetPrice : entryPrice - beOffsetPrice,
         tickSize
       );
       if ((dir === "LONG" && beStop > pos.stopLoss) || (dir === "SHORT" && beStop < pos.stopLoss)) {
         pos.stopLoss = beStop;
         pos.breakevenMoved = true;
       }
+    }
+  }
+
+  // 6b. V4.3 causal SWING_HL_LH_TRAIL ratchet (applies strictly on next 1m bar; never widens SL)
+  if (
+    effectiveBe.swingTrailMinMfeR !== undefined &&
+    pos.mfeR >= effectiveBe.swingTrailMinMfeR &&
+    !justFilledLimitOnThisBar &&
+    params.confirmedSwingStop !== undefined &&
+    params.confirmedSwingStop !== null
+  ) {
+    const candidateStop = roundToTick(params.confirmedSwingStop, tickSize);
+    const improves =
+      dir === "LONG"
+        ? candidateStop > pos.stopLoss && candidateStop < bar.close
+        : candidateStop < pos.stopLoss && candidateStop > bar.close;
+    if (improves) {
+      pos.stopLoss = candidateStop;
     }
   }
 
@@ -505,6 +852,7 @@ export function simulateSingleSignalOutcome(params: {
     return { simStatus: "UNFILLED", netR: null };
   }
 
+  const resolvedExit = resolveV4ExitConfig(strategyOverrides);
   const pos: MutableActivePosState = {
     dossier: d,
     fillTime: fillBar.time,
@@ -520,6 +868,11 @@ export function simulateSingleSignalOutcome(params: {
     tp1Price: d.tp1Price,
     tp1Fraction: d.tp1Fraction,
     runnerBeOffsetR: d.runnerBeOffsetR,
+    beProtectStopOffsetR:
+      resolvedExit.beProtectStopOffsetR ??
+      (d.exitModel === "BE_PROTECT_0_95R" || d.exitModel === "BE_PROTECT_0_90R"
+        ? 0.05
+        : undefined),
   };
 
   for (let i = fillIdx; i < candles1m.length; i++) {

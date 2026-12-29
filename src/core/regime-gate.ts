@@ -13,6 +13,8 @@ export interface RegimeGateConfig {
   maxAtrRatio: number;
   enforceSessions: boolean;
   excludeUtcHours?: number[];
+  /** Opt-in UTC session window override (e.g. SWING_V5_RECOVERED: { startHour: 7, endHour: 17 }) */
+  swingSessionWindowUtc?: { startHour: number; endHour: number };
 }
 
 export const DEFAULT_REGIME_CONFIG: RegimeGateConfig = {
@@ -88,7 +90,20 @@ export function evaluateRegimeGate(
           inNewsBlackout: false,
         };
       }
-      if (session !== "LONDON_OPEN" && session !== "NY_OPEN_OVERLAP") {
+      if (config.swingSessionWindowUtc) {
+        const hourUtc = new Date(barOpenMs).getUTCHours();
+        const { startHour, endHour } = config.swingSessionWindowUtc;
+        if (hourUtc < startHour || hourUtc >= endHour) {
+          return {
+            allowed: false,
+            reason: `XAU_OUTSIDE_SWING_WINDOW (${String(hourUtc).padStart(2, "0")}:00 UTC outside ${startHour}:00–${endHour}:00Z)`,
+            session,
+            atr,
+            atrRatio: ratio,
+            inNewsBlackout: false,
+          };
+        }
+      } else if (session !== "LONDON_OPEN" && session !== "NY_OPEN_OVERLAP") {
         return {
           allowed: false,
           reason: `XAU_OUTSIDE_KILLZONE (${session})`,

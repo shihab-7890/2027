@@ -22,10 +22,14 @@ export async function POST(request: Request) {
   if (
     rawPolicy !== "AUTO_A_PLUS_A" &&
     rawPolicy !== "AUTO_A_PLUS_ONLY" &&
+    rawPolicy !== "AUTO_A_PLUS_PLUS_HIGH_ATR" &&
     rawPolicy !== "MANUAL_ONLY"
   ) {
     return NextResponse.json(
-      { error: "policy must be AUTO_A_PLUS_A, AUTO_A_PLUS_ONLY, or MANUAL_ONLY" },
+      {
+        error:
+          "policy must be AUTO_A_PLUS_A, AUTO_A_PLUS_ONLY, AUTO_A_PLUS_PLUS_HIGH_ATR, or MANUAL_ONLY",
+      },
       { status: 400 }
     );
   }

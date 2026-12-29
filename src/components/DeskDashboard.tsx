@@ -1,11 +1,25 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getProductionProfile, resolveScalpProfile } from "@/core/production-profiles";
+import { isXauMarketClosedUtc } from "@/core/regime-gate";
 import { computeMaxDrawdownR, computeMedian, computeWilson95 } from "@/core/sim-helpers";
+import {
+  buildTradeThesisFromCandidate,
+  buildTradeThesisFromDossier,
+  classifyAmdPhase,
+  type TradeThesisModel,
+} from "@/core/trade-thesis";
+import {
+  formatDstRolloverCountdown,
+  type HumanVetoScorecard,
+} from "@/core/phase4-reconciliation";
+import { formatMacroGuardStatus } from "@/core/macro-calendar";
+import type { WeightedPortfolioSummaryStats } from "@/core/report-builder";
 import type {
   AutoApprovePolicy,
   Candle,
+  CandidateAuditRecord,
   CostPreset,
   EngineSnapshot,
   HumanDecision,
@@ -47,6 +61,8 @@ import {
 import { BacktestPanel } from "./BacktestPanel";
 import { DossierInbox } from "./DossierInbox";
 import { PriceChart, type ChartEmaSeries, type ChartSignalOutcome } from "./PriceChart";
+import { ShadowReconcilePanel } from "./ShadowReconcilePanel";
+import { TradeThesisCard } from "./TradeThesisCard";
 
 interface JournalStats {
   totalDossiers: number;
@@ -76,6 +92,10 @@ interface JournalStats {
     simClosed?: number;
     unfilled?: number;
   };
+  humanVetoScorecard?: HumanVetoScorecard;
+  mtdPnlR?: number;
+  mtdLadderMult?: 1 | 0.75 | 0.5 | 0.25;
+  mtdLadderTier?: string;
 }
 
 interface FetchReport {
@@ -126,6 +146,14 @@ interface StatusPayload {
       barsAnalyzed: number;
       signalCount: number;
       liveSpread: number | null;
+      newsStatus?: "ACTIVE" | "MISSING" | "DISABLED";
+      strategyProfile?: {
+        key: string;
+        status: string;
+        badgeLabel: string;
+        scalpVariant?: ScalpModel;
+        costPreset?: CostPreset;
+      };
       fetchReport: FetchReport;
       analysisStats: RangeAnalysisStats;
       candidateSummary?: {
@@ -133,6 +161,8 @@ interface StatusPayload {
         rejectedOrBlocked: number;
         confirmed: number;
       };
+      blockedCandidates?: CandidateAuditRecord[];
+      latestCandleTime?: number | null;
     }
   >;
   journalStats: JournalStats;
@@ -176,8 +206,18 @@ interface AnalyzeResponse {
     rejectedOrBlocked: number;
     confirmed: number;
   };
+  blockedCandidates?: CandidateAuditRecord[];
+  newsStatus?: "ACTIVE" | "MISSING" | "DISABLED";
+  strategyProfile?: {
+    key: string;
+    status: string;
+    badgeLabel: string;
+    scalpVariant?: ScalpModel;
+    overrides?: { costPreset?: CostPreset };
+  };
   portfolioSummary?: PortfolioSummaryStats;
   approvedPortfolioSummary?: PortfolioSummaryStats;
+  weightedApprovedSummary?: WeightedPortfolioSummaryStats;
   signalOutcomes?: Record<string, ChartSignalOutcome>;
   snapshot: EngineSnapshot;
   candlesByTf: Record<Timeframe, Candle[]>;
@@ -282,8 +322,11 @@ interface RunMeta {
     rejectedOrBlocked: number;
     confirmed: number;
   };
+  blockedCandidates?: CandidateAuditRecord[];
+  newsStatus?: "ACTIVE" | "MISSING" | "DISABLED";
   portfolioSummary?: PortfolioSummaryStats;
   approvedPortfolioSummary?: PortfolioSummaryStats;
+  weightedApprovedSummary?: WeightedPortfolioSummaryStats;
   signalOutcomes?: Record<string, ChartSignalOutcome>;
   signalIds: Set<string>;
   latestCandleTime?: number | null;
@@ -306,14 +349,17 @@ export function DeskDashboard() {
   const [tf, setTf] = useState<Timeframe>("5m");
   const [days, setDays] = useState<number>(14);
   const [useCustomDates, setUseCustomDates] = useState(false);
-  const [startDate, setStartDate] = useState<string>(() => shiftUtcDays(todayUtcString(), -13));
-  const [endDate, setEndDate] = useState<string>(() => todayUtcString());
+  const [clientNowMs, setClientNowMs] = useState<number | null>(null);
+  const [startDate, setStartDate] = useState<string>("");
+  const [endDate, setEndDate] = useState<string>("");
   const [sourceChoice, setSourceChoice] = useState<"AUTO" | "DEMO">("AUTO");
   const [forceRefresh, setForceRefresh] = useState(false);
-  const [scalpVariant, setScalpVariant] = useState<ScalpModel>("V4_MULTI_PLAYBOOK_5M");
-  const [costPreset, setCostPreset] = useState<CostPreset>("FINAGE_STRESS");
+  const [scalpVariant, setScalpVariant] = useState<ScalpModel>("V4_5_COMPOUNDER");
+  const [costPreset, setCostPreset] = useState<CostPreset>("RAW_ECN");
+  const [enableMacroNewsBlackout, setEnableMacroNewsBlackout] = useState<boolean>(true);
+  const [maxDailyTrades, setMaxDailyTrades] = useState<2 | 3 | 4>(4);
   const [autoApprovePolicy, setAutoApprovePolicy] =
-    useState<AutoApprovePolicy>("AUTO_A_PLUS_A");
+    useState<AutoApprovePolicy>("AUTO_A_PLUS_PLUS_HIGH_ATR");
   const [markersFilter, setMarkersFilter] = useState<"ALL" | "APPROVED_ONLY">("APPROVED_ONLY");
   const [showFilteredSignals, setShowFilteredSignals] = useState(false);
   const [playbookFilter, setPlaybookFilter] = useState<"ALL" | PlaybookId>("ALL");
@@ -334,6 +380,20 @@ export function DeskDashboard() {
   const [status, setStatus] = useState<StatusPayload | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [analyzing, setAnalyzing] = useState(false);
+  const analyzeAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    const syncNow = () => setClientNowMs(Date.now());
+    syncNow();
+    const today = todayUtcString();
+    setStartDate((prev) => prev || shiftUtcDays(today, -13));
+    setEndDate((prev) => prev || today);
+    const timer = window.setInterval(syncNow, 30_000);
+    return () => {
+      window.clearInterval(timer);
+      analyzeAbortRef.current?.abort();
+    };
+  }, []);
   const [downloadingReport, setDownloadingReport] = useState<"md" | "json" | "csv" | null>(null);
   const [analyzePhase, setAnalyzePhase] = useState("");
   const [analyzeElapsedSec, setAnalyzeElapsedSec] = useState(0);
@@ -343,6 +403,8 @@ export function DeskDashboard() {
   const [confirmCleanupAction, setConfirmCleanupAction] = useState<
     null | "CLEAR_ALL_DOSSIERS" | "FULL_RESET"
   >(null);
+  const [asideTab, setAsideTab] = useState<"SIGNALS" | "BLOCKED">("SIGNALS");
+  const [thesisModel, setThesisModel] = useState<TradeThesisModel | null>(null);
 
   const loadPersisted = useCallback(async () => {
     try {
@@ -419,6 +481,9 @@ export function DeskDashboard() {
     const hasCachedLocal = (status?.cachedInstruments?.[targetInst]?.barCount ?? 0) > 0;
     const useDemo = sourceChoice === "DEMO" || (!status?.hasFinageKey && !hasCachedLocal);
     const spanLabel = useCustomDates ? `${startDate} → ${endDate}` : `${days}D`;
+    analyzeAbortRef.current?.abort();
+    const abortController = new AbortController();
+    analyzeAbortRef.current = abortController;
     setAnalyzing(true);
     setFetchError(null);
     setLastSuccessNotice(null);
@@ -448,7 +513,9 @@ export function DeskDashboard() {
             endDate,
             source: sourceChoice,
             forceRefresh,
-            ...(targetMode === "SCALP" ? { scalpVariant, costPreset } : {}),
+            ...(targetMode === "SCALP"
+              ? { scalpVariant, costPreset, enableMacroNewsBlackout, maxDailyTrades }
+              : {}),
             autoApprovePolicy,
           }
         : {
@@ -457,7 +524,9 @@ export function DeskDashboard() {
             days,
             source: sourceChoice,
             forceRefresh,
-            ...(targetMode === "SCALP" ? { scalpVariant, costPreset } : {}),
+            ...(targetMode === "SCALP"
+              ? { scalpVariant, costPreset, enableMacroNewsBlackout, maxDailyTrades }
+              : {}),
             autoApprovePolicy,
           };
 
@@ -465,6 +534,7 @@ export function DeskDashboard() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
+        signal: abortController.signal,
       });
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
@@ -500,8 +570,11 @@ export function DeskDashboard() {
           fetchReport: json.fetchReport,
           analysisStats: json.analysisStats,
           candidateSummary: json.candidateSummary,
+          blockedCandidates: json.blockedCandidates,
+          newsStatus: json.newsStatus,
           portfolioSummary: json.portfolioSummary,
           approvedPortfolioSummary: json.approvedPortfolioSummary,
+          weightedApprovedSummary: json.weightedApprovedSummary,
           signalOutcomes: json.signalOutcomes,
           signalIds: new Set(json.signals.map((s) => s.id)),
           latestCandleTime: json.latestCandleTime ?? null,
@@ -521,11 +594,20 @@ export function DeskDashboard() {
       // Refresh full persisted SQLite Signal List & status
       await loadPersisted();
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        return;
+      }
+      if (err instanceof Error && err.name === "AbortError") {
+        return;
+      }
       setFetchError(err instanceof Error ? err.message : "Failed to fetch & analyze market data.");
     } finally {
       window.clearInterval(timer);
-      setAnalyzePhase("");
-      setAnalyzing(false);
+      if (analyzeAbortRef.current === abortController) {
+        analyzeAbortRef.current = null;
+        setAnalyzePhase("");
+        setAnalyzing(false);
+      }
     }
   }
 
@@ -980,6 +1062,7 @@ export function DeskDashboard() {
       TREND_VALUE_PULLBACK: { count: 0, closed: 0, wins: 0, wr: 0 },
       SESSION_BOS_CONTINUATION: { count: 0, closed: 0, wins: 0, wr: 0 },
       RANGE_SWEEP_REVERSION: { count: 0, closed: 0, wins: 0, wr: 0 },
+      P2_SESSION_BOS_RETEST: { count: 0, closed: 0, wins: 0, wr: 0 },
       M1_TREND_MICRO_PULLBACK: { count: 0, closed: 0, wins: 0, wr: 0 },
       M1_RANGE_SWEEP_RECLAIM: { count: 0, closed: 0, wins: 0, wr: 0 },
     };
@@ -1055,8 +1138,169 @@ export function DeskDashboard() {
     return null;
   }, [currentRunMeta, candlesByTf, activeCandles]);
 
+  const displayedBlockedCandidates =
+    currentRunMeta?.blockedCandidates ?? cachedStatusRun?.blockedCandidates ?? [];
+  const displayedNewsStatus: "ACTIVE" | "MISSING" | "DISABLED" =
+    currentRunMeta?.newsStatus ??
+    cachedStatusRun?.newsStatus ??
+    (displayedAnalysisStats?.newsCalendarCoverage === "FULL" ||
+    displayedAnalysisStats?.newsCalendarCoverage === "PARTIAL"
+      ? "ACTIVE"
+      : displayedAnalysisStats?.newsCalendarCoverage === "MISSING"
+        ? "MISSING"
+        : "DISABLED");
+  const activeEngineLabel =
+    mode === "SCALP"
+      ? scalpVariant === "EXTERNAL_SWEEP_V1"
+        ? "EXTERNAL_SWEEP_V1 (RETIRED)"
+        : scalpVariant === "V4_5_ALL_WEATHER"
+          ? "V4.5 ALL-WEATHER (RETIRED OVERFIT)"
+          : scalpVariant === "V4_5_COMPOUNDER"
+            ? "V4_5_COMPOUNDER"
+            : scalpVariant === "V4_MULTI_PLAYBOOK_5M"
+              ? "V4_MULTI_PLAYBOOK_5M (LEGACY BENCHMARK)"
+              : scalpVariant === "V4_5_PHASE1_A_PLUS_ONLY"
+                ? "V4.5 A+ • WALL 0.25"
+                : scalpVariant === "V4_5_PHASE1_ACCURACY"
+                  ? "V4.5 WALL 0.25"
+                  : scalpVariant
+      : getProductionProfile(instrument, mode).key;
+  const isRetiredEngine =
+    mode === "SCALP" &&
+    (scalpVariant === "EXTERNAL_SWEEP_V1" || scalpVariant === "V4_5_ALL_WEATHER");
+  const isLegacyBenchmark =
+    mode === "SCALP" && scalpVariant === "V4_MULTI_PLAYBOOK_5M";
+  const costBasisLabel =
+    costPreset === "RAW_ECN"
+      ? "RAW_ECN $0.25"
+      : costPreset === "MODERATE_LIVE"
+        ? "MODERATE $0.40"
+        : "STRESS $0.57";
+  const macroGuardStatus =
+    clientNowMs !== null
+      ? formatMacroGuardStatus(clientNowMs, enableMacroNewsBlackout)
+      : {
+          state: enableMacroNewsBlackout ? ("ARMED" as const) : ("DISABLED" as const),
+          label: enableMacroNewsBlackout ? "News Guard: ARMED" : "News Guard: DISABLED",
+          shortLabel: enableMacroNewsBlackout ? "News Guard: ARMED" : "News Guard: OFF",
+          activeEvent: null,
+          nextEvent: null,
+        };
+  const marketClosedNow =
+    clientNowMs !== null && instrument === "XAUUSD" && isXauMarketClosedUtc(clientNowMs);
+  const dstRollover =
+    clientNowMs !== null
+      ? formatDstRolloverCountdown(clientNowMs, instrument)
+      : {
+          label: instrument === "BTCUSD" ? "24/7 Spot (No Rollover Flat)" : "Flat 16:30 ET",
+          shortLabel: instrument === "BTCUSD" ? "24/7 Open" : "Flat 16:30 ET",
+          isClosed: false,
+          isPastCutoff: false,
+          etClock: "",
+        };
+  const mtdPnlR = status?.journalStats?.mtdPnlR ?? 0;
+  const mtdLadderMult = status?.journalStats?.mtdLadderMult ?? 1;
+  const amdTimestampMs = displayedLatestBarTime ?? clientNowMs;
+  const activeAmd =
+    amdTimestampMs !== null
+      ? classifyAmdPhase(amdTimestampMs, regime?.session ?? null)
+      : { code: "OFF_HOURS" as const, label: "—", shortLabel: "—" };
+
   return (
-    <div className="mx-auto max-w-[1480px] space-y-5 p-4 md:p-6">
+    <div className="mx-auto max-w-[1480px] space-y-4 px-3 pt-2 pb-24 sm:px-4 md:space-y-5 md:p-6 md:pb-12">
+      {/* Persistent Active Engine Header & Guardrails Bar */}
+      <div
+        data-testid="active-engine-guardrails-bar"
+        className="sticky top-0 z-30 -mx-3 border-b border-zinc-800/90 bg-[#090b10]/95 px-3 py-2 backdrop-blur-md sm:-mx-4 sm:px-4 md:-mx-6 md:px-6"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono text-[10px] tabular-nums sm:text-[11px]">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <span
+              className={`inline-flex items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-semibold ${
+                isRetiredEngine || isLegacyBenchmark
+                  ? "border-amber-500/50 bg-amber-500/20 text-amber-200"
+                  : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+              }`}
+            >
+              {(isRetiredEngine || isLegacyBenchmark) && (
+                <AlertTriangle className="h-3 w-3 shrink-0" />
+              )}
+              {activeEngineLabel}
+            </span>
+            <span className="whitespace-nowrap text-zinc-300">
+              {costBasisLabel}
+            </span>
+            <span className="hidden text-zinc-700 sm:inline">·</span>
+            <span className="inline-flex items-center gap-1 whitespace-nowrap text-zinc-300">
+              Spr {displayedSpread !== null ? `$${displayedSpread.toFixed(2)}` : "—"}
+              {marketClosedNow && (
+                <span className="rounded border border-amber-500/40 bg-amber-500/15 px-1 py-px text-[9px] font-semibold text-amber-200">
+                  STALE/CLOSED
+                </span>
+              )}
+            </span>
+            <span className="hidden text-zinc-700 sm:inline">·</span>
+            <span
+              title={dstRollover.label}
+              className={`whitespace-nowrap ${
+                dstRollover.isClosed || dstRollover.isPastCutoff
+                  ? "text-amber-300"
+                  : "text-cyan-300"
+              }`}
+            >
+              {dstRollover.shortLabel}
+            </span>
+            <span className="hidden text-zinc-700 md:inline">·</span>
+            <span
+              data-testid="macro-news-guard-badge"
+              title={macroGuardStatus.label}
+              className={`hidden whitespace-nowrap rounded border px-1.5 py-px text-[10px] font-semibold md:inline ${
+                macroGuardStatus.state === "BLACKOUT"
+                  ? "border-rose-500/50 bg-rose-500/20 text-rose-200"
+                  : macroGuardStatus.state === "ARMED"
+                    ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-300"
+                    : "border-zinc-700 bg-zinc-900 text-zinc-400"
+              }`}
+            >
+              {macroGuardStatus.shortLabel}
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-zinc-400 sm:text-[11px]">
+            <span className="whitespace-nowrap">
+              MTD{" "}
+              <strong className={mtdPnlR >= 0 ? "text-emerald-400" : "text-rose-400"}>
+                {mtdPnlR >= 0 ? "+" : ""}
+                {mtdPnlR.toFixed(2)}R
+              </strong>
+            </span>
+            <span
+              data-testid="mtd-ladder-badge"
+              className={`whitespace-nowrap rounded border px-1.5 py-px text-[9px] font-semibold sm:text-[10px] ${
+                mtdLadderMult < 1
+                  ? "border-amber-500/45 bg-amber-500/15 text-amber-200"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+              }`}
+              title={`MTD_LADDER_SOFT active risk multiplier (${status?.journalStats?.mtdLadderTier ?? "NORMAL"})`}
+            >
+              Risk {mtdLadderMult.toFixed(2)}x
+            </span>
+            <span className="hidden text-zinc-700 sm:inline">/</span>
+            <span
+              data-testid="memory-health-badge"
+              className="hidden whitespace-nowrap rounded border border-zinc-700 bg-zinc-900 px-1.5 py-px text-[9px] text-zinc-300 sm:inline sm:text-[10px]"
+              title="purgeTransientHeap verified active"
+            >
+              Mem {status?.memoryMb ? `${status.memoryMb.toFixed(0)}MB` : "OK"} · Purge ON
+            </span>
+            <span className="hidden text-zinc-700 lg:inline">/</span>
+            <span className="hidden whitespace-nowrap text-zinc-300 lg:inline">
+              {activeAmd.shortLabel}
+            </span>
+          </div>
+        </div>
+      </div>
+
       {/* Header */}
       <header className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-zinc-800 bg-zinc-950/85 px-5 py-3.5">
         <div className="flex items-center gap-3">
@@ -1235,11 +1479,19 @@ export function DeskDashboard() {
                       {m === "SCALP"
                         ? scalpVariant === "V5_MICRO_SCALP_1M"
                           ? "(5m → 1m • v5)"
-                          : scalpVariant === "V4_1_MULTI_PLAYBOOK_5M"
-                            ? "(15m → 5m • v4.1)"
-                            : scalpVariant.startsWith("HIGH_WR_15M")
-                              ? "(15m v3)"
-                              : "(15m → 5m • v4)"
+                          : scalpVariant === "V4_5_ALL_WEATHER"
+                            ? "(15m → 5m • v4.5 All-Weather)"
+                            : scalpVariant === "V4_5_COMPOUNDER"
+                              ? "(15m → 5m • v4.5 Compounder)"
+                              : scalpVariant === "V4_5_PHASE1_A_PLUS_ONLY"
+                                ? "(15m → 5m • v4.5 A+)"
+                                : scalpVariant === "V4_5_PHASE1_ACCURACY"
+                                  ? "(15m → 5m • v4.5)"
+                                  : scalpVariant === "V4_1_MULTI_PLAYBOOK_5M"
+                                    ? "(15m → 5m • v4.1)"
+                                    : scalpVariant.startsWith("HIGH_WR_15M")
+                                      ? "(15m v3)"
+                                      : "(15m → 5m • v4)"
                         : "(1h → 15m • v4)"}
                     </span>
                   </span>
@@ -1298,47 +1550,77 @@ export function DeskDashboard() {
             <div className="mx-0.5 h-5 w-px bg-zinc-800" />
 
             {/* Desk Auto-Approval Policy Cycle */}
+            {/* Auto-Approve Policy */}
             <button
               type="button"
               onClick={() =>
                 setAutoApprovePolicy((prev) =>
-                  prev === "AUTO_A_PLUS_A"
+                  prev === "AUTO_A_PLUS_PLUS_HIGH_ATR"
                     ? "AUTO_A_PLUS_ONLY"
                     : prev === "AUTO_A_PLUS_ONLY"
-                      ? "MANUAL_ONLY"
-                      : "AUTO_A_PLUS_A"
+                      ? "AUTO_A_PLUS_A"
+                      : prev === "AUTO_A_PLUS_A"
+                        ? "MANUAL_ONLY"
+                        : "AUTO_A_PLUS_PLUS_HIGH_ATR"
                 )
               }
               className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                autoApprovePolicy === "AUTO_A_PLUS_PLUS_HIGH_ATR" ||
                 autoApprovePolicy === "AUTO_A_PLUS_A"
                   ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
                   : autoApprovePolicy === "AUTO_A_PLUS_ONLY"
                     ? "border-cyan-500/40 bg-cyan-500/15 text-cyan-200"
                     : "border-zinc-700 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
               }`}
-              title="Cycle Desk Auto-Approval policy: A+/A -> A+ Only -> Manual Only"
+              title="Cycle Desk Auto-Approval policy: A+ + High-ATR -> A+ Only -> A+/A -> Manual Only"
             >
-              {autoApprovePolicy === "AUTO_A_PLUS_A"
-                ? "Auto-Approve: A+/A"
+              {autoApprovePolicy === "AUTO_A_PLUS_PLUS_HIGH_ATR"
+                ? "Auto-Approve: A+ (High-ATR)"
                 : autoApprovePolicy === "AUTO_A_PLUS_ONLY"
                   ? "Auto-Approve: A+ Only"
-                  : "Desk Policy: Manual Only"}
+                  : autoApprovePolicy === "AUTO_A_PLUS_A"
+                    ? "Auto-Approve: A+/A"
+                    : "Desk Policy: Manual Only"}
             </button>
 
-            {/* Cost Preset */}
+            {/* Cost Preset + Daily Cap + Macro News Guard */}
             {mode === "SCALP" && (
-              <label className="flex items-center gap-1.5 text-xs text-zinc-400">
-                Cost
-                <select
-                  value={costPreset}
-                  onChange={(e) => setCostPreset(e.target.value as CostPreset)}
-                  className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200"
-                >
-                  <option value="FINAGE_STRESS">Finage Stress ($0.57)</option>
-                  <option value="MODERATE_LIVE">Moderate Live ($0.40)</option>
-                  <option value="RAW_ECN">Raw ECN ($0.25)</option>
-                </select>
-              </label>
+              <>
+                <label className="flex items-center gap-1.5 text-xs text-zinc-400">
+                  Cost
+                  <select
+                    value={costPreset}
+                    onChange={(e) => setCostPreset(e.target.value as CostPreset)}
+                    className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200"
+                  >
+                    <option value="RAW_ECN">Raw ECN ($0.25)</option>
+                    <option value="MODERATE_LIVE">Moderate Live ($0.40)</option>
+                    <option value="FINAGE_STRESS">Finage Stress ($0.57)</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-1.5 text-xs text-zinc-400">
+                  Cap
+                  <select
+                    aria-label="Max daily trades cap"
+                    value={maxDailyTrades}
+                    onChange={(e) => setMaxDailyTrades(Number(e.target.value) as 2 | 3 | 4)}
+                    className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200"
+                  >
+                    <option value={2}>2/day</option>
+                    <option value={3}>3/day</option>
+                    <option value={4}>4/day</option>
+                  </select>
+                </label>
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-zinc-100">
+                  <input
+                    type="checkbox"
+                    checked={enableMacroNewsBlackout}
+                    onChange={(e) => setEnableMacroNewsBlackout(e.target.checked)}
+                    className="h-3.5 w-3.5 rounded border-zinc-600 bg-zinc-950 accent-emerald-500"
+                  />
+                  News Guard
+                </label>
+              </>
             )}
 
             {/* Source */}
@@ -1423,7 +1705,10 @@ export function DeskDashboard() {
               <span className="text-zinc-500">SCALP Engine:</span>
               {(
                 [
-                  { id: "V4_MULTI_PLAYBOOK_5M", label: "v4 Multi-Playbook 5m (Default)" },
+                  { id: "V4_5_COMPOUNDER", label: "V4.5 Compounder (Live Candidate)" },
+                  { id: "V4_MULTI_PLAYBOOK_5M", label: "v4 Multi-Playbook 5m (Benchmark)" },
+                  { id: "V4_5_PHASE1_A_PLUS_ONLY", label: "V4.5 A+ Wall 0.25" },
+                  { id: "V4_5_PHASE1_ACCURACY", label: "V4.5 Wall 0.25 (All)" },
                   { id: "V4_1_MULTI_PLAYBOOK_5M", label: "v4.1 Multi-Playbook 5m" },
                   { id: "V5_MICRO_SCALP_1M", label: "v5 Micro-Scalp 1m" },
                   { id: "HIGH_WR_15M_PULLBACK", label: "v3 15m Pullback" },
@@ -1436,7 +1721,16 @@ export function DeskDashboard() {
                   type="button"
                   onClick={() => {
                     setScalpVariant(opt.id);
-                    if (opt.id === "V5_MICRO_SCALP_1M") {
+                    if (opt.id === "V4_5_COMPOUNDER" || opt.id === "V4_5_ALL_WEATHER") {
+                      setAutoApprovePolicy("AUTO_A_PLUS_PLUS_HIGH_ATR");
+                      setTf("5m");
+                    } else if (opt.id === "V4_5_PHASE1_A_PLUS_ONLY") {
+                      setAutoApprovePolicy("AUTO_A_PLUS_ONLY");
+                      setTf("5m");
+                    } else if (opt.id === "V4_5_PHASE1_ACCURACY") {
+                      setAutoApprovePolicy("AUTO_A_PLUS_A");
+                      setTf("5m");
+                    } else if (opt.id === "V5_MICRO_SCALP_1M") {
                       setTf("1m");
                     } else if (opt.id.startsWith("HIGH_WR_15M")) {
                       setTf("15m");
@@ -1446,9 +1740,12 @@ export function DeskDashboard() {
                   }}
                   className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
                     scalpVariant === opt.id
-                      ? opt.id === "EXTERNAL_SWEEP_V1"
+                      ? opt.id === "EXTERNAL_SWEEP_V1" || opt.id === "V4_5_ALL_WEATHER"
                         ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
-                        : opt.id === "V4_MULTI_PLAYBOOK_5M" ||
+                        : opt.id === "V4_5_COMPOUNDER" ||
+                            opt.id === "V4_5_PHASE1_A_PLUS_ONLY" ||
+                            opt.id === "V4_5_PHASE1_ACCURACY" ||
+                            opt.id === "V4_MULTI_PLAYBOOK_5M" ||
                             opt.id === "V4_1_MULTI_PLAYBOOK_5M" ||
                             opt.id === "HIGH_WR_15M_PULLBACK"
                         ? "border-emerald-500/45 bg-emerald-500/20 text-emerald-200"
@@ -1499,19 +1796,83 @@ export function DeskDashboard() {
                   <code className="font-mono">npm run ablate:v5</code>.
                 </span>
               </div>
-            ) : scalpVariant === "V4_MULTI_PLAYBOOK_5M" ? (
+            ) : scalpVariant === "V4_5_COMPOUNDER" ? (
               <div
                 role="status"
-                className="flex items-center gap-2 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-100"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/45 bg-emerald-500/12 px-3.5 py-2 text-xs text-emerald-100"
+              >
+                <div className="flex items-center gap-2">
+                  <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-300" />
+                  <span>
+                    <strong>V4.5 COMPOUNDER</strong> — Higher-flow finalist: Wall &ge; 0.25R (@
+                    fixed $0.57 gate) + Entry-Day Risk + MTD Soft Ladder (0.75x/0.50x/0.25x) +
+                    High-ATR A+ (0.75x).
+                  </span>
+                </div>
+                <div className="flex items-center gap-1.5 font-mono text-[10px]">
+                  <span className="rounded border border-emerald-400/40 bg-emerald-500/20 px-1.5 py-0.5 text-emerald-200">
+                    Ex-Outage (&gt;60m)
+                  </span>
+                  <span className="rounded border border-cyan-400/40 bg-cyan-500/20 px-1.5 py-0.5 text-cyan-200">
+                    DST Rollover 16:30 ET
+                  </span>
+                </div>
+              </div>
+            ) : scalpVariant === "V4_5_ALL_WEATHER" ? (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/50 bg-amber-500/15 px-3.5 py-2 text-xs text-amber-100"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                  <span>
+                    <strong>V4.5 ALL-WEATHER — RETIRED_OVERFIT_HOLDOUT</strong> — Failed blind
+                    May–Aug 2026 holdout (62t, 38.7% WR, -8.20R / PF 0.75 @ $0.57; -6.96R @ $0.25).
+                    Use <strong>V4.5 Compounder</strong> for forward micro-lot tracking.
+                  </span>
+                </div>
+              </div>
+            ) : scalpVariant === "V4_5_PHASE1_A_PLUS_ONLY" ? (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-lg border border-emerald-500/45 bg-emerald-500/12 px-3.5 py-2 text-xs text-emerald-100"
               >
                 <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-300" />
                 <span>
-                  <strong>V4 MULTI-PLAYBOOK 5M</strong> — True 15m context + 5m execution across
-                  pruned non-overlapping playbooks (P1 Trend Value Pullback + P3 Range Sweep
-                  Reversion on XAUUSD, MARKET next-open / HYBRID chase-cap, 1.25R–1.35R target) with
-                  Desk Psychology v4. Benchmark via{" "}
-                  <code className="font-mono">npm run ablate:v4 -- --days=90</code>.
+                  <strong>V4.5 A+ WALL 0.25 (7/8 Mo)</strong> — Phase 1 promoted accuracy preset:
+                  V4 Multi-Playbook 5m + hard opposing wall veto (&lt; 0.25R) +{" "}
+                  <strong>AUTO_A_PLUS_ONLY</strong>. Verified across 8 real 2026 months (272t,
+                  51.8% WR, +43.96R, PF 1.34, MaxDD 12.52R, 7/8 pos mo @ $0.57 stress).
                 </span>
+              </div>
+            ) : scalpVariant === "V4_5_PHASE1_ACCURACY" ? (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs text-emerald-100"
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0 text-emerald-300" />
+                <span>
+                  <strong>V4.5 WALL 0.25 (ALL SIGNALS)</strong> — V4 Multi-Playbook 5m + hard
+                  opposing wall veto (&lt; 0.25R). Verified across 8 real 2026 months (363t,
+                  50.4% WR, +47.20R, PF 1.26, MaxDD 15.42R, 6/8 pos mo @ $0.57 stress).
+                </span>
+              </div>
+            ) : scalpVariant === "V4_MULTI_PLAYBOOK_5M" ? (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/45 bg-amber-500/12 px-3.5 py-2 text-xs text-amber-100"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-300" />
+                  <span>
+                    <strong className="mr-1.5 rounded border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 font-mono text-[10px] text-amber-200">
+                      LEGACY BENCHMARK
+                    </strong>
+                    <strong>V4 MULTI-PLAYBOOK 5M</strong> — Frozen comparison baseline (8.5R deeper
+                    drawdown vs. Compounder). Switch back to <strong>V4.5 Compounder</strong> for
+                    live paper trading.
+                  </span>
+                </div>
               </div>
             ) : scalpVariant === "HIGH_WR_15M_PULLBACK" || scalpVariant === "HIGH_WR_15M_DUAL" ? (
               <div
@@ -1659,7 +2020,10 @@ export function DeskDashboard() {
 
             <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] text-zinc-400">
               <span>
-                Trades/Day: <strong className="text-zinc-200">{snapshot.psychology.tradesToday}/4</strong>
+                Trades/Day:{" "}
+                <strong className="text-zinc-200">
+                  {snapshot.psychology.tradesToday}/{mode === "SCALP" ? maxDailyTrades : 2}
+                </strong>
               </span>
               <span>
                 Day PnL:{" "}
@@ -2107,25 +2471,27 @@ export function DeskDashboard() {
                       { id: "SESSION_BOS_CONTINUATION", label: "P2 Session BOS" },
                       { id: "RANGE_SWEEP_REVERSION", label: "P3 Range Sweep" },
                     ]) as { id: PlaybookId; label: string }[]
-              ).map((pb) => {
-                const st = playbookStats.byId[pb.id];
-                const isActive = playbookFilter === pb.id;
-                return (
-                  <button
-                    key={pb.id}
-                    type="button"
-                    onClick={() => setPlaybookFilter(isActive ? "ALL" : pb.id)}
-                    className={`rounded-md border px-2.5 py-1 font-mono text-[11px] transition ${
-                      isActive
-                        ? "border-cyan-500/50 bg-cyan-500/20 text-cyan-200 font-semibold"
-                        : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
-                    }`}
-                  >
-                    {pb.label} ({st.count}
-                    {st.closed > 0 ? ` • ${st.wr}% WR` : ""})
-                  </button>
-                );
-              })}
+              )
+                .filter((pb) => playbookStats.byId[pb.id].count > 0 || playbookFilter === pb.id)
+                .map((pb) => {
+                  const st = playbookStats.byId[pb.id];
+                  const isActive = playbookFilter === pb.id;
+                  return (
+                    <button
+                      key={pb.id}
+                      type="button"
+                      onClick={() => setPlaybookFilter(isActive ? "ALL" : pb.id)}
+                      className={`rounded-md border px-2.5 py-1 font-mono text-[11px] tabular-nums transition ${
+                        isActive
+                          ? "border-cyan-500/50 bg-cyan-500/20 text-cyan-200 font-semibold"
+                          : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                      }`}
+                    >
+                      {pb.label} ({st.count}
+                      {st.closed > 0 ? ` • ${st.wr}% WR` : ""})
+                    </button>
+                  );
+                })}
             </div>
           </div>
 
@@ -2142,6 +2508,11 @@ export function DeskDashboard() {
             markersFilter={markersFilter}
             showFiltered={showFilteredSignals}
             onSelectDossier={(d) => setSelectedDossierId(d ? d.id : null)}
+            onOpenThesis={(d) =>
+              setThesisModel(
+                buildTradeThesisFromDossier(d, mergedOutcomes[d.id] ?? null, { mtdLadderMult })
+              )
+            }
             emptyCta={`Select ${instrument} (${mode}) and click Fetch & Analyze to pull candles and run 4-Layer analysis.`}
             loading={analyzing}
             loadingLabel={`Analyzing ${instrument} (${mode})`}
@@ -2290,6 +2661,20 @@ export function DeskDashboard() {
                     Wilson [{(liveApprovedSummary.wilson95LowPct ?? 0).toFixed(0)}–{(liveApprovedSummary.wilson95HighPct ?? 0).toFixed(0)}%] • MaxDD {(liveApprovedSummary.maxDrawdownR ?? 0).toFixed(2)}R • MedHold {liveApprovedSummary.medianHoldMinutes ?? 0}m
                   </div>
                 )}
+                {currentRunMeta?.weightedApprovedSummary &&
+                  currentRunMeta.weightedApprovedSummary.closedTrades > 0 && (
+                    <div className="mt-1 font-mono text-[10px] text-cyan-300/90">
+                      Risk-Weighted ({currentRunMeta.weightedApprovedSummary.highVolAtrRiskMult.toFixed(2)}x High-ATR
+                      {currentRunMeta.weightedApprovedSummary.mtdSoftLadderEnabled ? " × MTD" : ""}
+                      ):{" "}
+                      <strong>
+                        {currentRunMeta.weightedApprovedSummary.totalNetR >= 0 ? "+" : ""}
+                        {currentRunMeta.weightedApprovedSummary.totalNetR.toFixed(2)}R
+                      </strong>{" "}
+                      • PF {currentRunMeta.weightedApprovedSummary.profitFactor.toFixed(2)} • MaxDD{" "}
+                      {currentRunMeta.weightedApprovedSummary.maxDrawdownR.toFixed(2)}R
+                    </div>
+                  )}
               </div>
             </div>
           )}
@@ -2419,62 +2804,251 @@ export function DeskDashboard() {
                   </div>
                 </div>
               </div>
+
+              {/* Phase 4: Objective Human Edge Scorecard (Pre-Exit Locked) */}
+              {status.journalStats.humanVetoScorecard && (
+                <div
+                  data-testid="human-edge-scorecard"
+                  className="grid grid-cols-1 gap-2.5 rounded-xl border border-zinc-800 bg-zinc-950/80 p-3.5 font-mono text-xs tabular-nums sm:grid-cols-3"
+                >
+                  <div className="space-y-0.5">
+                    <div className="text-[10px] uppercase tracking-wider text-emerald-400">
+                      Approved (Realized)
+                    </div>
+                    <div className="text-sm font-bold text-zinc-100">
+                      {status.journalStats.humanVetoScorecard.approved.total}t ·{" "}
+                      {status.journalStats.humanVetoScorecard.approved.wins}W/
+                      {status.journalStats.humanVetoScorecard.approved.losses}L ·{" "}
+                      {status.journalStats.humanVetoScorecard.approved.winRatePct.toFixed(1)}%
+                    </div>
+                    <div className="text-[11px] text-zinc-400">
+                      Net{" "}
+                      <strong
+                        className={
+                          status.journalStats.humanVetoScorecard.approved.netR >= 0
+                            ? "text-emerald-400"
+                            : "text-rose-400"
+                        }
+                      >
+                        {status.journalStats.humanVetoScorecard.approved.netR >= 0 ? "+" : ""}
+                        {status.journalStats.humanVetoScorecard.approved.netR.toFixed(2)}R
+                      </strong>{" "}
+                      · PF {status.journalStats.humanVetoScorecard.approved.profitFactor.toFixed(2)}
+                    </div>
+                  </div>
+                  <div className="space-y-0.5 border-t border-zinc-800 pt-2 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
+                    <div className="text-[10px] uppercase tracking-wider text-amber-300">
+                      Vetoed (Counterfactual)
+                    </div>
+                    <div className="text-sm font-bold text-zinc-100">
+                      {status.journalStats.humanVetoScorecard.vetoedCounterfactual.total}t ·{" "}
+                      {status.journalStats.humanVetoScorecard.vetoedCounterfactual.wins}W/
+                      {status.journalStats.humanVetoScorecard.vetoedCounterfactual.losses}L ·{" "}
+                      {status.journalStats.humanVetoScorecard.vetoedCounterfactual.winRatePct.toFixed(1)}%
+                    </div>
+                    <div className="text-[11px] text-zinc-400">
+                      Sim{" "}
+                      <strong
+                        className={
+                          status.journalStats.humanVetoScorecard.vetoedCounterfactual.netR >= 0
+                            ? "text-emerald-400"
+                            : "text-rose-400"
+                        }
+                      >
+                        {status.journalStats.humanVetoScorecard.vetoedCounterfactual.netR >= 0
+                          ? "+"
+                          : ""}
+                        {status.journalStats.humanVetoScorecard.vetoedCounterfactual.netR.toFixed(2)}R
+                      </strong>{" "}
+                      · PF{" "}
+                      {status.journalStats.humanVetoScorecard.vetoedCounterfactual.profitFactor.toFixed(
+                        2
+                      )}
+                    </div>
+                  </div>
+                  <div className="space-y-0.5 border-t border-zinc-800 pt-2 sm:border-t-0 sm:border-l sm:pt-0 sm:pl-3">
+                    <div className="text-[10px] uppercase tracking-wider text-cyan-300">
+                      Human Veto Lift (R)
+                    </div>
+                    <div
+                      className={`text-lg font-bold ${
+                        status.journalStats.humanVetoScorecard.humanVetoLiftR > 0
+                          ? "text-emerald-400"
+                          : status.journalStats.humanVetoScorecard.humanVetoLiftR < 0
+                            ? "text-rose-400"
+                            : "text-zinc-300"
+                      }`}
+                    >
+                      {status.journalStats.humanVetoScorecard.humanVetoLiftR >= 0 ? "+" : ""}
+                      {status.journalStats.humanVetoScorecard.humanVetoLiftR.toFixed(2)}R
+                    </div>
+                    <div className="text-[10px] text-zinc-500">
+                      Approved − All-Emitted (
+                      {status.journalStats.humanVetoScorecard.allEmitted.netR >= 0 ? "+" : ""}
+                      {status.journalStats.humanVetoScorecard.allEmitted.netR.toFixed(2)}R)
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
 
-        {/* Right Column: Signal List / Layer 4 Human Veto Desk */}
+        {/* Right Column: Signal List / Layer 4 Human Veto Desk + Blocked Candidates */}
         <aside className="space-y-3 lg:col-span-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-sm font-semibold text-zinc-100">
-              Signal List — Layer 4 Veto Desk
+              Layer 4 Desk
             </h2>
-            <span className="text-[11px] text-zinc-500">Click to focus chart</span>
+            <div className="flex items-center gap-1 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setAsideTab("SIGNALS")}
+                className={`rounded-md border px-2.5 py-1 font-mono transition ${
+                  asideTab === "SIGNALS"
+                    ? "border-emerald-500/45 bg-emerald-500/15 font-semibold text-emerald-200"
+                    : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                Signals ({inboxDossiers.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setAsideTab("BLOCKED")}
+                className={`rounded-md border px-2.5 py-1 font-mono transition ${
+                  asideTab === "BLOCKED"
+                    ? "border-amber-500/45 bg-amber-500/15 font-semibold text-amber-200"
+                    : "border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-zinc-200"
+                }`}
+              >
+                Blocked ({displayedBlockedCandidates.length})
+              </button>
+            </div>
           </div>
-          <DossierInbox
-            dossiers={inboxDossiers}
-            signalOutcomes={mergedOutcomes}
-            runSignalIds={currentRunMeta?.signalIds ?? null}
-            hasActiveRun={currentRunMeta !== null}
-            runSignalCount={inboxPartition.currentRunCount}
-            allHistoryCount={inboxPartition.allHistoryCount}
-            runLabel={currentRunMeta ? `${currentRunMeta.daysRequested}D Run` : undefined}
-            inboxScope={inboxScope}
-            onScopeChange={setInboxScope}
-            showFiltered={showFilteredSignals}
-            filteredOutCount={filteredOutCount}
-            selectedId={selectedDossierId}
-            loading={initialLoading || analyzing}
-            loadingText={
-              analyzing
-                ? "Scanning candles for Layer 1–3 signals…"
-                : "Loading saved Signal List from SQLite…"
-            }
-            triaging={triaging}
-            cleaningOld={cleaningBusy}
-            onAutoTriage={handleAutoTriage}
-            onCleanOldProfile={() =>
-              handleCleanupRecords("KEEP_RUN_SIGNALS", { instrument, mode })
-            }
-            onSelect={(d) => {
-              setSelectedDossierId(d.id);
-              if (d.instrument !== instrument || d.mode !== mode) {
-                const nextTf: Timeframe = d.triggerTimeframe;
-                setInstrument(d.instrument);
-                setMode(d.mode);
-                setTf(nextTf);
-                setPlaybookFilter("ALL");
-                void loadCachedView(d.instrument, d.mode, nextTf, true);
+
+          {asideTab === "SIGNALS" ? (
+            <DossierInbox
+              dossiers={inboxDossiers}
+              signalOutcomes={mergedOutcomes}
+              runSignalIds={currentRunMeta?.signalIds ?? null}
+              hasActiveRun={currentRunMeta !== null}
+              runSignalCount={inboxPartition.currentRunCount}
+              allHistoryCount={inboxPartition.allHistoryCount}
+              runLabel={currentRunMeta ? `${currentRunMeta.daysRequested}D Run` : undefined}
+              inboxScope={inboxScope}
+              onScopeChange={setInboxScope}
+              showFiltered={showFilteredSignals}
+              filteredOutCount={filteredOutCount}
+              selectedId={selectedDossierId}
+              loading={initialLoading || analyzing}
+              loadingText={
+                analyzing
+                  ? "Scanning candles for Layer 1–3 signals…"
+                  : "Loading saved Signal List from SQLite…"
               }
-            }}
-            onDecision={handleDecision}
-            onOutcome={handleOutcome}
-          />
+              triaging={triaging}
+              cleaningOld={cleaningBusy}
+              onAutoTriage={handleAutoTriage}
+              onCleanOldProfile={() =>
+                handleCleanupRecords("KEEP_RUN_SIGNALS", { instrument, mode })
+              }
+              onSelect={(d) => {
+                setSelectedDossierId(d.id);
+                if (d.instrument !== instrument || d.mode !== mode) {
+                  const nextTf: Timeframe = d.triggerTimeframe;
+                  setInstrument(d.instrument);
+                  setMode(d.mode);
+                  setTf(nextTf);
+                  setPlaybookFilter("ALL");
+                  void loadCachedView(d.instrument, d.mode, nextTf, true);
+                }
+              }}
+              onOpenThesis={(d) =>
+                setThesisModel(
+                  buildTradeThesisFromDossier(d, mergedOutcomes[d.id] ?? null, { mtdLadderMult })
+                )
+              }
+              onDecision={handleDecision}
+              onOutcome={handleOutcome}
+            />
+          ) : (
+            <div className="max-h-[680px] space-y-2.5 overflow-y-auto pr-1">
+              {displayedBlockedCandidates.length === 0 ? (
+                <div className="rounded-xl border border-zinc-800 bg-zinc-950/70 p-6 text-center text-xs text-zinc-500">
+                  No blocked candidates captured yet. Run Fetch &amp; Analyze to inspect filtered sweeps in the 6-point Trade Thesis drawer.
+                </div>
+              ) : (
+                displayedBlockedCandidates.map((c) => {
+                  const amd = classifyAmdPhase(c.resolvedAt || c.armedAt, c.session);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => setThesisModel(buildTradeThesisFromCandidate(c))}
+                      className="w-full rounded-xl border border-zinc-800 bg-zinc-950/75 p-3 text-left transition hover:border-amber-500/45 hover:bg-zinc-900/70"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="flex items-center gap-1.5 font-mono">
+                          <span
+                            className={
+                              c.direction === "LONG"
+                                ? "font-semibold text-emerald-400"
+                                : "font-semibold text-rose-400"
+                            }
+                          >
+                            {c.direction}
+                          </span>
+                          <span className="text-zinc-200">{c.magnetKind}</span>
+                        </span>
+                        <span className="rounded border border-rose-500/35 bg-rose-500/10 px-1.5 py-0.5 font-mono text-[9px] text-rose-300">
+                          {c.status.replace(/^REJECTED_|^EXPIRED_/, "").slice(0, 18)}
+                        </span>
+                      </div>
+                      <p className="mt-1 line-clamp-2 text-[11px] text-zinc-400">
+                        {c.reasonDetail}
+                      </p>
+                      <div className="mt-1.5 flex items-center justify-between font-mono text-[10px] text-zinc-500 tabular-nums">
+                        <span>{amd.shortLabel} · {c.htfBias}</span>
+                        <span>
+                          {new Date(c.resolvedAt || c.armedAt)
+                            .toISOString()
+                            .slice(5, 16)
+                            .replace("T", " ")}Z
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          )}
         </aside>
       </div>
 
+      {/* Live MT5 Shadow / Forward-Test Reconciliation */}
+      <ShadowReconcilePanel />
+
       {/* Stage 1 Built-In Fast Backtester */}
       <BacktestPanel instrument={instrument} mode={mode} />
+
+      {/* 6-Point Institutional Trade Thesis Drawer / Bottom Sheet */}
+      {thesisModel && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Trade thesis drawer"
+          data-testid="trade-thesis-drawer"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-0 backdrop-blur-[2px] sm:items-center sm:p-4"
+          onClick={() => setThesisModel(null)}
+        >
+          <div
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-t-2xl border border-zinc-800 bg-zinc-950 p-3 pb-24 shadow-2xl sm:rounded-2xl sm:p-4 sm:pb-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <TradeThesisCard thesis={thesisModel} onClose={() => setThesisModel(null)} />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

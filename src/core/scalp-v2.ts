@@ -63,7 +63,12 @@ export function resolveEffectiveMinNetRR(
   }
   if (
     overrides?.scalpModel === "V4_MULTI_PLAYBOOK_5M" ||
-    overrides?.scalpModel === "V4_1_MULTI_PLAYBOOK_5M"
+    overrides?.scalpModel === "V4_2_PRO_DESK" ||
+    overrides?.scalpModel === "V4_1_MULTI_PLAYBOOK_5M" ||
+    overrides?.scalpModel === "V4_5_PHASE1_ACCURACY" ||
+    overrides?.scalpModel === "V4_5_PHASE1_A_PLUS_ONLY" ||
+    overrides?.scalpModel === "V4_5_COMPOUNDER" ||
+    overrides?.scalpModel === "V4_5_ALL_WEATHER"
   ) {
     return 0.95;
   }

@@ -3,8 +3,14 @@ import { getLatestAtr } from "./indicators";
 import type { RegimeGateConfig } from "./regime-gate";
 import { resolveEffectiveMinNetRR } from "./scalp-v2";
 import {
+  CausalPortfolioRiskManager,
+  classifyTradeRiskTier,
+} from "./portfolio-risk";
+import {
   checkForcedFlatExit,
   evaluateActiveBarPhysics,
+  getLatestConfirmedSwingStop,
+  resolveV4ExitConfig,
   type MutableActivePosState,
 } from "./sim-helpers";
 import { estimateRoundTripCost } from "./sweep-trigger";
@@ -154,10 +160,23 @@ export function runFastBacktest(params: {
   const useTrendCooldown =
     mode === "SCALP" &&
     (scalpModel === "TREND_PULLBACK_FVG" || scalpModel === "HYBRID_DUAL_SCALP");
-  const breakevenAtR = params.strategyOverrides?.breakevenAtR;
+  const resolvedExit = resolveV4ExitConfig(params.strategyOverrides);
+  const breakevenAtR = resolvedExit.breakevenAtR;
+  const beProtectStopOffsetR = resolvedExit.beProtectStopOffsetR;
   const maxHoldMinutes =
     params.strategyOverrides?.maxHoldMinutes ??
     (isV5 ? params.strategyOverrides?.v5TimeStopMinutes ?? 30 : undefined);
+  const useRiskManager = Boolean(
+    params.strategyOverrides?.portfolioRiskSizingMode ||
+      params.strategyOverrides?.enableDrawdownBrake
+  );
+  const riskManager = new CausalPortfolioRiskManager({
+    initialEquityUsd: initialEquity,
+    sizingMode: params.strategyOverrides?.portfolioRiskSizingMode ?? "FLAT_0_25",
+    enableDrawdownBrake: params.strategyOverrides?.enableDrawdownBrake,
+    gradeARiskMult: params.strategyOverrides?.gradeARiskMult,
+    highVolRiskMult: params.strategyOverrides?.allowHighAtrExpansion ? 0.75 : 0.5,
+  });
 
   const engine = new StrategyEngine({
     instrument,
@@ -247,7 +266,10 @@ export function runFastBacktest(params: {
             } else {
               limitOrdersFilled += 1;
               justFilledLimitOnThisBar = true;
-              const riskUsd = equity * (d.riskPct / 100);
+              const tier = classifyTradeRiskTier(d);
+              const riskUsd = useRiskManager
+                ? riskManager.getRiskUsd(tier).riskUsd
+                : equity * (d.riskPct / 100);
               activePos = {
                 dossier: d,
                 fillTime: bar.time,
@@ -264,6 +286,7 @@ export function runFastBacktest(params: {
                 tp1Price: d.tp1Price,
                 tp1Fraction: d.tp1Fraction,
                 runnerBeOffsetR: d.runnerBeOffsetR,
+                beProtectStopOffsetR,
               };
               engine.notifyTradeOpened(bar.time);
               pendingOrder = null;
@@ -316,7 +339,10 @@ export function runFastBacktest(params: {
             unfilledOrders += 1;
             pendingOrder = null;
           } else {
-            const riskUsd = equity * (d.riskPct / 100);
+            const tier = classifyTradeRiskTier(d);
+            const riskUsd = useRiskManager
+              ? riskManager.getRiskUsd(tier).riskUsd
+              : equity * (d.riskPct / 100);
             activePos = {
               dossier: d,
               fillTime: bar.time,
@@ -333,6 +359,7 @@ export function runFastBacktest(params: {
               tp1Price: d.tp1Price,
               tp1Fraction: d.tp1Fraction,
               runnerBeOffsetR: d.runnerBeOffsetR,
+              beProtectStopOffsetR,
             };
             engine.notifyTradeOpened(bar.time);
             pendingOrder = null;
@@ -343,6 +370,16 @@ export function runFastBacktest(params: {
 
     // STEP 2: Evaluate active position intrabar via shared conservative physics
     if (activePos) {
+      const trigAtr = getLatestAtr(engine.getCandles(activePos.dossier.triggerTimeframe), 14) ?? 1;
+      const confirmedSwingStop =
+        resolvedExit.swingTrailMinMfeR !== undefined
+          ? getLatestConfirmedSwingStop({
+              candles: engine.getCandles(activePos.dossier.triggerTimeframe),
+              direction: activePos.dossier.direction,
+              atr: trigAtr,
+              tickSize: scaledCosts.tickSize,
+            })
+          : undefined;
       const stepRes = evaluateActiveBarPhysics({
         instrument,
         pos: activePos,
@@ -352,13 +389,26 @@ export function runFastBacktest(params: {
         breakevenAtR,
         maxHoldMinutes,
         strategyOverrides: params.strategyOverrides,
+        confirmedSwingStop,
       });
 
       if (stepRes.closed && stepRes.exitPrice !== undefined && stepRes.netR !== undefined) {
         const { dossier } = activePos;
         const outcome = stepRes.outcome ?? "LOSS";
         const pnlUsd = activePos.riskUsd * stepRes.netR;
-        equity += pnlUsd;
+        const tier = classifyTradeRiskTier(dossier);
+        const effRiskPct = useRiskManager
+          ? riskManager.getEffectiveRiskPct(tier).riskPct
+          : dossier.riskPct;
+        const brakeWasActive = useRiskManager ? riskManager.isBrakeActive() : false;
+        if (useRiskManager) {
+          equity = riskManager.recordClosedTrade({
+            riskUsd: activePos.riskUsd,
+            netR: stepRes.netR,
+          }).equityUsd;
+        } else {
+          equity += pnlUsd;
+        }
         closedTrades.push({
           dossierId: dossier.id,
           instrument,
@@ -373,7 +423,7 @@ export function runFastBacktest(params: {
           exitPrice: Number(stepRes.exitPrice.toFixed(2)),
           outcome,
           exitReason: stepRes.exitReason,
-          riskPct: dossier.riskPct,
+          riskPct: effRiskPct,
           netR: Number(stepRes.netR.toFixed(3)),
           pnlUsd: Number(pnlUsd.toFixed(2)),
           session: dossier.session,
@@ -390,9 +440,22 @@ export function runFastBacktest(params: {
           gappedThroughStop: stepRes.gappedThroughStop || undefined,
           crossedDataGap: activePos.crossedDataGap || undefined,
           tp1Hit: activePos.tp1Hit || undefined,
+          ...(useRiskManager
+            ? {
+                riskTier: tier,
+                effectiveRiskPct: effRiskPct,
+                drawdownBrakeActive: brakeWasActive,
+              }
+            : {}),
         });
         equityCurve.push({ time: bar.time, equity: Number(equity.toFixed(2)) });
-        engine.notifyTradeClosed(bar.time, outcome, stepRes.netR);
+        engine.notifyTradeClosed(bar.time, outcome, stepRes.netR, {
+          magnetPrice: dossier.magnetPrice,
+          magnetKind: dossier.magnetSwept,
+          direction: dossier.direction,
+          atr: trigAtr,
+          entryTimeMs: activePos.fillTime,
+        });
         lastTradeExitTime = bar.time;
         activePos = null;
       }

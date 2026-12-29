@@ -12,6 +12,18 @@ import type {
   TradeDossier,
   TradeOutcome,
 } from "../core/types";
+import type { Mt5ShadowFillRecord, ParsedShadowFillInput } from "../core/trade-thesis";
+import {
+  checkPreExitDecisionLock,
+  computeHumanVetoScorecard,
+  computeMtdLadderMultiplier,
+  type HumanVetoEntry,
+  type HumanVetoScorecard,
+  type LiveFillRecord,
+  type LiveFillStatus,
+  type ParsedLiveFillInput,
+} from "../core/phase4-reconciliation";
+import { getNewYorkLocalTime } from "../core/sim-helpers";
 
 export interface StoredSignalOutcome {
   simStatus: SignalPhysicsAudit["simStatus"];
@@ -37,8 +49,20 @@ function resolveDefaultDbPath(): string {
 
 const SETTLED_OUTCOMES = new Set<TradeOutcome>(["WIN", "LOSS", "BREAKEVEN", "EXPIRED"]);
 
+const UPSERT_TX_CHUNK_SIZE = 5_000;
+
 export class ThinDeskStore {
   private db: Database.Database;
+  private stmtUpsertCandle!: Database.Statement;
+  private stmtPruneOldCandles!: Database.Statement;
+  private stmtRangeCandles!: Database.Statement;
+  private stmtCountCandlesInRange!: Database.Statement;
+  private stmtLatestCandleInRange!: Database.Statement;
+  private stmtDayCountsInRange!: Database.Statement;
+  private stmtGetSummary!: Database.Statement;
+  private stmtGetDossierById!: Database.Statement;
+  private stmtSaveDossier!: Database.Statement;
+  private stmtSaveSimPhysics!: Database.Statement;
 
   constructor(dbFile: string) {
     fs.mkdirSync(path.dirname(dbFile), { recursive: true });
@@ -47,6 +71,83 @@ export class ThinDeskStore {
     this.db.pragma("synchronous = NORMAL");
     this.db.pragma("busy_timeout = 5000");
     this.migrate();
+    this.prepareHotStatements();
+  }
+
+  private prepareHotStatements(): void {
+    this.stmtUpsertCandle = this.db.prepare(`
+      INSERT OR REPLACE INTO candles_cache (instrument, time, open, high, low, close, volume)
+      VALUES (@instrument, @time, @open, @high, @low, @close, @volume)
+    `);
+    this.stmtPruneOldCandles = this.db.prepare(
+      "DELETE FROM candles_cache WHERE instrument = ? AND time < ?"
+    );
+    this.stmtRangeCandles = this.db.prepare(
+      `SELECT time, open, high, low, close, volume
+       FROM candles_cache
+       WHERE instrument = ? AND time >= ? AND time <= ?
+       ORDER BY time ASC`
+    );
+    this.stmtCountCandlesInRange = this.db.prepare(
+      `SELECT COUNT(*) AS count
+       FROM candles_cache
+       WHERE instrument = ? AND time >= ? AND time <= ?`
+    );
+    this.stmtLatestCandleInRange = this.db.prepare(
+      `SELECT MAX(time) AS maxTime
+       FROM candles_cache
+       WHERE instrument = ? AND time >= ? AND time <= ?`
+    );
+    this.stmtDayCountsInRange = this.db.prepare(
+      `SELECT strftime('%Y-%m-%d', time / 1000, 'unixepoch') AS dayIso, COUNT(*) AS count
+       FROM candles_cache
+       WHERE instrument = ? AND time >= ? AND time <= ?
+       GROUP BY dayIso`
+    );
+    this.stmtGetSummary = this.db.prepare(
+      `SELECT COUNT(*) AS count, MIN(time) AS minTime, MAX(time) AS maxTime
+       FROM candles_cache
+       WHERE instrument = ?`
+    );
+    this.stmtGetDossierById = this.db.prepare(
+      `SELECT decision, decision_note, decided_at, outcome, realized_r, payload_json
+       FROM dossiers WHERE id = ?`
+    );
+    this.stmtSaveDossier = this.db.prepare(
+      `INSERT INTO dossiers
+        (id, created_at, instrument, mode, direction, decision, decision_note, decided_at, outcome, realized_r, payload_json)
+       VALUES
+        (@id, @createdAt, @instrument, @mode, @direction, @decision, @decisionNote, @decidedAt, @outcome, @realizedR, @payloadJson)
+       ON CONFLICT(id) DO UPDATE SET
+        created_at = excluded.created_at,
+        instrument = excluded.instrument,
+        mode = excluded.mode,
+        direction = excluded.direction,
+        payload_json = excluded.payload_json`
+    );
+    this.stmtSaveSimPhysics = this.db.prepare(
+      `UPDATE dossiers
+       SET sim_status = ?,
+           sim_net_r = ?,
+           sim_fill_time = ?,
+           sim_exit_time = ?,
+           sim_fill_price = ?,
+           sim_exit_price = ?,
+           sim_mfe_r = ?,
+           sim_mae_r = ?,
+           sim_bars_held = ?,
+           sim_overlap_skipped = ?,
+           sim_note = ?
+       WHERE id = ?`
+    );
+  }
+
+  shrinkMemory(): void {
+    try {
+      this.db.pragma("shrink_memory");
+    } catch {
+      // Ignore pragma failures on closed handles
+    }
   }
 
   close(): void {
@@ -82,6 +183,48 @@ export class ThinDeskStore {
 
       CREATE INDEX IF NOT EXISTS idx_dossiers_created ON dossiers(created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_dossiers_decision_outcome ON dossiers(decision, outcome);
+
+      CREATE TABLE IF NOT EXISTS mt5_shadow_fills (
+        id TEXT PRIMARY KEY,
+        dossier_id TEXT,
+        instrument TEXT NOT NULL,
+        direction TEXT NOT NULL,
+        fill_time INTEGER NOT NULL,
+        exit_time INTEGER,
+        fill_price REAL NOT NULL,
+        exit_price REAL,
+        spread REAL NOT NULL DEFAULT 0,
+        commission REAL NOT NULL DEFAULT 0,
+        slippage REAL NOT NULL DEFAULT 0,
+        net_r REAL,
+        lot_size REAL,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_mt5_shadow_fill_time ON mt5_shadow_fills(fill_time DESC);
+
+      CREATE TABLE IF NOT EXISTS live_fills (
+        id TEXT PRIMARY KEY,
+        dossier_id TEXT,
+        instrument TEXT NOT NULL,
+        direction TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'FILLED',
+        fill_time INTEGER NOT NULL,
+        exit_time INTEGER,
+        broker_fill_price REAL,
+        broker_exit_price REAL,
+        broker_spread_usd REAL NOT NULL DEFAULT 0,
+        broker_commission_usd REAL NOT NULL DEFAULT 0,
+        broker_swap_usd REAL NOT NULL DEFAULT 0,
+        broker_slippage_usd REAL NOT NULL DEFAULT 0,
+        broker_net_r REAL,
+        lot_size REAL,
+        notes TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL
+      );
+
+      CREATE INDEX IF NOT EXISTS idx_live_fills_time ON live_fills(fill_time DESC);
     `);
 
     const cols = new Set(
@@ -111,23 +254,21 @@ export class ThinDeskStore {
 
   upsertCandles(instrument: Instrument, candles: readonly Candle[]): void {
     if (candles.length === 0) return;
-    const stmt = this.db.prepare(`
-      INSERT OR REPLACE INTO candles_cache (instrument, time, open, high, low, close, volume)
-      VALUES (@instrument, @time, @open, @high, @low, @close, @volume)
-    `);
-    const tx = this.db.transaction((rows: readonly Candle[]) => {
-      let maxTime = rows[0].time;
-      for (const c of rows) {
+    let maxTime = candles[0].time;
+    const writeChunk = this.db.transaction((rows: readonly Candle[], startIdx: number, endIdx: number) => {
+      for (let i = startIdx; i < endIdx; i++) {
+        const c = rows[i];
         if (c.time > maxTime) maxTime = c.time;
-        stmt.run({ instrument, ...c });
+        this.stmtUpsertCandle.run({ instrument, ...c });
       }
-      // Keep rolling 105 days (~151,200 1m bars) so 90d analyses + 6-10d warmup never prune cached bars
-      const cutoff = maxTime - 105 * 86_400_000;
-      this.db
-        .prepare("DELETE FROM candles_cache WHERE instrument = ? AND time < ?")
-        .run(instrument, cutoff);
     });
-    tx(candles);
+    for (let offset = 0; offset < candles.length; offset += UPSERT_TX_CHUNK_SIZE) {
+      const endIdx = Math.min(candles.length, offset + UPSERT_TX_CHUNK_SIZE);
+      writeChunk(candles, offset, endIdx);
+    }
+    // Keep rolling 105 days (~151,200 1m bars) so 90d analyses + 6-10d warmup never prune cached bars
+    const cutoff = maxTime - 105 * 86_400_000;
+    this.stmtPruneOldCandles.run(instrument, cutoff);
   }
 
   getCachedCandles(instrument: Instrument, limit = 10_000): Candle[] {
@@ -144,14 +285,49 @@ export class ThinDeskStore {
   }
 
   getCachedCandlesInRange(instrument: Instrument, fromMs: number, toMsInclusive: number): Candle[] {
-    return this.db
-      .prepare(
-        `SELECT time, open, high, low, close, volume
-         FROM candles_cache
-         WHERE instrument = ? AND time >= ? AND time <= ?
-         ORDER BY time ASC`
-      )
-      .all(instrument, fromMs, toMsInclusive) as Candle[];
+    return this.stmtRangeCandles.all(instrument, fromMs, toMsInclusive) as Candle[];
+  }
+
+  iterateCandlesInRange(
+    instrument: Instrument,
+    fromMs: number,
+    toMsInclusive: number
+  ): IterableIterator<Candle> {
+    return this.stmtRangeCandles.iterate(instrument, fromMs, toMsInclusive) as IterableIterator<Candle>;
+  }
+
+  getCachedCandleCountInRange(instrument: Instrument, fromMs: number, toMsInclusive: number): number {
+    const row = this.stmtCountCandlesInRange.get(instrument, fromMs, toMsInclusive) as
+      | { count: number }
+      | undefined;
+    return row?.count ?? 0;
+  }
+
+  getLatestCandleTimeInRange(
+    instrument: Instrument,
+    fromMs: number,
+    toMsInclusive: number
+  ): number | null {
+    const row = this.stmtLatestCandleInRange.get(instrument, fromMs, toMsInclusive) as
+      | { maxTime: number | null }
+      | undefined;
+    return row?.maxTime ?? null;
+  }
+
+  getDayCountsInRange(
+    instrument: Instrument,
+    fromMs: number,
+    toMsInclusive: number
+  ): Map<string, number> {
+    const rows = this.stmtDayCountsInRange.all(instrument, fromMs, toMsInclusive) as {
+      dayIso: string;
+      count: number;
+    }[];
+    const map = new Map<string, number>();
+    for (const r of rows) {
+      map.set(r.dayIso, r.count);
+    }
+    return map;
   }
 
   getCachedSummary(instrument: Instrument): {
@@ -160,13 +336,7 @@ export class ThinDeskStore {
     lastIso: string | null;
     maxTimeMs: number | null;
   } {
-    const row = this.db
-      .prepare(
-        `SELECT COUNT(*) AS count, MIN(time) AS minTime, MAX(time) AS maxTime
-         FROM candles_cache
-         WHERE instrument = ?`
-      )
-      .get(instrument) as {
+    const row = this.stmtGetSummary.get(instrument) as {
       count: number;
       minTime: number | null;
       maxTime: number | null;
@@ -180,32 +350,19 @@ export class ThinDeskStore {
   }
 
   saveDossier(dossier: TradeDossier): void {
-    this.db
-      .prepare(
-        `INSERT INTO dossiers
-          (id, created_at, instrument, mode, direction, decision, decision_note, decided_at, outcome, realized_r, payload_json)
-         VALUES
-          (@id, @createdAt, @instrument, @mode, @direction, @decision, @decisionNote, @decidedAt, @outcome, @realizedR, @payloadJson)
-         ON CONFLICT(id) DO UPDATE SET
-          created_at = excluded.created_at,
-          instrument = excluded.instrument,
-          mode = excluded.mode,
-          direction = excluded.direction,
-          payload_json = excluded.payload_json`
-      )
-      .run({
-        id: dossier.id,
-        createdAt: dossier.createdAt,
-        instrument: dossier.instrument,
-        mode: dossier.mode,
-        direction: dossier.direction,
-        decision: dossier.decision,
-        decisionNote: dossier.decisionNote ?? null,
-        decidedAt: dossier.decidedAt ?? null,
-        outcome: dossier.outcome,
-        realizedR: dossier.realizedR ?? null,
-        payloadJson: JSON.stringify(dossier),
-      });
+    this.stmtSaveDossier.run({
+      id: dossier.id,
+      createdAt: dossier.createdAt,
+      instrument: dossier.instrument,
+      mode: dossier.mode,
+      direction: dossier.direction,
+      decision: dossier.decision,
+      decisionNote: dossier.decisionNote ?? null,
+      decidedAt: dossier.decidedAt ?? null,
+      outcome: dossier.outcome,
+      realizedR: dossier.realizedR ?? null,
+      payloadJson: JSON.stringify(dossier),
+    });
   }
 
   /**
@@ -320,6 +477,44 @@ export class ThinDeskStore {
   }
 
   /**
+   * Strict Phase 4 human decision writer enforcing `decidedAt < exitTime` (prevents hindsight edits).
+   */
+  updateDecisionLocked(
+    id: string,
+    decision: HumanDecision,
+    note?: string,
+    nowMs = Date.now()
+  ): {
+    dossier: TradeDossier | null;
+    locked: boolean;
+    reason: string | null;
+  } {
+    const row = this.db
+      .prepare(`SELECT outcome, sim_exit_time FROM dossiers WHERE id = ?`)
+      .get(id) as { outcome: TradeOutcome; sim_exit_time: number | null } | undefined;
+    if (!row) {
+      return { dossier: null, locked: false, reason: null };
+    }
+    const lock = checkPreExitDecisionLock({
+      outcome: row.outcome,
+      simExitTime: row.sim_exit_time,
+      nowMs,
+    });
+    if (lock.locked) {
+      return { dossier: this.getDossierById(id), locked: true, reason: lock.reason };
+    }
+    const outcome: TradeOutcome = decision === "VETOED" ? "SKIPPED" : "OPEN";
+    this.db
+      .prepare(
+        `UPDATE dossiers
+         SET decision = ?, decision_note = ?, decided_at = ?, outcome = ?
+         WHERE id = ?`
+      )
+      .run(decision, note ?? null, nowMs, outcome, id);
+    return { dossier: this.getDossierById(id), locked: false, reason: null };
+  }
+
+  /**
    * Non-destructive auto-triage for a single dossier.
    * Never overwrites settled outcomes, OVERLAP_INFO signals, or manual human decisions.
    */
@@ -375,7 +570,12 @@ export class ThinDeskStore {
 
     const canAutoApprove =
       rec === "AUTO_APPROVE" &&
-      (policy === "AUTO_A_PLUS_A" || (policy === "AUTO_A_PLUS_ONLY" && grade === "A+" && (score ?? 0) >= 80));
+      (policy === "AUTO_A_PLUS_A" ||
+        (policy === "AUTO_A_PLUS_ONLY" && grade === "A+" && (score ?? 0) >= 80) ||
+        (policy === "AUTO_A_PLUS_PLUS_HIGH_ATR" &&
+          (existing.riskTier === "A_PLUS" ||
+            existing.riskTier === "HIGH_VOL_A_PLUS" ||
+            (grade === "A+" && (score ?? 0) >= 80))));
 
     if (canAutoApprove) {
       const note = `Auto-Approved (Grade ${grade} • Score ${score}/100)`;
@@ -455,36 +655,20 @@ export class ThinDeskStore {
    * so Approved Win Rate updates automatically while Override -> Veto / Approve remain unlocked.
    */
   saveSimulatedPhysics(physics: SignalPhysicsAudit): void {
-    this.db
-      .prepare(
-        `UPDATE dossiers
-         SET sim_status = ?,
-             sim_net_r = ?,
-             sim_fill_time = ?,
-             sim_exit_time = ?,
-             sim_fill_price = ?,
-             sim_exit_price = ?,
-             sim_mfe_r = ?,
-             sim_mae_r = ?,
-             sim_bars_held = ?,
-             sim_overlap_skipped = ?,
-             sim_note = ?
-         WHERE id = ?`
-      )
-      .run(
-        physics.simStatus,
-        physics.netR !== null ? Number(physics.netR.toFixed(4)) : null,
-        physics.fillTime,
-        physics.exitTime,
-        physics.fillPrice,
-        physics.exitPrice,
-        Number(physics.mfeR.toFixed(3)),
-        Number(physics.maeR.toFixed(3)),
-        physics.barsHeld,
-        physics.overlapSkipped ? 1 : 0,
-        physics.note,
-        physics.dossierId
-      );
+    this.stmtSaveSimPhysics.run(
+      physics.simStatus,
+      physics.netR !== null ? Number(physics.netR.toFixed(4)) : null,
+      physics.fillTime,
+      physics.exitTime,
+      physics.fillPrice,
+      physics.exitPrice,
+      Number(physics.mfeR.toFixed(3)),
+      Number(physics.maeR.toFixed(3)),
+      physics.barsHeld,
+      physics.overlapSkipped ? 1 : 0,
+      physics.note,
+      physics.dossierId
+    );
   }
 
   getSignalOutcomesMap(ids?: readonly string[]): Record<string, StoredSignalOutcome> {
@@ -535,12 +719,7 @@ export class ThinDeskStore {
   }
 
   getDossierById(id: string): TradeDossier | null {
-    const r = this.db
-      .prepare(
-        `SELECT decision, decision_note, decided_at, outcome, realized_r, payload_json
-         FROM dossiers WHERE id = ?`
-      )
-      .get(id) as
+    const r = this.stmtGetDossierById.get(id) as
       | {
           decision: HumanDecision;
           decision_note: string | null;
@@ -643,6 +822,9 @@ export class ThinDeskStore {
         grossLossR > 0 ? Number((grossWinR / grossLossR).toFixed(2)) : grossWinR > 0 ? 99 : 0,
     });
 
+    const humanVetoScorecard = this.getHumanVetoScorecard();
+    const mtdStats = this.getMtdPnlSummary();
+
     return {
       totalDossiers: num("totalDossiers"),
       pendingCount: num("pendingCount"),
@@ -671,7 +853,279 @@ export class ThinDeskStore {
         simClosed: num("appSimClosed"),
         unfilled: num("appUnfilled"),
       },
+      humanVetoScorecard,
+      mtdPnlR: mtdStats.mtdPnlR,
+      mtdLadderMult: mtdStats.mtdLadderMult,
+      mtdLadderTier: mtdStats.mtdLadderTier,
     };
+  }
+
+  getHumanVetoScorecard(): HumanVetoScorecard {
+    const rows = this.db
+      .prepare(
+        `SELECT decision, outcome, realized_r, sim_status, sim_net_r, sim_overlap_skipped, payload_json
+         FROM dossiers`
+      )
+      .all() as {
+      decision: HumanDecision;
+      outcome: TradeOutcome;
+      realized_r: number | null;
+      sim_status: string | null;
+      sim_net_r: number | null;
+      sim_overlap_skipped: number | null;
+      payload_json: string;
+    }[];
+
+    const entries: HumanVetoEntry[] = rows.map((r) => {
+      const isSuppressed =
+        r.payload_json.includes('"deskStatus":"OVERLAP_INFO"') ||
+        r.payload_json.includes('"alertSuppressed":true') ||
+        r.payload_json.includes('"visibleOnChart":false');
+      return {
+        decision: r.decision,
+        outcome: r.outcome,
+        realizedR: r.realized_r,
+        simStatus: r.sim_status,
+        simNetR: r.sim_net_r,
+        overlapSkipped: Boolean(r.sim_overlap_skipped),
+        isSuppressed,
+      };
+    });
+    return computeHumanVetoScorecard(entries);
+  }
+
+  getMtdPnlSummary(refMs = Date.now()): {
+    mtdPnlR: number;
+    mtdLadderMult: 1 | 0.75 | 0.5 | 0.25;
+    mtdLadderTier: string;
+  } {
+    const currentEtMonth = getNewYorkLocalTime(refMs).dateIso.slice(0, 7);
+    const rows = this.db
+      .prepare(
+        `SELECT created_at, decision, outcome, realized_r, sim_status, sim_net_r, sim_overlap_skipped
+         FROM dossiers
+         WHERE decision = 'APPROVED'
+           AND (outcome IN ('WIN','LOSS','BREAKEVEN') OR (sim_status IN ('WIN','LOSS','BREAKEVEN') AND COALESCE(sim_overlap_skipped, 0) = 0))`
+      )
+      .all() as {
+      created_at: number;
+      decision: HumanDecision;
+      outcome: TradeOutcome;
+      realized_r: number | null;
+      sim_status: string | null;
+      sim_net_r: number | null;
+      sim_overlap_skipped: number | null;
+    }[];
+
+    let mtdPnlR = 0;
+    for (const r of rows) {
+      const entryMonth = getNewYorkLocalTime(r.created_at).dateIso.slice(0, 7);
+      if (entryMonth !== currentEtMonth) continue;
+      if (r.outcome === "WIN" || r.outcome === "LOSS" || r.outcome === "BREAKEVEN") {
+        mtdPnlR += r.realized_r ?? 0;
+      } else {
+        mtdPnlR += r.sim_net_r ?? 0;
+      }
+    }
+    const rounded = Number(mtdPnlR.toFixed(2));
+    const ladder = computeMtdLadderMultiplier(rounded);
+    return { mtdPnlR: rounded, mtdLadderMult: ladder.mult, mtdLadderTier: ladder.tier };
+  }
+
+  listMt5ShadowFills(limit = 500): Mt5ShadowFillRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, dossier_id, instrument, direction, fill_time, exit_time,
+                fill_price, exit_price, spread, commission, slippage, net_r,
+                lot_size, notes, created_at
+         FROM mt5_shadow_fills
+         ORDER BY fill_time DESC
+         LIMIT ?`
+      )
+      .all(limit) as {
+      id: string;
+      dossier_id: string | null;
+      instrument: Instrument;
+      direction: "LONG" | "SHORT";
+      fill_time: number;
+      exit_time: number | null;
+      fill_price: number;
+      exit_price: number | null;
+      spread: number;
+      commission: number;
+      slippage: number;
+      net_r: number | null;
+      lot_size: number | null;
+      notes: string;
+      created_at: number;
+    }[];
+
+    return rows.map((r) => ({
+      id: r.id,
+      dossierId: r.dossier_id,
+      instrument: r.instrument,
+      direction: r.direction,
+      fillTime: r.fill_time,
+      exitTime: r.exit_time,
+      fillPrice: r.fill_price,
+      exitPrice: r.exit_price,
+      spread: r.spread,
+      commission: r.commission,
+      slippage: r.slippage,
+      netR: r.net_r,
+      lotSize: r.lot_size,
+      notes: r.notes,
+      createdAt: r.created_at,
+    }));
+  }
+
+  insertMt5ShadowFills(fills: readonly ParsedShadowFillInput[]): Mt5ShadowFillRecord[] {
+    if (fills.length === 0) return [];
+    const now = Date.now();
+    const stmt = this.db.prepare(`
+      INSERT INTO mt5_shadow_fills (
+        id, dossier_id, instrument, direction, fill_time, exit_time,
+        fill_price, exit_price, spread, commission, slippage, net_r,
+        lot_size, notes, created_at
+      ) VALUES (
+        @id, @dossierId, @instrument, @direction, @fillTime, @exitTime,
+        @fillPrice, @exitPrice, @spread, @commission, @slippage, @netR,
+        @lotSize, @notes, @createdAt
+      )
+    `);
+    const created: Mt5ShadowFillRecord[] = [];
+    const tx = this.db.transaction((rows: readonly ParsedShadowFillInput[]) => {
+      rows.forEach((f, idx) => {
+        const id = `mt5-${f.fillTime}-${now}-${idx}-${Math.random().toString(36).slice(2, 7)}`;
+        const rec: Mt5ShadowFillRecord = {
+          id,
+          dossierId: f.dossierId,
+          instrument: f.instrument,
+          direction: f.direction,
+          fillTime: f.fillTime,
+          exitTime: f.exitTime,
+          fillPrice: f.fillPrice,
+          exitPrice: f.exitPrice,
+          spread: f.spread,
+          commission: f.commission,
+          slippage: f.slippage,
+          netR: f.netR,
+          lotSize: f.lotSize,
+          notes: f.notes,
+          createdAt: now,
+        };
+        stmt.run(rec);
+        created.push(rec);
+      });
+    });
+    tx(fills);
+    return created;
+  }
+
+  deleteMt5ShadowFill(id: string): boolean {
+    const info = this.db.prepare("DELETE FROM mt5_shadow_fills WHERE id = ?").run(id);
+    return info.changes > 0;
+  }
+
+  listLiveFills(limit = 500): LiveFillRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, dossier_id, instrument, direction, status, fill_time, exit_time,
+                broker_fill_price, broker_exit_price, broker_spread_usd, broker_commission_usd,
+                broker_swap_usd, broker_slippage_usd, broker_net_r, lot_size, notes, created_at
+         FROM live_fills
+         ORDER BY fill_time DESC
+         LIMIT ?`
+      )
+      .all(limit) as {
+      id: string;
+      dossier_id: string | null;
+      instrument: Instrument;
+      direction: "LONG" | "SHORT";
+      status: LiveFillStatus;
+      fill_time: number;
+      exit_time: number | null;
+      broker_fill_price: number | null;
+      broker_exit_price: number | null;
+      broker_spread_usd: number;
+      broker_commission_usd: number;
+      broker_swap_usd: number;
+      broker_slippage_usd: number;
+      broker_net_r: number | null;
+      lot_size: number | null;
+      notes: string;
+      created_at: number;
+    }[];
+
+    return rows.map((r) => ({
+      id: r.id,
+      dossierId: r.dossier_id,
+      instrument: r.instrument,
+      direction: r.direction,
+      status: r.status,
+      fillTime: r.fill_time,
+      exitTime: r.exit_time,
+      brokerFillPrice: r.broker_fill_price,
+      brokerExitPrice: r.broker_exit_price,
+      brokerSpreadUsd: r.broker_spread_usd,
+      brokerCommissionUsd: r.broker_commission_usd,
+      brokerSwapUsd: r.broker_swap_usd,
+      brokerSlippageUsd: r.broker_slippage_usd,
+      brokerNetR: r.broker_net_r,
+      lotSize: r.lot_size,
+      notes: r.notes,
+      createdAt: r.created_at,
+    }));
+  }
+
+  insertLiveFills(fills: readonly ParsedLiveFillInput[]): LiveFillRecord[] {
+    if (fills.length === 0) return [];
+    const now = Date.now();
+    const stmt = this.db.prepare(`
+      INSERT INTO live_fills (
+        id, dossier_id, instrument, direction, status, fill_time, exit_time,
+        broker_fill_price, broker_exit_price, broker_spread_usd, broker_commission_usd,
+        broker_swap_usd, broker_slippage_usd, broker_net_r, lot_size, notes, created_at
+      ) VALUES (
+        @id, @dossierId, @instrument, @direction, @status, @fillTime, @exitTime,
+        @brokerFillPrice, @brokerExitPrice, @brokerSpreadUsd, @brokerCommissionUsd,
+        @brokerSwapUsd, @brokerSlippageUsd, @brokerNetR, @lotSize, @notes, @createdAt
+      )
+    `);
+    const created: LiveFillRecord[] = [];
+    const tx = this.db.transaction((rows: readonly ParsedLiveFillInput[]) => {
+      rows.forEach((f, idx) => {
+        const id = `lf-${f.fillTime}-${now}-${idx}-${Math.random().toString(36).slice(2, 7)}`;
+        const rec: LiveFillRecord = {
+          id,
+          dossierId: f.dossierId,
+          instrument: f.instrument,
+          direction: f.direction,
+          status: f.status,
+          fillTime: f.fillTime,
+          exitTime: f.exitTime,
+          brokerFillPrice: f.brokerFillPrice,
+          brokerExitPrice: f.brokerExitPrice,
+          brokerSpreadUsd: f.brokerSpreadUsd,
+          brokerCommissionUsd: f.brokerCommissionUsd,
+          brokerSwapUsd: f.brokerSwapUsd,
+          brokerSlippageUsd: f.brokerSlippageUsd,
+          brokerNetR: f.brokerNetR,
+          lotSize: f.lotSize,
+          notes: f.notes,
+          createdAt: now,
+        };
+        stmt.run(rec);
+        created.push(rec);
+      });
+    });
+    tx(fills);
+    return created;
+  }
+
+  deleteLiveFill(id: string): boolean {
+    const info = this.db.prepare("DELETE FROM live_fills WHERE id = ?").run(id);
+    return info.changes > 0;
   }
 }
 

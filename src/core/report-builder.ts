@@ -1,4 +1,10 @@
+import {
+  MACRO_CALENDAR_COUNT_2026,
+  MACRO_CALENDAR_COUNT_2027,
+} from "./macro-calendar";
+import { classifyTradeRiskTier, MtdDrawdownLadder } from "./portfolio-risk";
 import type { RangeAnalysisStats } from "./range-analyzer";
+import { isXauMarketClosedUtc } from "./regime-gate";
 import {
   computeMaxDrawdownR,
   computeMedian,
@@ -29,6 +35,7 @@ export interface ReportFetchSummary {
   analysisEndIso: string;
   totalMerged1mBars: number;
   fetchDurationMs: number;
+  warnings?: string[];
 }
 
 export interface ReportStrategyProfile {
@@ -89,6 +96,24 @@ export interface PortfolioSummaryStats {
   skippedWhileBusy: number;
   unfilled: number;
   openAtEnd: number;
+}
+
+export interface WeightedPortfolioSummaryStats {
+  closedTrades: number;
+  wins: number;
+  losses: number;
+  breakevens: number;
+  winRatePct: number;
+  wilson95LowPct: number;
+  wilson95HighPct: number;
+  expectancyR: number;
+  profitFactor: number;
+  totalNetR: number;
+  maxDrawdownR: number;
+  highVolAtrRiskMult: number;
+  mtdSoftLadderEnabled: boolean;
+  highVolTradesCount: number;
+  mtdThrottledTradesCount: number;
 }
 
 export interface BreakdownRow {
@@ -157,7 +182,9 @@ export interface DeepDiagnosticReport {
     hiddenTotalNetR: number;
   };
   portfolioSummary: PortfolioSummaryStats;
+  exOutagePortfolioSummary: PortfolioSummaryStats;
   approvedPortfolioSummary: PortfolioSummaryStats;
+  weightedApprovedSummary: WeightedPortfolioSummaryStats;
   approvedAPlusOnlyPortfolioSummary: PortfolioSummaryStats;
   breakdowns: {
     byDecision: BreakdownRow[];
@@ -195,11 +222,27 @@ const ALL_STATUSES: CandidateTerminalStatus[] = [
   "CANCELLED_NEWS_BLACKOUT",
   "BLOCKED_BY_LAYER1_REGIME",
   "BLOCKED_BY_PSYCHOLOGY_GUARD",
+  "BLOCKED_BY_HTF_TIDE",
+  "BLOCKED_DATA_GAP",
+  "REJECTED_SETUP_QUALITY_GATE",
+  "BLOCKED_LBMA_FIX",
+  "BLOCKED_USD_IMPULSE",
+  "BLOCKED_LEVEL_EXHAUSTED",
+  "BLOCKED_MAGNET_STREAK_LOCK",
 ];
 
 function fmtUtc(ms: number | null | undefined): string {
   if (!ms || !Number.isFinite(ms)) return "-";
   return new Date(ms).toISOString().replace("T", " ").slice(0, 19) + "Z";
+}
+
+export function bucketDealingRangePos(pos: number | null | undefined): string {
+  if (pos === null || pos === undefined || !Number.isFinite(pos)) return "UNAVAILABLE";
+  if (pos < 0.2) return "DISCOUNT_EXTREME";
+  if (pos < 0.4) return "DISCOUNT";
+  if (pos <= 0.6) return "MID_EQUILIBRIUM";
+  if (pos <= 0.8) return "PREMIUM";
+  return "PREMIUM_EXTREME";
 }
 
 function escapeCell(raw: string): string {
@@ -465,6 +508,87 @@ export function computePortfolioSummary(
   };
 }
 
+/**
+ * Computes risk-weighted R for approved trades matching Phase 3 math:
+ * `highVolAtrRiskMult` (default 0.75) on `HIGH_VOL_A_PLUS` × causal `MtdDrawdownLadder` multiplier (when enabled).
+ */
+export function computeWeightedPortfolioSummary(
+  signals: readonly TradeDossier[],
+  physicsById: ReadonlyMap<string, SignalPhysicsAudit>,
+  options?: { highVolAtrRiskMult?: number; mtdSoftLadder?: boolean }
+): WeightedPortfolioSummaryStats {
+  const highVolAtrRiskMult = options?.highVolAtrRiskMult ?? 0.75;
+  const mtdSoftLadderEnabled = Boolean(options?.mtdSoftLadder);
+  const ladder = new MtdDrawdownLadder();
+
+  let wins = 0;
+  let losses = 0;
+  let breakevens = 0;
+  let grossWinR = 0;
+  let grossLossR = 0;
+  let highVolTradesCount = 0;
+  let mtdThrottledTradesCount = 0;
+  const weightedRs: number[] = [];
+
+  const chronological = [...signals].sort(
+    (a, b) => a.triggerCandleTime - b.triggerCandleTime
+  );
+
+  for (const s of chronological) {
+    const p = physicsById.get(s.id);
+    if (!p || p.overlapSkipped || p.simStatus === "SKIPPED_WHILE_BUSY") continue;
+    if (p.simStatus !== "WIN" && p.simStatus !== "LOSS" && p.simStatus !== "BREAKEVEN") continue;
+    if (p.netR === null && p.simStatus !== "BREAKEVEN") continue;
+
+    const rawR = p.netR ?? 0;
+    const tier = classifyTradeRiskTier(s);
+    const isHighVol = tier === "HIGH_VOL_A_PLUS";
+    const atrWeight = isHighVol ? highVolAtrRiskMult : 1.0;
+    if (isHighVol) highVolTradesCount += 1;
+
+    const entryMs = p.fillTime ?? s.triggerCandleTime;
+    const exitMs = p.exitTime ?? entryMs;
+    const mtdMult = mtdSoftLadderEnabled ? ladder.getRiskMultiplier(entryMs).mult : 1.0;
+    if (mtdSoftLadderEnabled && mtdMult < 1.0) mtdThrottledTradesCount += 1;
+
+    const wR = rawR * atrWeight * mtdMult;
+    weightedRs.push(wR);
+    if (mtdSoftLadderEnabled) {
+      ladder.recordClosedTrade(exitMs, wR);
+    }
+
+    if (p.simStatus === "WIN") wins += 1;
+    else if (p.simStatus === "LOSS") losses += 1;
+    else breakevens += 1;
+
+    if (wR >= 0) grossWinR += wR;
+    else grossLossR += Math.abs(wR);
+  }
+
+  const closedTrades = wins + losses + breakevens;
+  const totalNetR = grossWinR - grossLossR;
+  const wilson = computeWilson95(wins, closedTrades);
+
+  return {
+    closedTrades,
+    wins,
+    losses,
+    breakevens,
+    winRatePct: closedTrades > 0 ? Number(((wins / closedTrades) * 100).toFixed(2)) : 0,
+    wilson95LowPct: wilson.lowPct,
+    wilson95HighPct: wilson.highPct,
+    expectancyR: closedTrades > 0 ? Number((totalNetR / closedTrades).toFixed(3)) : 0,
+    profitFactor:
+      grossLossR > 0 ? Number((grossWinR / grossLossR).toFixed(2)) : grossWinR > 0 ? 99 : 0,
+    totalNetR: Number(totalNetR.toFixed(2)),
+    maxDrawdownR: computeMaxDrawdownR(weightedRs),
+    highVolAtrRiskMult,
+    mtdSoftLadderEnabled,
+    highVolTradesCount,
+    mtdThrottledTradesCount,
+  };
+}
+
 export function buildDeepReportJson(input: DeepReportInput): DeepDiagnosticReport {
   const generatedAt = input.generatedAt ?? Date.now();
   const physicsById = new Map<string, SignalPhysicsAudit>();
@@ -577,11 +701,28 @@ export function buildDeepReportJson(input: DeepReportInput): DeepDiagnosticRepor
       : Math.max(1, Math.round(input.analysisStats.evaluationBarsProcessed / 1380) || 1);
 
   const portfolioSummary = computePortfolioSummary(input.signals, physicsById, windowDays);
-  const approvedPortfolioSummary = computePortfolioSummary(
-    input.signals.filter((s) => s.decision === "APPROVED" && !isOverlapSignal(s)),
+  const exOutagePortfolioSummary = computePortfolioSummary(
+    input.signals.filter((s) => !physicsById.get(s.id)?.crossedOutage),
     physicsById,
     windowDays
   );
+  const approvedSignals = input.signals.filter(
+    (s) => s.decision === "APPROVED" && !isOverlapSignal(s)
+  );
+  const approvedPortfolioSummary = computePortfolioSummary(
+    approvedSignals,
+    physicsById,
+    windowDays
+  );
+  const highVolAtrRiskMult =
+    typeof input.strategyProfile?.overrides?.highVolAtrRiskMult === "number"
+      ? input.strategyProfile.overrides.highVolAtrRiskMult
+      : 0.75;
+  const mtdSoftLadder = Boolean(input.strategyProfile?.overrides?.mtdSoftLadder);
+  const weightedApprovedSummary = computeWeightedPortfolioSummary(approvedSignals, physicsById, {
+    highVolAtrRiskMult,
+    mtdSoftLadder,
+  });
   const approvedAPlusOnlyPortfolioSummary = computePortfolioSummary(
     input.signals.filter(
       (s) => s.decision === "APPROVED" && s.setupGrade === "A+" && !isOverlapSignal(s)
@@ -629,7 +770,7 @@ export function buildDeepReportJson(input: DeepReportInput): DeepDiagnosticRepor
     byDealingRangeBucket: buildBreakdown(
       input.signals,
       physicsById,
-      (d) => d.dealingRangeBucket ?? "UNAVAILABLE"
+      (d) => d.dealingRangeBucket ?? bucketDealingRangePos(d.psychologyContext?.dealingRangePos)
     ),
     byExitReason: buildBreakdown(input.signals, physicsById, (d) => {
       const p = physicsById.get(d.id);
@@ -657,7 +798,11 @@ export function buildDeepReportJson(input: DeepReportInput): DeepDiagnosticRepor
 
   const newsCalendarCoverage: NewsBlackoutCoverage | "DISABLED" =
     input.analysisStats.newsCalendarCoverage ??
-    (input.strategyProfile?.overrides?.enableNewsBlackout ? "MISSING" : "DISABLED");
+    (input.strategyProfile?.overrides?.enableMacroNewsBlackout
+      ? "FULL"
+      : input.strategyProfile?.overrides?.enableNewsBlackout
+        ? "MISSING"
+        : "DISABLED");
 
   return {
     schemaVersion: "1.3.0",
@@ -690,7 +835,9 @@ export function buildDeepReportJson(input: DeepReportInput): DeepDiagnosticRepor
     humanVetoSummary,
     burstFilterPrecisionAudit,
     portfolioSummary,
+    exOutagePortfolioSummary,
     approvedPortfolioSummary,
+    weightedApprovedSummary,
     approvedAPlusOnlyPortfolioSummary,
     breakdowns,
     bottlenecks,
@@ -712,25 +859,49 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
     funnel,
     humanVetoSummary,
     portfolioSummary,
+    exOutagePortfolioSummary,
     approvedPortfolioSummary,
+    weightedApprovedSummary,
     approvedAPlusOnlyPortfolioSummary,
     bottlenecks,
   } = report;
 
+  const isClosedMarketSpread =
+    meta.instrument === "XAUUSD" && isXauMarketClosedUtc(input.fetchedAt);
+  const spreadLabel = isClosedMarketSpread
+    ? `informational (stale/closed-market): ${meta.liveSpread !== null ? meta.liveSpread.toFixed(4) : "N/A"}`
+    : `informational live spread: ${meta.liveSpread !== null ? meta.liveSpread.toFixed(4) : "N/A"}`;
+
   const lines: string[] = [];
   lines.push(`# Finage Desk Deep Diagnostic Report — ${meta.instrument} (${meta.mode})`);
   lines.push("");
+  if (
+    meta.strategyProfile?.scalpVariant === "EXTERNAL_SWEEP_V1" ||
+    meta.strategyProfile?.useBaseline === true
+  ) {
+    lines.push(
+      `> **WARNING: Retired \`EXTERNAL_SWEEP_V1\` engine active.** Results reflect the legacy baseline rather than production \`V4_MULTI_PLAYBOOK_5M\`.`
+    );
+    lines.push("");
+  }
   lines.push(`- **Generated At:** ${report.generatedAtIso} (Schema \`${report.schemaVersion}\`)`);
   lines.push(`- **Data Source:** \`${meta.sourceUsed}\` (fetched ${meta.fetchedAtIso}, runtime ${meta.durationMs} ms)`);
   lines.push(
     `- **Window:** Eval \`${meta.window.analysisStartIso}\` → \`${meta.window.analysisEndIso}\` (Warmup from \`${meta.window.warmupStartIso}\`)`
   );
+  const macroEnabled = Boolean(meta.strategyProfile?.overrides?.enableMacroNewsBlackout);
+  const macroCoverageLabel = macroEnabled
+    ? `ARMED (${meta.newsCalendarCoverage} • ${MACRO_CALENDAR_COUNT_2026} 2026 + ${MACRO_CALENDAR_COUNT_2027} Jan 2027 events)`
+    : meta.newsCalendarCoverage;
   lines.push(
-    `- **Historical Cost Basis:** Deterministic \`DEFAULT_COSTS[${meta.instrument}]\` (informational live spread: ${meta.liveSpread !== null ? meta.liveSpread.toFixed(4) : "N/A"}) • News Calendar Coverage: \`${meta.newsCalendarCoverage}\``
+    `- **Historical Cost Basis:** Deterministic \`DEFAULT_COSTS[${meta.instrument}]\` (${spreadLabel}) • News Calendar Coverage: \`${macroCoverageLabel}\``
   );
   lines.push(
     `- **Chunks:** ${fetchReport.totalChunks} planned (${fetchReport.chunksFetchedFromApi} API / ${fetchReport.chunksReusedFromCache} Cache / ${fetchReport.failedChunks.length} Failed)`
   );
+  if (fetchReport.warnings && fetchReport.warnings.length > 0) {
+    lines.push(`- **Fetch Warnings:** ${fetchReport.warnings.join(" | ")}`);
+  }
   lines.push(
     `- **Merged 1m Bars:** ${fetchReport.totalMerged1mBars.toLocaleString()} (${analysisStats.warmupBarsProcessed.toLocaleString()} warmup + ${analysisStats.evaluationBarsProcessed.toLocaleString()} eval)`
   );
@@ -744,10 +915,16 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
     );
   }
   lines.push(
-    `- **All Signals Physics:** ${portfolioSummary.closedTrades} closed (${portfolioSummary.wins}W/${portfolioSummary.losses}L${portfolioSummary.breakevens > 0 ? `/${portfolioSummary.breakevens}BE` : ""}, ${portfolioSummary.winRatePct.toFixed(1)}% WR [95% Wilson ${portfolioSummary.wilson95LowPct.toFixed(1)}%–${portfolioSummary.wilson95HighPct.toFixed(1)}%], Net ${portfolioSummary.totalNetR.toFixed(2)}R, Exp ${portfolioSummary.expectancyR.toFixed(3)}R, PF ${portfolioSummary.profitFactor.toFixed(2)}, MaxDD ${portfolioSummary.maxDrawdownR.toFixed(2)}R, MedHold ${portfolioSummary.medianHoldMinutes}m, TP1 ${portfolioSummary.partialTp1Count}) | ${portfolioSummary.skippedWhileBusy} overlap-skipped / ${portfolioSummary.unfilled} unfilled / ${portfolioSummary.openAtEnd} open`
+    `- **All Signals Physics (Raw):** ${portfolioSummary.closedTrades} closed (${portfolioSummary.wins}W/${portfolioSummary.losses}L${portfolioSummary.breakevens > 0 ? `/${portfolioSummary.breakevens}BE` : ""}, ${portfolioSummary.winRatePct.toFixed(1)}% WR [95% Wilson ${portfolioSummary.wilson95LowPct.toFixed(1)}%–${portfolioSummary.wilson95HighPct.toFixed(1)}%], Net ${portfolioSummary.totalNetR.toFixed(2)}R, Exp ${portfolioSummary.expectancyR.toFixed(3)}R, PF ${portfolioSummary.profitFactor.toFixed(2)}, MaxDD ${portfolioSummary.maxDrawdownR.toFixed(2)}R, MedHold ${portfolioSummary.medianHoldMinutes}m, TP1 ${portfolioSummary.partialTp1Count}) | ${portfolioSummary.skippedWhileBusy} overlap-skipped / ${portfolioSummary.unfilled} unfilled / ${portfolioSummary.openAtEnd} open`
   );
   lines.push(
-    `- **Approved Signals Only Physics:** ${approvedPortfolioSummary.closedTrades} closed (${approvedPortfolioSummary.wins}W/${approvedPortfolioSummary.losses}L${approvedPortfolioSummary.breakevens > 0 ? `/${approvedPortfolioSummary.breakevens}BE` : ""}, ${approvedPortfolioSummary.winRatePct.toFixed(1)}% WR [95% Wilson ${approvedPortfolioSummary.wilson95LowPct.toFixed(1)}%–${approvedPortfolioSummary.wilson95HighPct.toFixed(1)}%], Net ${approvedPortfolioSummary.totalNetR.toFixed(2)}R, Exp ${approvedPortfolioSummary.expectancyR.toFixed(3)}R, PF ${approvedPortfolioSummary.profitFactor.toFixed(2)}, MaxDD ${approvedPortfolioSummary.maxDrawdownR.toFixed(2)}R) | ${approvedPortfolioSummary.unfilled} unfilled / ${approvedPortfolioSummary.openAtEnd} open`
+    `- **All Signals Physics (Ex-Outage >60m):** ${exOutagePortfolioSummary.closedTrades} closed (${exOutagePortfolioSummary.wins}W/${exOutagePortfolioSummary.losses}L${exOutagePortfolioSummary.breakevens > 0 ? `/${exOutagePortfolioSummary.breakevens}BE` : ""}, ${exOutagePortfolioSummary.winRatePct.toFixed(1)}% WR [95% Wilson ${exOutagePortfolioSummary.wilson95LowPct.toFixed(1)}%–${exOutagePortfolioSummary.wilson95HighPct.toFixed(1)}%], Net ${exOutagePortfolioSummary.totalNetR.toFixed(2)}R, Exp ${exOutagePortfolioSummary.expectancyR.toFixed(3)}R, PF ${exOutagePortfolioSummary.profitFactor.toFixed(2)}, MaxDD ${exOutagePortfolioSummary.maxDrawdownR.toFixed(2)}R)`
+  );
+  lines.push(
+    `- **Approved Signals Only Physics:** Raw 1.0x — ${approvedPortfolioSummary.closedTrades} closed (${approvedPortfolioSummary.wins}W/${approvedPortfolioSummary.losses}L${approvedPortfolioSummary.breakevens > 0 ? `/${approvedPortfolioSummary.breakevens}BE` : ""}, ${approvedPortfolioSummary.winRatePct.toFixed(1)}% WR [95% Wilson ${approvedPortfolioSummary.wilson95LowPct.toFixed(1)}%–${approvedPortfolioSummary.wilson95HighPct.toFixed(1)}%], Net ${approvedPortfolioSummary.totalNetR.toFixed(2)}R, Exp ${approvedPortfolioSummary.expectancyR.toFixed(3)}R, PF ${approvedPortfolioSummary.profitFactor.toFixed(2)}, MaxDD ${approvedPortfolioSummary.maxDrawdownR.toFixed(2)}R) | ${approvedPortfolioSummary.unfilled} unfilled / ${approvedPortfolioSummary.openAtEnd} open`
+  );
+  lines.push(
+    `- **Approved Signals Risk-Weighted (${weightedApprovedSummary.highVolAtrRiskMult.toFixed(2)}x High-ATR${weightedApprovedSummary.mtdSoftLadderEnabled ? " × MTD_LADDER_SOFT" : ""}):** ${weightedApprovedSummary.closedTrades} closed (${weightedApprovedSummary.wins}W/${weightedApprovedSummary.losses}L${weightedApprovedSummary.breakevens > 0 ? `/${weightedApprovedSummary.breakevens}BE` : ""}, ${weightedApprovedSummary.winRatePct.toFixed(1)}% WR, Weighted Net ${weightedApprovedSummary.totalNetR >= 0 ? "+" : ""}${weightedApprovedSummary.totalNetR.toFixed(2)}R, Exp ${weightedApprovedSummary.expectancyR >= 0 ? "+" : ""}${weightedApprovedSummary.expectancyR.toFixed(3)}R, PF ${weightedApprovedSummary.profitFactor.toFixed(2)}, MaxDD ${weightedApprovedSummary.maxDrawdownR.toFixed(2)}R) | ${weightedApprovedSummary.highVolTradesCount} High-Vol / ${weightedApprovedSummary.mtdThrottledTradesCount} MTD-throttled`
   );
   lines.push(
     `- **Approved A+ Only Physics:** ${approvedAPlusOnlyPortfolioSummary.closedTrades} closed (${approvedAPlusOnlyPortfolioSummary.wins}W/${approvedAPlusOnlyPortfolioSummary.losses}L${approvedAPlusOnlyPortfolioSummary.breakevens > 0 ? `/${approvedAPlusOnlyPortfolioSummary.breakevens}BE` : ""}, ${approvedAPlusOnlyPortfolioSummary.winRatePct.toFixed(1)}% WR, Net ${approvedAPlusOnlyPortfolioSummary.totalNetR.toFixed(2)}R, PF ${approvedAPlusOnlyPortfolioSummary.profitFactor.toFixed(2)})`
@@ -1023,6 +1200,8 @@ export function buildDeepReportCsv(input: DeepReportInput): string {
     "alert_suppressed",
     "visibility_reason",
     "soft_magnet_wall_r",
+    "opposing_wall_dist_net_r",
+    "crossed_outage",
   ];
 
   const rows: string[] = [headers.join(",")];
@@ -1103,6 +1282,10 @@ export function buildDeepReportCsv(input: DeepReportInput): string {
       d.alertSuppressed ? "true" : "false",
       d.visibilityReason ?? "VISIBLE_EXECUTABLE",
       d.softMagnetWallR !== undefined ? d.softMagnetWallR.toFixed(3) : "",
+      d.opposingWallDistNetR !== null && d.opposingWallDistNetR !== undefined
+        ? d.opposingWallDistNetR.toFixed(3)
+        : "",
+      p?.crossedOutage ? "true" : "false",
     ];
     rows.push(vals.map(csvCell).join(","));
   });

@@ -7,13 +7,19 @@ import {
   resolveActiveProfile,
   type ProductionProfileEntry,
 } from "@/core/production-profiles";
-import { analyzeMergedCandlesStartToEnd, type RangeAnalysisStats } from "@/core/range-analyzer";
+import {
+  analyzeMergedCandlesStartToEnd,
+  analyzeStreamedCandlesStartToEnd,
+  type RangeAnalysisStats,
+} from "@/core/range-analyzer";
 import {
   buildDeepReportCsv,
   buildDeepReportJson,
   buildDeepReportMarkdown,
   computePortfolioSummary,
+  computeWeightedPortfolioSummary,
   type PortfolioSummaryStats,
+  type WeightedPortfolioSummaryStats,
 } from "@/core/report-builder";
 import {
   resolveCostModelForPreset,
@@ -40,7 +46,6 @@ import {
   fetchMergedFinageRange,
   isValidIsoDate,
   MAX_DAYS_PER_CHUNK,
-  mergeCanonical1mBars,
   shiftIsoDateDays,
   type FetchReport,
 } from "@/data/finage-rest";
@@ -107,6 +112,8 @@ export interface AnalyzeRequestParams {
   scalpVariant?: ScalpModel;
   autoApprovePolicy?: AutoApprovePolicy;
   costPreset?: CostPreset;
+  enableMacroNewsBlackout?: boolean;
+  maxDailyTrades?: number;
   cleanOldRecords?: boolean;
 }
 
@@ -183,8 +190,11 @@ export interface AnalyzeResponsePayload extends Omit<CachedAnalysisRun, "candida
     rejectedOrBlocked: number;
     confirmed: number;
   };
+  blockedCandidates: CandidateAuditRecord[];
+  newsStatus: "ACTIVE" | "MISSING" | "DISABLED";
   portfolioSummary: PortfolioSummaryStats;
   approvedPortfolioSummary: PortfolioSummaryStats;
+  weightedApprovedSummary: WeightedPortfolioSummaryStats;
   signalOutcomes: Record<string, SignalOutcomeEntry>;
   journalStats: ReturnType<ReturnType<typeof getDeskStore>["getJournalStats"]>;
   prunedOldCount: number;
@@ -304,12 +314,37 @@ class OnDemandDeskRuntime {
     return (process.env.FINAGE_API_KEY || "").trim().length > 0;
   }
 
+  /**
+   * Releases transient SQLite page cache and optional V8 garbage-collectable heap.
+   * Safe to invoke at start/end/error paths of analyze() and deskScan().
+   */
+  purgeTransientHeap(clearProfileKey?: string): void {
+    if (clearProfileKey) {
+      this.cache.delete(clearProfileKey);
+    }
+    try {
+      getDeskStore().shrinkMemory();
+    } catch {
+      // Ignore shrink_memory errors when DB isn't initialized yet
+    }
+    const maybeGc = (globalThis as { gc?: () => void }).gc;
+    if (typeof maybeGc === "function") {
+      try {
+        maybeGc();
+      } catch {
+        // Ignore gc errors
+      }
+    }
+  }
+
   async analyze(params: AnalyzeRequestParams): Promise<AnalyzeResponsePayload> {
     const startedAt = Date.now();
     const { instrument, mode } = params;
+    const profileKey = this.key(instrument, mode);
+    this.purgeTransientHeap(profileKey);
     const currentMinuteUtc = Math.floor(Date.now() / 60_000) * 60_000;
     const todayUtcIso = new Date(currentMinuteUtc).toISOString().slice(0, 10);
-    const warmupDays = mode === "SCALP" ? 14 : 10;
+    const warmupDays = mode === "SCALP" ? 24 : 10;
 
     let analysisStartIso: string;
     let analysisEndIso: string;
@@ -367,7 +402,7 @@ class OnDemandDeskRuntime {
     const store = getDeskStore();
 
     let sourceUsed: DataSourceUsed;
-    let offlineCachedBars: Candle[] | null = null;
+    let useOfflineSqliteStream = false;
     if (requestedSource === "FINAGE") {
       if (!apiKey) {
         throw new AnalyzeInputError(
@@ -380,133 +415,187 @@ class OnDemandDeskRuntime {
     } else if (apiKey) {
       sourceUsed = "FINAGE_REST";
     } else {
-      // AUTO without FINAGE_API_KEY: reuse real cached Finage SQLite candles if they cover the window
-      const cached = store.getCachedCandlesInRange(instrument, warmupStartMs, analysisEndMs);
-      const evalBarsCount = cached.filter((b) => b.time >= analysisStartMs).length;
-      if (cached.length >= 1000 && evalBarsCount >= Math.max(300, daysRequested * 300)) {
+      // AUTO without FINAGE_API_KEY: reuse real cached Finage SQLite candles via COUNT(*) without loading Candle[]
+      const totalCached = store.getCachedCandleCountInRange(instrument, warmupStartMs, analysisEndMs);
+      const evalCached = store.getCachedCandleCountInRange(instrument, analysisStartMs, analysisEndMs);
+      if (totalCached >= 1000 && evalCached >= Math.max(300, daysRequested * 300)) {
         sourceUsed = "FINAGE_REST";
-        offlineCachedBars = cached;
+        useOfflineSqliteStream = true;
       } else {
         sourceUsed = "DEMO_SIMULATION";
       }
     }
 
-    let mergedBars: Candle[] = [];
+    let demoBarsForRun: Candle[] | null = null;
     let liveSpread: number | null = null;
+    let latestCandleTime: number | null = null;
     let fetchReport: FetchReport;
 
-    if (sourceUsed === "FINAGE_REST" && offlineCachedBars) {
-      const fetchStartedAt = Date.now();
-      const plannedChunks = buildDynamicFinageChunks(
-        warmupStartIso,
-        analysisEndIso,
-        MAX_DAYS_PER_CHUNK
-      );
-      mergedBars = mergeCanonical1mBars([offlineCachedBars], currentMinuteUtc);
-      fetchReport = {
-        totalChunks: plannedChunks.length,
-        chunksFetchedFromApi: 0,
-        chunksReusedFromCache: plannedChunks.length,
-        failedChunks: [],
-        warmupStartIso,
-        analysisStartIso,
-        analysisEndIso,
-        totalMerged1mBars: mergedBars.length,
-        fetchDurationMs: Date.now() - fetchStartedAt,
-      };
-    } else if (sourceUsed === "FINAGE_REST") {
-      const [quote, rangeResult] = await Promise.all([
-        fetchLiveSpread(instrument, apiKey),
-        fetchMergedFinageRange({
+    try {
+      if (sourceUsed === "FINAGE_REST" && useOfflineSqliteStream) {
+        const fetchStartedAt = Date.now();
+        const plannedChunks = buildDynamicFinageChunks(
+          warmupStartIso,
+          analysisEndIso,
+          MAX_DAYS_PER_CHUNK
+        );
+        const totalMerged1mBars = store.getCachedCandleCountInRange(
           instrument,
+          warmupStartMs,
+          analysisEndMs
+        );
+        latestCandleTime = store.getLatestCandleTimeInRange(
+          instrument,
+          warmupStartMs,
+          analysisEndMs
+        );
+        fetchReport = {
+          totalChunks: plannedChunks.length,
+          chunksFetchedFromApi: 0,
+          chunksReusedFromCache: plannedChunks.length,
+          failedChunks: [],
           warmupStartIso,
           analysisStartIso,
-          endIso: analysisEndIso,
-          apiKey,
-          forceRefresh: Boolean(params.forceRefresh),
-          maxDaysPerChunk: MAX_DAYS_PER_CHUNK,
-          getCachedRange: (fromMs, toMsInclusive) =>
-            store.getCachedCandlesInRange(instrument, fromMs, toMsInclusive),
-          onNewBars: (newBars) => store.upsertCandles(instrument, newBars),
-        }),
-      ]);
+          analysisEndIso,
+          totalMerged1mBars,
+          fetchDurationMs: Date.now() - fetchStartedAt,
+        };
+      } else if (sourceUsed === "FINAGE_REST") {
+        const [quote, rangeResult] = await Promise.all([
+          fetchLiveSpread(instrument, apiKey),
+          fetchMergedFinageRange({
+            instrument,
+            warmupStartIso,
+            analysisStartIso,
+            endIso: analysisEndIso,
+            apiKey,
+            forceRefresh: Boolean(params.forceRefresh),
+            maxDaysPerChunk: MAX_DAYS_PER_CHUNK,
+            streamToStoreOnly: true,
+            getCachedDayCounts: (fromMs, toMsInclusive) =>
+              store.getDayCountsInRange(instrument, fromMs, toMsInclusive),
+            onChunkBars: (chunkBars) => store.upsertCandles(instrument, chunkBars),
+          }),
+        ]);
 
-      if (quote) liveSpread = quote.spread;
-      mergedBars = rangeResult.candles;
-      fetchReport = rangeResult.fetchReport;
-
-      if (mergedBars.length === 0) {
-        throw new Error(
-          `Finage returned 0 closed 1-minute candles for ${instrument} (${analysisStartIso} to ${analysisEndIso}). Verify your Finage plan includes this symbol or try Demo mode.`
+        if (quote) liveSpread = quote.spread;
+        fetchReport = rangeResult.fetchReport;
+        const storedCount = store.getCachedCandleCountInRange(
+          instrument,
+          warmupStartMs,
+          analysisEndMs
         );
+        latestCandleTime = store.getLatestCandleTimeInRange(
+          instrument,
+          warmupStartMs,
+          analysisEndMs
+        );
+
+        if (storedCount === 0) {
+          throw new Error(
+            `Finage returned 0 closed 1-minute candles for ${instrument} (${analysisStartIso} to ${analysisEndIso}). Verify your Finage plan includes this symbol or try Demo mode.`
+          );
+        }
+      } else {
+        const fetchStartedAt = Date.now();
+        const plannedChunks = buildDynamicFinageChunks(
+          warmupStartIso,
+          analysisEndIso,
+          MAX_DAYS_PER_CHUNK
+        );
+        const totalSpanDays = warmupDays + daysRequested;
+        const rawDemo = generateRealisticDemoCandles(instrument, totalSpanDays, analysisEndMs);
+        demoBarsForRun = rawDemo.filter(
+          (b) => b.time >= warmupStartMs && b.time <= analysisEndMs
+        );
+        latestCandleTime =
+          demoBarsForRun.length > 0
+            ? demoBarsForRun[demoBarsForRun.length - 1].time
+            : null;
+
+        fetchReport = {
+          totalChunks: plannedChunks.length,
+          chunksFetchedFromApi: 0,
+          chunksReusedFromCache: plannedChunks.length,
+          failedChunks: [],
+          warmupStartIso,
+          analysisStartIso,
+          analysisEndIso,
+          totalMerged1mBars: demoBarsForRun.length,
+          fetchDurationMs: Date.now() - fetchStartedAt,
+        };
       }
-    } else {
-      const fetchStartedAt = Date.now();
-      const plannedChunks = buildDynamicFinageChunks(
-        warmupStartIso,
-        analysisEndIso,
-        MAX_DAYS_PER_CHUNK
-      );
-      const totalSpanDays = warmupDays + daysRequested;
-      const rawDemo = generateRealisticDemoCandles(instrument, totalSpanDays, analysisEndMs);
-      mergedBars = rawDemo.filter((b) => b.time >= warmupStartMs && b.time <= analysisEndMs);
 
-      fetchReport = {
-        totalChunks: plannedChunks.length,
-        chunksFetchedFromApi: 0,
-        chunksReusedFromCache: plannedChunks.length,
-        failedChunks: [],
-        warmupStartIso,
-        analysisStartIso,
-        analysisEndIso,
-        totalMerged1mBars: mergedBars.length,
-        fetchDurationMs: Date.now() - fetchStartedAt,
+      // Architecture v4 / v4.1 / v5: Pure Start-to-End Candle-by-Candle Causal Analysis
+      const useBaseline = Boolean(params.useBaseline);
+      const defaultVariant: ScalpModel =
+        mode === "SCALP" ? "V4_MULTI_PLAYBOOK_5M" : "V4_MULTI_PLAYBOOK_15M";
+      const scalpVariant: ScalpModel = params.scalpVariant ?? defaultVariant;
+      const activeProfile = resolveActiveProfile(instrument, mode, scalpVariant, useBaseline);
+      const autoApprovePolicy: AutoApprovePolicy =
+        params.autoApprovePolicy ?? activeProfile.overrides.autoApprovePolicy ?? "AUTO_A_PLUS_A";
+      const baseOverrides: StrategyExperimentConfig = {
+        ...activeProfile.overrides,
+        autoApprovePolicy,
+        ...(params.costPreset ? { costPreset: params.costPreset } : {}),
+        ...(params.enableMacroNewsBlackout !== undefined
+          ? { enableMacroNewsBlackout: params.enableMacroNewsBlackout }
+          : {}),
+        ...(params.maxDailyTrades !== undefined
+          ? { maxDailyTrades: params.maxDailyTrades }
+          : {}),
       };
-    }
 
-    // Architecture v4 / v4.1 / v5: Pure Start-to-End Candle-by-Candle Causal Analysis
-    const useBaseline = Boolean(params.useBaseline);
-    const defaultVariant: ScalpModel =
-      mode === "SCALP" ? "V4_MULTI_PLAYBOOK_5M" : "V4_MULTI_PLAYBOOK_15M";
-    const scalpVariant: ScalpModel = params.scalpVariant ?? defaultVariant;
-    const autoApprovePolicy: AutoApprovePolicy = params.autoApprovePolicy ?? "AUTO_A_PLUS_A";
-    const activeProfile = resolveActiveProfile(instrument, mode, scalpVariant, useBaseline);
-    const baseOverrides: StrategyExperimentConfig = {
-      ...activeProfile.overrides,
-      autoApprovePolicy,
-      ...(params.costPreset ? { costPreset: params.costPreset } : {}),
-    };
+      if (baseOverrides.enableNewsBlackout) {
+        const newsFile = loadNewsBlackoutFileEvents();
+        const coverage = assessNewsCalendarCoverage({
+          events: newsFile.events,
+          windowStartMs: analysisStartMs,
+          windowEndMs: analysisEndMs,
+        });
+        baseOverrides.newsBlackoutEvents = newsFile.events;
+        baseOverrides.newsBufferMinutes = baseOverrides.newsBufferMinutes ?? newsFile.bufferMinutes;
+        baseOverrides.newsCalendarCoverage = coverage;
+      }
 
-    if (baseOverrides.enableNewsBlackout) {
-      const newsFile = loadNewsBlackoutFileEvents();
-      const coverage = assessNewsCalendarCoverage({
-        events: newsFile.events,
-        windowStartMs: analysisStartMs,
-        windowEndMs: analysisEndMs,
-      });
-      baseOverrides.newsBlackoutEvents = newsFile.events;
-      baseOverrides.newsBufferMinutes = baseOverrides.newsBufferMinutes ?? newsFile.bufferMinutes;
-      baseOverrides.newsCalendarCoverage = coverage;
-    }
+      const effectiveCostPreset: CostPreset | undefined =
+        params.costPreset ?? baseOverrides.costPreset;
+      const costModelOverride = effectiveCostPreset
+        ? resolveCostModelForPreset(instrument, effectiveCostPreset)
+        : undefined;
 
-    const effectiveCostPreset: CostPreset | undefined =
-      params.costPreset ?? baseOverrides.costPreset;
-    const costModelOverride = effectiveCostPreset
-      ? resolveCostModelForPreset(instrument, effectiveCostPreset)
-      : undefined;
-
-    const strategyOverrides: StrategyExperimentConfig = baseOverrides;
-    const riskEnv = getRiskEnvConfig();
-    const analysis = analyzeMergedCandlesStartToEnd({
-      instrument,
-      mode,
-      candles1m: mergedBars,
-      analysisStartMs,
-      analysisEndMs,
-      riskPctOverride: mode === "SCALP" ? riskEnv.scalpRiskPct : riskEnv.swingRiskPct,
-      costModel: costModelOverride,
-      strategyOverrides,
-    });
+      const strategyOverrides: StrategyExperimentConfig = baseOverrides;
+      const riskEnv = getRiskEnvConfig();
+      const analysis =
+        sourceUsed === "FINAGE_REST"
+          ? analyzeStreamedCandlesStartToEnd({
+              instrument,
+              mode,
+              candles1m: store.iterateCandlesInRange(
+                instrument,
+                warmupStartMs,
+                analysisEndMs
+              ),
+              open1mCursor: (fromMs) =>
+                store.iterateCandlesInRange(instrument, fromMs, analysisEndMs),
+              analysisStartMs,
+              analysisEndMs,
+              riskPctOverride: mode === "SCALP" ? riskEnv.scalpRiskPct : riskEnv.swingRiskPct,
+              costModel: costModelOverride,
+              strategyOverrides,
+            })
+          : analyzeMergedCandlesStartToEnd({
+              instrument,
+              mode,
+              candles1m: demoBarsForRun ?? [],
+              analysisStartMs,
+              analysisEndMs,
+              riskPctOverride: mode === "SCALP" ? riskEnv.scalpRiskPct : riskEnv.swingRiskPct,
+              costModel: costModelOverride,
+              strategyOverrides,
+            });
+      // Drop demo bar array immediately after analysis completes
+      demoBarsForRun = null;
 
     // Prune stale unlogged dossiers for this (instrument, mode) outside the active analyzed window
     // before saving fresh dossiers so old runs never clutter All Saved or SQLite Ledger.
@@ -553,7 +642,9 @@ class OnDemandDeskRuntime {
       if (
         d.deskStatus !== "OVERLAP_INFO" &&
         d.alertSuppressed !== true &&
-        (autoApprovePolicy === "AUTO_A_PLUS_A" || autoApprovePolicy === "AUTO_A_PLUS_ONLY")
+        (autoApprovePolicy === "AUTO_A_PLUS_A" ||
+          autoApprovePolicy === "AUTO_A_PLUS_ONLY" ||
+          autoApprovePolicy === "AUTO_A_PLUS_PLUS_HIGH_ATR")
       ) {
         store.applyAutoTriage(d.id, autoApprovePolicy);
       }
@@ -563,10 +654,21 @@ class OnDemandDeskRuntime {
     signals.reverse(); // Newest first
 
     const portfolioSummary = computePortfolioSummary(signals, physicsById, daysRequested);
+    const approvedSignals = signals.filter(
+      (s) => s.decision === "APPROVED" && s.deskStatus !== "OVERLAP_INFO"
+    );
     const approvedPortfolioSummary = computePortfolioSummary(
-      signals.filter((s) => s.decision === "APPROVED" && s.deskStatus !== "OVERLAP_INFO"),
+      approvedSignals,
       physicsById,
       daysRequested
+    );
+    const weightedApprovedSummary: WeightedPortfolioSummaryStats = computeWeightedPortfolioSummary(
+      approvedSignals,
+      physicsById,
+      {
+        highVolAtrRiskMult: strategyOverrides.highVolAtrRiskMult ?? 0.75,
+        mtdSoftLadder: Boolean(strategyOverrides.mtdSoftLadder),
+      }
     );
 
     const emaByTf: Partial<Record<Timeframe, EmaOverlaySeries>> = {
@@ -609,21 +711,38 @@ class OnDemandDeskRuntime {
     const { candidates, signalPhysics: _physics, ...publicRun } = run;
     void _physics;
     const confirmed = candidates.filter((c) => c.status === "CONFIRMED_SIGNAL").length;
+    const blockedCandidates = candidates
+      .filter((c) => c.status !== "CONFIRMED_SIGNAL")
+      .sort((a, b) => (b.resolvedAt || b.armedAt) - (a.resolvedAt || a.armedAt))
+      .slice(0, 40);
+    const newsStatus: "ACTIVE" | "MISSING" | "DISABLED" =
+      !strategyOverrides.enableNewsBlackout && !strategyOverrides.enableMacroNewsBlackout
+        ? "DISABLED"
+        : analysis.analysisStats.newsCalendarCoverage === "MISSING"
+          ? "MISSING"
+          : "ACTIVE";
 
-    return {
-      ...publicRun,
-      candidateSummary: {
-        totalCandidates: candidates.length,
-        rejectedOrBlocked: candidates.length - confirmed,
-        confirmed,
-      },
-      portfolioSummary,
-      approvedPortfolioSummary,
-      signalOutcomes,
-      journalStats: store.getJournalStats(),
-      prunedOldCount,
-      latestCandleTime: mergedBars.length > 0 ? mergedBars[mergedBars.length - 1].time : null,
-    };
+      return {
+        ...publicRun,
+        candidateSummary: {
+          totalCandidates: candidates.length,
+          rejectedOrBlocked: candidates.length - confirmed,
+          confirmed,
+        },
+        blockedCandidates,
+        newsStatus,
+        portfolioSummary,
+        approvedPortfolioSummary,
+        weightedApprovedSummary,
+        signalOutcomes,
+        journalStats: store.getJournalStats(),
+        prunedOldCount,
+        latestCandleTime,
+      };
+    } finally {
+      demoBarsForRun = null;
+      this.purgeTransientHeap();
+    }
   }
 
   /**
@@ -659,20 +778,25 @@ class OnDemandDeskRuntime {
       ["BTCUSD", "SWING"],
     ];
 
+    this.purgeTransientHeap();
     const results: AnalyzeResponsePayload[] = [];
-    for (const [instrument, mode] of pairs) {
-      const res = await this.analyze({
-        instrument,
-        mode,
-        ...(hasStart || hasEnd
-          ? { startDate: params?.startDate, endDate: params?.endDate }
-          : { days }),
-        source,
-        forceRefresh,
-        autoApprovePolicy,
-        cleanOldRecords,
-      });
-      results.push(res);
+    try {
+      for (const [instrument, mode] of pairs) {
+        const res = await this.analyze({
+          instrument,
+          mode,
+          ...(hasStart || hasEnd
+            ? { startDate: params?.startDate, endDate: params?.endDate }
+            : { days }),
+          source,
+          forceRefresh,
+          autoApprovePolicy,
+          cleanOldRecords,
+        });
+        results.push(res);
+      }
+    } finally {
+      this.purgeTransientHeap();
     }
 
     const profiles: DeskScanProfileSummary[] = [];
@@ -1063,6 +1187,14 @@ class OnDemandDeskRuntime {
         barsAnalyzed: number;
         signalCount: number;
         liveSpread: number | null;
+        newsStatus: "ACTIVE" | "MISSING" | "DISABLED";
+        strategyProfile: {
+          key: string;
+          status: ProductionProfileEntry["status"];
+          badgeLabel: string;
+          scalpVariant?: ScalpModel;
+          costPreset?: CostPreset;
+        };
         fetchReport: FetchReport;
         analysisStats: RangeAnalysisStats;
         candidateSummary: {
@@ -1070,11 +1202,24 @@ class OnDemandDeskRuntime {
           rejectedOrBlocked: number;
           confirmed: number;
         };
+        blockedCandidates: CandidateAuditRecord[];
+        latestCandleTime: number | null;
       }
     > = {};
 
     for (const [k, r] of this.cache.entries()) {
       const confirmed = r.candidates.filter((c) => c.status === "CONFIRMED_SIGNAL").length;
+      const newsStatus: "ACTIVE" | "MISSING" | "DISABLED" =
+        !r.strategyProfile.overrides.enableNewsBlackout &&
+        !r.strategyProfile.overrides.enableMacroNewsBlackout
+          ? "DISABLED"
+          : r.analysisStats.newsCalendarCoverage === "MISSING"
+            ? "MISSING"
+            : "ACTIVE";
+      const blockedCandidates = r.candidates
+        .filter((c) => c.status !== "CONFIRMED_SIGNAL")
+        .sort((a, b) => (b.resolvedAt || b.armedAt) - (a.resolvedAt || a.armedAt))
+        .slice(0, 40);
       runs[k] = {
         sourceUsed: r.sourceUsed,
         fetchedAt: r.fetchedAt,
@@ -1082,6 +1227,14 @@ class OnDemandDeskRuntime {
         barsAnalyzed: r.barsAnalyzed,
         signalCount: r.signals.length,
         liveSpread: r.liveSpread,
+        newsStatus,
+        strategyProfile: {
+          key: r.strategyProfile.key,
+          status: r.strategyProfile.status,
+          badgeLabel: r.strategyProfile.badgeLabel,
+          scalpVariant: r.strategyProfile.scalpVariant,
+          costPreset: r.strategyProfile.overrides.costPreset,
+        },
         fetchReport: r.fetchReport,
         analysisStats: r.analysisStats,
         candidateSummary: {
@@ -1089,6 +1242,12 @@ class OnDemandDeskRuntime {
           rejectedOrBlocked: r.candidates.length - confirmed,
           confirmed,
         },
+        blockedCandidates,
+        latestCandleTime:
+          r.snapshot.lastCandleTime ??
+          (r.candlesByTf["1m"]?.length
+            ? r.candlesByTf["1m"][r.candlesByTf["1m"].length - 1].time
+            : null),
       };
     }
 

@@ -117,7 +117,11 @@ export type VisibilityReason =
 export type TradeOutcome = "OPEN" | "WIN" | "LOSS" | "BREAKEVEN" | "EXPIRED" | "SKIPPED";
 export type SetupGrade = "A+" | "A" | "B" | "C";
 export type DeskRecommendation = "AUTO_APPROVE" | "HUMAN_REVIEW" | "AUTO_VETO";
-export type AutoApprovePolicy = "AUTO_A_PLUS_A" | "AUTO_A_PLUS_ONLY" | "MANUAL_ONLY";
+export type AutoApprovePolicy =
+  | "AUTO_A_PLUS_A"
+  | "AUTO_A_PLUS_ONLY"
+  | "AUTO_A_PLUS_PLUS_HIGH_ATR"
+  | "MANUAL_ONLY";
 
 export type DeskMentalState =
   | "CALM"
@@ -146,6 +150,7 @@ export type PlaybookId =
   | "TREND_VALUE_PULLBACK"
   | "SESSION_BOS_CONTINUATION"
   | "RANGE_SWEEP_REVERSION"
+  | "P2_SESSION_BOS_RETEST"
   | "M1_TREND_MICRO_PULLBACK"
   | "M1_RANGE_SWEEP_RECLAIM";
 
@@ -267,6 +272,23 @@ export interface TradeDossier {
   alertSuppressed?: boolean;
   visibilityReason?: VisibilityReason;
   psychologyContext?: TradePsychologyContext;
+  htfTideDirection?: HtfTideDirection;
+  htfTideSource?: HtfTideSource;
+  htfTideAdx?: number;
+  htfTideSlope?: number;
+  riskTier?: RiskTier;
+  exitModel?: V4ExitModel;
+  /** Causal entry-time diagnostics for V4.3 / V4.4 feature attribution */
+  sweepDepthAtr?: number;
+  rejectionWickRatio?: number;
+  stopPctOfPrice?: number;
+  opposingWallDistR?: number | null;
+  /** Exact cost-adjusted front-run distance matching softMagnetWarning (0.1 * trigAtr buffer) */
+  opposingWallDistNetR?: number | null;
+  triggerBarRangeAtr?: number;
+  wideStopRecovered?: boolean;
+  bodyRatio?: number;
+  missing1mLast60m?: number;
 }
 
 export interface ModeProfile {
@@ -297,10 +319,58 @@ export type ScalpModel =
   | "V4_MULTI_PLAYBOOK_5M"
   | "V4_MULTI_PLAYBOOK_15M"
   | "V4_1_MULTI_PLAYBOOK_5M"
+  | "V4_2_PRO_DESK"
+  | "V4_5_PHASE1_ACCURACY"
+  | "V4_5_PHASE1_A_PLUS_ONLY"
+  | "V4_5_COMPOUNDER"
+  | "V4_5_ALL_WEATHER"
   | "V5_MICRO_SCALP_1M";
 
+export type HtfTideMode = "OFF" | "ASYMMETRIC_BEAR_ONLY" | "SYMMETRIC";
+export type HtfTideDirection = "BULL_TIDE" | "BEAR_TIDE" | "NEUTRAL_TIDE";
+export type HtfTideSource = "PRIMARY_4H_EMA50_ADX" | "FALLBACK_EMA20_24H";
+
+export type V4ExitModel =
+  | "FIXED_1_25"
+  | "FIXED_1_15"
+  | "BE_PROTECT_0_95R"
+  | "BE_PROTECT_0_90R"
+  | "BE_PROTECT_1_10R"
+  | "SPLIT_50_1_0R_2_25R"
+  | "SPLIT_60_0_90R_2_0R"
+  | "HYBRID_TREND_FIX_RANGE_SPLIT60"
+  | "SWING_HL_LH_TRAIL";
+
+export type HybridEntryMode =
+  | "MARKET"
+  | "LIMIT_25_ON_WIDE_1_2"
+  | "LIMIT_38_ON_WIDE_1_2";
+
+export type LbmaFixGuardMode = "OFF" | "SKIP_AUCTION_10M" | "SKIP_PM_FIX_20M";
+
+export type AdrPolicy = "LEGACY_CAP_85" | "SMART_TREND_150";
+
+export type WideStopLimitRecoveryMode = "OFF" | "LIMIT_40_PCT" | "LIMIT_50_PCT";
+
+export type PortfolioRiskSizingMode =
+  | "FLAT_0_25"
+  | "TIERED_0_50"
+  | "TIERED_0_75"
+  | "TIERED_1_00";
+
+export type RiskTier =
+  | "A_PLUS"
+  | "HIGH_VOL_A_PLUS"
+  | "ADR_EXPANSION_A_PLUS"
+  | "GRADE_A"
+  | "OTHER";
+
 export type CostPreset = "RAW_ECN" | "MODERATE_LIVE" | "FINAGE_STRESS";
-export type V4TargetMode = "FIXED_1_25" | "FIXED_1_50" | "SPLIT_1_25_AND_2_25";
+export type V4TargetMode =
+  | "FIXED_1_25"
+  | "FIXED_1_50"
+  | "SPLIT_1_25_AND_2_25"
+  | "DOL_MAGNET_ANCHORED";
 export type V5EntryModel = "LIMIT_50_DISPLACEMENT" | "LIMIT_1M_FVG" | "MARKET_NEXT_1M_OPEN";
 export type V5ExitMode =
   | "FIXED_2_0R"
@@ -309,6 +379,13 @@ export type V5ExitMode =
   | "SPLIT_1_25_AND_3_0"
   | "SPLIT_1_5_AND_3_0";
 export type NewsBlackoutCoverage = "FULL" | "PARTIAL" | "MISSING";
+
+export type SessionProfile =
+  | "LEGACY_0630_1730"
+  | "DROP_ASIAN_AND_10Z"
+  | "DROP_DEAD_AND_NY_LATE";
+
+export type UsMacro0830GuardMode = "OFF" | "SKIP_0825_0845_ET";
 
 export interface NewsBlackoutEventInput {
   name: string;
@@ -414,6 +491,83 @@ export interface StrategyExperimentConfig {
   burstWindowMinutes?: number;
   sameZoneAtrMult?: number;
   sameZonePostLossCooldownMinutes?: number;
+  /** --- V4.2_PRO_DESK Opt-In Structural Levers (defaults leave V4 untouched) --- */
+  htfTideMode?: HtfTideMode;
+  blockTrendAgainst4HTide?: boolean;
+  exitModel?: V4ExitModel;
+  beProtectStopOffsetR?: number;
+  portfolioRiskSizingMode?: PortfolioRiskSizingMode;
+  enableDrawdownBrake?: boolean;
+  maxMissing1mInLast60m?: number;
+  maxStopPctOfPrice?: number | null;
+  v42BurstMode?: boolean;
+  postWinCooldownMinOverride?: number;
+  postLossCooldownMinOverride?: number;
+  disableRangeBodyGate?: boolean;
+  /** --- V4.3_PRECISION Opt-In Accuracy, Timing & Signal-Expansion Levers --- */
+  hybridEntryMode?: HybridEntryMode;
+  p3MinSweepDepthAtr?: number;
+  p3MinRejectionWickRatio?: number;
+  maxSweepsPerLevelPerSession?: number | null;
+  lockMagnetAfterConsecutiveLosses?: number | null;
+  lbmaFixGuard?: LbmaFixGuardMode;
+  adrPolicy?: AdrPolicy;
+  wideStopLimitRecovery?: WideStopLimitRecoveryMode;
+  maxOpenPositions?: 1 | 2;
+  gradeARiskMult?: number;
+  usdImpulseVeto?: boolean;
+  usdImpulseAtrMult?: number;
+  /** --- V4.4_SCALP_MASTER Opt-In Precision Gates (defaults leave V4 & C3b untouched) --- */
+  /** Hard-reject when opposing unmitigated magnet front-run net R distance < threshold (matching softMagnetWarning) */
+  hardOpposingWallDistR?: number | null;
+  /** TREND_VALUE_PULLBACK only: max |entry - EMA20| / triggerAtr */
+  trendMaxEma20DistAtr?: number | null;
+  /** TREND_VALUE_PULLBACK only: minimum sweepDepthAtr (0 = disabled) */
+  p1MinSweepDepthAtr?: number;
+  /** --- PHASE 1 In-Place Accuracy & Physics Hygiene Opt-In Flags (defaults keep V4 & C3b byte-identical) --- */
+  /** Hard-reject point-blank opposing wall using exact cost-adjusted opposingWallDistNetR (alias/strict form) */
+  hardOpposingWallDistNetR?: number | null;
+  /** Volatility-scaled minimum raw structural stop floor as fraction of entry price (e.g. 0.0014 = 0.14%) */
+  minStopPctOfPrice?: number | null;
+  /** Pullback LIMIT retracement fraction inside closed trigger bar when triggerBarRangeAtr > 1.20 (e.g. 0.25 or 0.382) */
+  wideBarLimitRetracePct?: number | null;
+  /** Block P3_RANGE fades when closed 1H is in a strong opposing impulse (EMA20/50 aligned + |slope|>=0.25 + 2 closes outside 6-bar swing) */
+  p3RequireNoH1ImpulseConflict?: boolean;
+  /** Separately disable P3_RANGE_DR24_LOW reversion longs */
+  disableDr24Low?: boolean;
+  /** Block P3_RANGE reversions when dealingRangePos is in [0.35, 0.65] mid-range chop */
+  blockMidRangeReversion?: boolean;
+  /** Session window profile for XAUUSD V4 (undefined/"LEGACY_0630_1730" preserves exact legacy 06:30–17:30Z) */
+  sessionProfile?: SessionProfile;
+  /** DST-exact US Eastern 08:25–08:45 ET macro guard via Intl.DateTimeFormat */
+  usMacro0830Guard?: UsMacro0830GuardMode;
+  /** Remove arbitrary ATR > 1.65x -> Cap B demotion up to 2.2x ATR for otherwise A+ setups (sized at 0.75x risk) */
+  allowHighAtrExpansion?: boolean;
+  /** DST-exact CME rollover flat-out: daily 16:30 ET (before 17:00-18:00 ET break) & Friday 15:30 ET */
+  dstRolloverFlatEt?: boolean;
+  /** Attribute realized netR and consecutive losses to the trade's entry UTC day key instead of exit day */
+  useEntryDayKeyRisk?: boolean;
+  /** --- PHASE 2 Opt-In Conditional Volatility Stop Floor, SWING Window & Swap Accrual --- */
+  /** Apply minStopPctOfPrice ONLY when rolling realized ATR% >= threshold OR estimated costR > costRThreshold */
+  highVolMinStopPctOfPrice?: number | null;
+  highVolMinStopCostRThreshold?: number;
+  highVolMinStopAtrPctThreshold?: number;
+  /** Opt-in UTC session window override for SWING mode (e.g. { startHour: 7, endHour: 17 }) */
+  swingSessionWindowUtc?: { startHour: number; endHour: number };
+  /** Opt-in explicit overnight swap cost per weekday 17:00 ET rollover as decimal of entry price (e.g. 0.00015 = 0.015%/day, 3x Wed) */
+  overnightSwapPctPerDay?: number;
+  /** --- PHASE 3 Opt-In Signal-Gate Cost Decoupling & Finalist Risk Controls --- */
+  /** Fixed reference CostPreset used ONLY for signal-admission gating (wall veto, target/netRR checks, minStopDist, high-vol costR trigger) so switching to cheaper execution costs never changes admitted setups */
+  signalGateReferenceCostPreset?: CostPreset;
+  /** Enable causal Month-to-Date soft drawdown ladder (<= -3R: 0.75x, <= -5R: 0.50x, <= -7R: 0.25x) */
+  mtdSoftLadder?: boolean;
+  /** Risk weight multiplier for HIGH_VOL_A_PLUS setups admitted under allowHighAtrExpansion (default: 0.75) */
+  highVolAtrRiskMult?: number;
+  /** --- PHASE 5 Opt-In Deterministic Macro News Blackout & Daily Cadence Cap --- */
+  /** Block entries around scheduled US high-impact catalysts (±20m NFP/CPI/GDP/PCE, -20m/+60m FOMC, 13:30–17:00 ET MLK early halt) */
+  enableMacroNewsBlackout?: boolean;
+  /** Override daily trade count cap for V4 / V4.5 profiles (2 | 3 | 4; default 4 on frozen baseline) */
+  maxDailyTrades?: number;
 }
 
 export interface EngineSnapshot {
@@ -472,6 +626,9 @@ export interface SimulatedTrade {
   fairValueBasis?: "VWAP" | "TWAP_NO_VOLUME";
   dealingRangeBucket?: string;
   psychologyContext?: TradePsychologyContext;
+  riskTier?: RiskTier;
+  effectiveRiskPct?: number;
+  drawdownBrakeActive?: boolean;
 }
 
 export interface HourlyBucket {
@@ -525,7 +682,14 @@ export type CandidateTerminalStatus =
   | "REJECTED_BLOCKED_BY_OPPOSING_MAGNET"
   | "CANCELLED_NEWS_BLACKOUT"
   | "BLOCKED_BY_LAYER1_REGIME"
-  | "BLOCKED_BY_PSYCHOLOGY_GUARD";
+  | "BLOCKED_BY_PSYCHOLOGY_GUARD"
+  | "BLOCKED_BY_HTF_TIDE"
+  | "BLOCKED_DATA_GAP"
+  | "REJECTED_SETUP_QUALITY_GATE"
+  | "BLOCKED_LBMA_FIX"
+  | "BLOCKED_USD_IMPULSE"
+  | "BLOCKED_LEVEL_EXHAUSTED"
+  | "BLOCKED_MAGNET_STREAK_LOCK";
 
 export interface CandidateAuditMetrics {
   triggerClose?: number;
@@ -579,6 +743,7 @@ export interface SignalPhysicsAudit {
   fillNetRR?: number;
   gappedThroughStop?: boolean;
   crossedDataGap?: boolean;
+  crossedOutage?: boolean;
   tp1Price?: number;
   tp1Hit?: boolean;
   tp1HitTime?: number | null;

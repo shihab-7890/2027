@@ -4,11 +4,17 @@ import { getLatestAtr } from "./indicators";
 import { isXauMarketClosedUtc } from "./regime-gate";
 import { resolveEffectiveMinNetRR } from "./scalp-v2";
 import {
+  CausalPortfolioRiskManager,
+  classifyTradeRiskTier,
+} from "./portfolio-risk";
+import {
   checkForcedFlatExit,
   computeMaxDrawdownR,
   computeMedian,
   computeWilson95,
   evaluateActiveBarPhysics,
+  getLatestConfirmedSwingStop,
+  resolveV4ExitConfig,
   simulateSingleSignalOutcome,
   type MutableActivePosState,
 } from "./sim-helpers";
@@ -46,7 +52,7 @@ export { computeWilson95 };
 export const EMBARGO_MS = 72 * 60 * 60 * 1000;
 
 export const WARMUP_DAYS_BY_MODE: Record<TradingMode, number> = {
-  SCALP: 14,
+  SCALP: 24,
   SWING: 10,
 };
 
@@ -225,6 +231,13 @@ const FUNNEL_STATUS_ORDER: CandidateTerminalStatus[] = [
   "REJECTED_NO_OPPOSING_MAGNET",
   "BLOCKED_BY_PSYCHOLOGY_GUARD",
   "BLOCKED_BY_LAYER1_REGIME",
+  "BLOCKED_BY_HTF_TIDE",
+  "BLOCKED_DATA_GAP",
+  "REJECTED_SETUP_QUALITY_GATE",
+  "BLOCKED_LBMA_FIX",
+  "BLOCKED_USD_IMPULSE",
+  "BLOCKED_LEVEL_EXHAUSTED",
+  "BLOCKED_MAGNET_STREAK_LOCK",
 ];
 
 function scaleCosts(base: CostModel, multiplier: number): CostModel {
@@ -440,10 +453,23 @@ export function evaluateSplitPartition(params: {
   const useTrendCooldown =
     mode === "SCALP" &&
     (scalpModel === "TREND_PULLBACK_FVG" || scalpModel === "HYBRID_DUAL_SCALP");
-  const breakevenAtR = params.strategyOverrides?.breakevenAtR;
+  const resolvedExit = resolveV4ExitConfig(params.strategyOverrides);
+  const breakevenAtR = resolvedExit.breakevenAtR;
+  const beProtectStopOffsetR = resolvedExit.beProtectStopOffsetR;
   const maxHoldMinutes =
     params.strategyOverrides?.maxHoldMinutes ??
     (isV5 ? params.strategyOverrides?.v5TimeStopMinutes ?? 30 : undefined);
+  const useRiskManager = Boolean(
+    params.strategyOverrides?.portfolioRiskSizingMode ||
+      params.strategyOverrides?.enableDrawdownBrake
+  );
+  const riskManager = new CausalPortfolioRiskManager({
+    initialEquityUsd: initialEquity,
+    sizingMode: params.strategyOverrides?.portfolioRiskSizingMode ?? "FLAT_0_25",
+    enableDrawdownBrake: params.strategyOverrides?.enableDrawdownBrake,
+    gradeARiskMult: params.strategyOverrides?.gradeARiskMult,
+    highVolRiskMult: params.strategyOverrides?.allowHighAtrExpansion ? 0.75 : 0.5,
+  });
   const basePresetCost = resolveCostModelForPreset(
     instrument,
     params.strategyOverrides?.costPreset ?? "FINAGE_STRESS"
@@ -577,13 +603,17 @@ export function evaluateSplitPartition(params: {
             } else {
               limitOrdersFilled += 1;
               justFilledLimitOnThisBar = true;
+              const tier = classifyTradeRiskTier(d);
+              const riskUsd = useRiskManager
+                ? riskManager.getRiskUsd(tier).riskUsd
+                : equity * (d.riskPct / 100);
               activePos = {
                 dossier: d,
                 fillTime: bar.time,
                 entryPrice: fillPrice,
                 stopLoss: d.stopLoss,
                 takeProfit: d.takeProfit,
-                riskUsd: equity * (d.riskPct / 100),
+                riskUsd,
                 remainingCostPerUnit: remainingCost,
                 plannedRiskPerUnit: plannedRisk,
                 mfeR: 0,
@@ -593,6 +623,7 @@ export function evaluateSplitPartition(params: {
                 tp1Price: d.tp1Price,
                 tp1Fraction: d.tp1Fraction,
                 runnerBeOffsetR: d.runnerBeOffsetR,
+                beProtectStopOffsetR,
                 bodyRatio: pendingOrder.bodyRatio,
                 triggerAtr: pendingOrder.triggerAtr,
               };
@@ -642,13 +673,17 @@ export function evaluateSplitPartition(params: {
             unfilledOrders += 1;
             pendingOrder = null;
           } else {
+            const tier = classifyTradeRiskTier(d);
+            const riskUsd = useRiskManager
+              ? riskManager.getRiskUsd(tier).riskUsd
+              : equity * (d.riskPct / 100);
             activePos = {
               dossier: d,
               fillTime: bar.time,
               entryPrice: fillPrice,
               stopLoss: d.stopLoss,
               takeProfit: d.takeProfit,
-              riskUsd: equity * (d.riskPct / 100),
+              riskUsd,
               remainingCostPerUnit: remainingCost,
               plannedRiskPerUnit: plannedRisk,
               mfeR: 0,
@@ -658,6 +693,7 @@ export function evaluateSplitPartition(params: {
               tp1Price: d.tp1Price,
               tp1Fraction: d.tp1Fraction,
               runnerBeOffsetR: d.runnerBeOffsetR,
+              beProtectStopOffsetR,
               bodyRatio: pendingOrder.bodyRatio,
               triggerAtr: pendingOrder.triggerAtr,
             };
@@ -670,6 +706,15 @@ export function evaluateSplitPartition(params: {
 
     // STEP 2: Evaluate active position intrabar via shared conservative physics
     if (activePos) {
+      const confirmedSwingStop =
+        resolvedExit.swingTrailMinMfeR !== undefined
+          ? getLatestConfirmedSwingStop({
+              candles: engine.getCandles(activePos.dossier.triggerTimeframe),
+              direction: activePos.dossier.direction,
+              atr: activePos.triggerAtr,
+              tickSize: scaledCosts.tickSize,
+            })
+          : undefined;
       const stepRes = evaluateActiveBarPhysics({
         instrument,
         pos: activePos,
@@ -679,15 +724,26 @@ export function evaluateSplitPartition(params: {
         breakevenAtR,
         maxHoldMinutes,
         strategyOverrides: params.strategyOverrides,
+        confirmedSwingStop,
       });
 
       if (stepRes.closed && stepRes.exitPrice !== undefined && stepRes.netR !== undefined) {
         const { dossier } = activePos;
         const outcome = stepRes.outcome ?? "LOSS";
-        equity += activePos.riskUsd * stepRes.netR;
-        if (equity > peakEquity) peakEquity = equity;
-        const ddPct = peakEquity > 0 ? ((peakEquity - equity) / peakEquity) * 100 : 0;
-        if (ddPct > maxDrawdownPct) maxDrawdownPct = ddPct;
+        if (useRiskManager) {
+          const snap = riskManager.recordClosedTrade({
+            riskUsd: activePos.riskUsd,
+            netR: stepRes.netR,
+          });
+          equity = snap.equityUsd;
+          peakEquity = snap.peakEquityUsd;
+          maxDrawdownPct = snap.maxDrawdownPct;
+        } else {
+          equity += activePos.riskUsd * stepRes.netR;
+          if (equity > peakEquity) peakEquity = equity;
+          const ddPct = peakEquity > 0 ? ((peakEquity - equity) / peakEquity) * 100 : 0;
+          if (ddPct > maxDrawdownPct) maxDrawdownPct = ddPct;
+        }
 
         tradesList.push({
           dossierId: dossier.id,
@@ -721,14 +777,18 @@ export function evaluateSplitPartition(params: {
         });
         engine.notifyTradeClosed(bar.time, outcome, stepRes.netR, {
           magnetPrice: dossier.magnetPrice,
+          magnetKind: dossier.magnetSwept,
           direction: dossier.direction,
           atr: activePos.triggerAtr,
+          entryTimeMs: activePos.fillTime,
         });
         burstFilter.recordClosedOutcome({
           exitTimeMs: bar.time,
           outcome,
           direction: dossier.direction,
+          magnetKind: dossier.magnetSwept,
           magnetPrice: dossier.magnetPrice,
+          entryPrice: dossier.intendedEntry,
           atr: activePos.triggerAtr,
         });
         lastTradeExitTime = bar.time;

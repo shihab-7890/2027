@@ -7,7 +7,8 @@ export type ProductionProfileStatus =
   | "CAUTIOUS_PAPER"
   | "SCALP_V2_PAPER"
   | "EXPERIMENTAL_PAPER"
-  | "RETIRED_RESEARCH_ONLY";
+  | "RETIRED_RESEARCH_ONLY"
+  | "RETIRED_OVERFIT_HOLDOUT";
 
 export type ProfileKey = `${Instrument}:${TradingMode}`;
 
@@ -345,6 +346,70 @@ export function resolveScalpProfile(
     };
   }
 
+  if (scalpVariant === "V4_5_ALL_WEATHER") {
+    return {
+      key: `${instrument}:SCALP`,
+      instrument,
+      mode: "SCALP",
+      status: "RETIRED_OVERFIT_HOLDOUT",
+      badgeLabel: "RETIRED OVERFIT",
+      holdoutVerified: false,
+      summary: OPT_IN_PHASE3_PROFILES.V4_5_ALL_WEATHER.description,
+      overrides: {
+        ...OPT_IN_PHASE3_PROFILES.V4_5_ALL_WEATHER.overrides,
+        scalpModel: "V4_5_ALL_WEATHER",
+      },
+    };
+  }
+
+  if (scalpVariant === "V4_5_COMPOUNDER") {
+    return {
+      key: `${instrument}:SCALP`,
+      instrument,
+      mode: "SCALP",
+      status: "V4_VALIDATED",
+      badgeLabel: "V4.5 COMPOUNDER",
+      holdoutVerified: false,
+      summary: OPT_IN_PHASE3_PROFILES.V4_5_COMPOUNDER.description,
+      overrides: {
+        ...OPT_IN_PHASE3_PROFILES.V4_5_COMPOUNDER.overrides,
+        scalpModel: "V4_5_COMPOUNDER",
+      },
+    };
+  }
+
+  if (scalpVariant === "V4_5_PHASE1_A_PLUS_ONLY") {
+    return {
+      key: `${instrument}:SCALP`,
+      instrument,
+      mode: "SCALP",
+      status: "V4_VALIDATED",
+      badgeLabel: "V4.5 A+ 7/8",
+      holdoutVerified: false,
+      summary: OPT_IN_PHASE1_PROFILES.V4_5_PHASE1_A_PLUS_ONLY.description,
+      overrides: {
+        ...OPT_IN_PHASE1_PROFILES.V4_5_PHASE1_A_PLUS_ONLY.overrides,
+        scalpModel: "V4_5_PHASE1_A_PLUS_ONLY",
+      },
+    };
+  }
+
+  if (scalpVariant === "V4_5_PHASE1_ACCURACY") {
+    return {
+      key: `${instrument}:SCALP`,
+      instrument,
+      mode: "SCALP",
+      status: "V4_VALIDATED",
+      badgeLabel: "V4.5 WALL 0.25",
+      holdoutVerified: false,
+      summary: OPT_IN_PHASE1_PROFILES.V4_5_PHASE1_ACCURACY.description,
+      overrides: {
+        ...OPT_IN_PHASE1_PROFILES.V4_5_PHASE1_ACCURACY.overrides,
+        scalpModel: "V4_5_PHASE1_ACCURACY",
+      },
+    };
+  }
+
   if (scalpVariant === "V4_MULTI_PLAYBOOK_15M") {
     return PRODUCTION_PROFILES[`${instrument}:SWING`];
   }
@@ -370,3 +435,211 @@ export function resolveActiveProfile(
   }
   return prod;
 }
+
+/**
+ * Strictly opt-in V4.4 research/execution presets.
+ * Never alters PRODUCTION_PROFILES["XAUUSD:SCALP"] (V4_MULTI_PLAYBOOK_5M).
+ */
+export const OPT_IN_V44_PROFILES: Record<
+  "C3B_GATES_DR88" | "V44_STRICT_WF" | "COMBO_V44",
+  { label: string; description: string; overrides: StrategyExperimentConfig }
+> = {
+  C3B_GATES_DR88: {
+    label: "C3b_GATES_DR88 (Frozen Baseline)",
+    description: "V4.2 surgical gates + rollover/weekend safety + data-gap shield (FINAGE_STRESS).",
+    overrides: {
+      scalpModel: "V4_MULTI_PLAYBOOK_5M",
+      costPreset: "FINAGE_STRESS",
+      enablePsychologyGuards: true,
+      dailyRolloverFlatUtcHour: 20,
+      dailyRolloverFlatUtcMinute: 30,
+      fridayWeekendFlatUtcHour: 19,
+      fridayWeekendFlatUtcMinute: 30,
+      maxMissing1mInLast60m: 15,
+      maxStopPctOfPrice: 0.007,
+      trendLongMaxDrPos: 0.88,
+      trendMinBodyRatio: 0.35,
+      blockWrongSideRangeFade: true,
+      htfTideMode: "OFF",
+      burstFilterEnabled: false,
+      autoApprovePolicy: "AUTO_A_PLUS_A",
+    },
+  },
+  V44_STRICT_WF: {
+    label: "V4.4 Strict Walk-Forward (WIDE_STOP_LIM_50)",
+    description: "C3b_GATES_DR88 + WIDE_STOP_LIM_50 (sole lever passing H1 ΔR > 0 AND H2 ΔR > 0).",
+    overrides: {
+      scalpModel: "V4_MULTI_PLAYBOOK_5M",
+      costPreset: "FINAGE_STRESS",
+      enablePsychologyGuards: true,
+      dailyRolloverFlatUtcHour: 20,
+      dailyRolloverFlatUtcMinute: 30,
+      fridayWeekendFlatUtcHour: 19,
+      fridayWeekendFlatUtcMinute: 30,
+      maxMissing1mInLast60m: 15,
+      maxStopPctOfPrice: 0.007,
+      trendLongMaxDrPos: 0.88,
+      trendMinBodyRatio: 0.35,
+      blockWrongSideRangeFade: true,
+      htfTideMode: "OFF",
+      burstFilterEnabled: false,
+      autoApprovePolicy: "AUTO_A_PLUS_A",
+      wideStopLimitRecovery: "LIMIT_50_PCT",
+    },
+  },
+  COMBO_V44: {
+    label: "COMBO_V44 (P2_RETEST_ADDED + WIDE_STOP_LIM_50)",
+    description: "C3b_GATES_DR88 + P2_SESSION_BOS_RETEST (note: H2 -1.14R standalone) + WIDE_STOP_LIM_50.",
+    overrides: {
+      scalpModel: "V4_MULTI_PLAYBOOK_5M",
+      costPreset: "FINAGE_STRESS",
+      enablePsychologyGuards: true,
+      dailyRolloverFlatUtcHour: 20,
+      dailyRolloverFlatUtcMinute: 30,
+      fridayWeekendFlatUtcHour: 19,
+      fridayWeekendFlatUtcMinute: 30,
+      maxMissing1mInLast60m: 15,
+      maxStopPctOfPrice: 0.007,
+      trendLongMaxDrPos: 0.88,
+      trendMinBodyRatio: 0.35,
+      blockWrongSideRangeFade: true,
+      htfTideMode: "OFF",
+      burstFilterEnabled: false,
+      autoApprovePolicy: "AUTO_A_PLUS_A",
+      enabledPlaybooks: [
+        "TREND_VALUE_PULLBACK",
+        "RANGE_SWEEP_REVERSION",
+        "P2_SESSION_BOS_RETEST",
+      ],
+      wideStopLimitRecovery: "LIMIT_50_PCT",
+    },
+  },
+};
+
+/**
+ * Strictly opt-in Phase 1 Accuracy Upgrade presets verified across 8 real 2026 months
+ * (2026-01, 02, 03, 04, 09, 10, 11, 12; 285,956 Finage 1m bars).
+ * PRODUCTION_PROFILES["XAUUSD:SCALP"] stays frozen on V4_MULTI_PLAYBOOK_5M for baseline parity.
+ */
+export const OPT_IN_PHASE1_PROFILES: Record<
+  "V4_5_PHASE1_ACCURACY" | "V4_5_PHASE1_A_PLUS_ONLY",
+  {
+    label: string;
+    description: string;
+    promotionCriteriaPassed: boolean;
+    overrides: StrategyExperimentConfig;
+  }
+> = {
+  V4_5_PHASE1_ACCURACY: {
+    label: "V4.5 Phase 1 Accuracy (Hard Opposing Wall 0.25R)",
+    description:
+      "V4_MULTI_PLAYBOOK_5M + hardOpposingWallDistNetR: 0.25 + signalGateReferenceCostPreset: FINAGE_STRESS. Passed all 5 statistical promotion criteria across 8 real 2026 months (FINAGE_STRESS: 363t, 50.4% WR, +47.20R, PF 1.26, MaxDD 15.42R, H1 +8.90R / H2 +38.30R, 6/8 pos mo).",
+    promotionCriteriaPassed: true,
+    overrides: {
+      ...PRODUCTION_PROFILES["XAUUSD:SCALP"].overrides,
+      hardOpposingWallDistNetR: 0.25,
+      signalGateReferenceCostPreset: "FINAGE_STRESS",
+    },
+  },
+  V4_5_PHASE1_A_PLUS_ONLY: {
+    label: "V4.5 Phase 1 Accuracy (A+ Only)",
+    description:
+      "V4_5_PHASE1_ACCURACY + AUTO_A_PLUS_ONLY policy + signalGateReferenceCostPreset: FINAGE_STRESS (FINAGE_STRESS: 272t, 51.8% WR, +43.96R, PF 1.34, MaxDD 12.52R, H1 +4.09R / H2 +39.87R, 7/8 pos mo).",
+    promotionCriteriaPassed: true,
+    overrides: {
+      ...PRODUCTION_PROFILES["XAUUSD:SCALP"].overrides,
+      hardOpposingWallDistNetR: 0.25,
+      signalGateReferenceCostPreset: "FINAGE_STRESS",
+      autoApprovePolicy: "AUTO_A_PLUS_ONLY",
+    },
+  },
+};
+
+/**
+ * Strictly opt-in Phase 2 horizontal expansion presets.
+ * Preserves PRODUCTION_PROFILES["XAUUSD:SWING"] and ["XAUUSD:SCALP"] byte-identical.
+ */
+export const OPT_IN_PHASE2_PROFILES: Record<
+  "SWING_V5_RECOVERED",
+  {
+    label: string;
+    status: ProductionProfileStatus;
+    description: string;
+    overrides: StrategyExperimentConfig;
+  }
+> = {
+  SWING_V5_RECOVERED: {
+    label: "SWING V5 Recovered (1H → 15m) [RETIRED]",
+    status: "RETIRED_RESEARCH_ONLY",
+    description:
+      "RETIRED_RESEARCH_ONLY — Retired after Phase 2 audit (30t, 16.7% WR, -12.81R, PF 0.49 @ $0.57+swap; -9.53R @ $0.25). Preserved for audit parity only.",
+    overrides: {
+      minBarCompleteness: 0.8,
+      allowTwoBarShift: true,
+      tightShiftAnchor: true,
+      entryModel: "LIMIT_BODY_MIDPOINT",
+      limitExpiryTriggerBars: 3,
+      hardOpposingWallDistNetR: 0.25,
+      minNetRROverride: 2.0,
+      swingSessionWindowUtc: { startHour: 7, endHour: 17 },
+      fridayCutoffUtcHour: 12,
+      enablePsychologyGuards: true,
+      overnightSwapPctPerDay: 0.00015,
+    },
+  },
+};
+
+/**
+ * Strictly opt-in Phase 3 frozen production finalists.
+ * Frozen BEFORE running the untouched blind May–Aug 2026 holdout.
+ * PRODUCTION_PROFILES["XAUUSD:SCALP"] stays frozen on V4_MULTI_PLAYBOOK_5M for baseline parity.
+ */
+export const OPT_IN_PHASE3_PROFILES: Record<
+  "V4_5_COMPOUNDER" | "V4_5_ALL_WEATHER",
+  {
+    label: string;
+    status: ProductionProfileStatus;
+    description: string;
+    overrides: StrategyExperimentConfig;
+  }
+> = {
+  V4_5_COMPOUNDER: {
+    label: "V4.5 Compounder (A+ • DST ET • MTD Ladder • High-ATR 0.75x)",
+    status: "V4_VALIDATED",
+    description:
+      "Higher-flow frozen V4.5 finalist (~34t/mo): Wall >= 0.25R @ fixed $0.57 reference cost, DST-exact 16:30 ET / Fri 15:30 ET rollover flat, entry-day risk attribution, MTD soft DD ladder (0.75x/0.50x/0.25x), and High-ATR A+ expansion (1.65x–2.20x @ 0.75x risk). Ex-Outage verified.",
+    overrides: {
+      ...PRODUCTION_PROFILES["XAUUSD:SCALP"].overrides,
+      scalpModel: "V4_5_COMPOUNDER",
+      hardOpposingWallDistNetR: 0.25,
+      signalGateReferenceCostPreset: "FINAGE_STRESS",
+      autoApprovePolicy: "AUTO_A_PLUS_PLUS_HIGH_ATR",
+      dstRolloverFlatEt: true,
+      useEntryDayKeyRisk: true,
+      mtdSoftLadder: true,
+      allowHighAtrExpansion: true,
+      highVolAtrRiskMult: 0.75,
+    },
+  },
+  V4_5_ALL_WEATHER: {
+    label: "V4.5 All-Weather [RETIRED — Overfit Holdout]",
+    status: "RETIRED_OVERFIT_HOLDOUT",
+    description:
+      "RETIRED_OVERFIT_HOLDOUT — Failed blind May–Aug 2026 holdout (62t, 38.7% WR, -8.20R, PF 0.75 @ $0.57; -6.96R, PF 0.79 @ $0.25). High-vol 0.18% stop floor fired on 94–100% of dev bars and over-filtered summer. Retained for audit history only.",
+    overrides: {
+      ...PRODUCTION_PROFILES["XAUUSD:SCALP"].overrides,
+      scalpModel: "V4_5_ALL_WEATHER",
+      hardOpposingWallDistNetR: 0.25,
+      signalGateReferenceCostPreset: "FINAGE_STRESS",
+      autoApprovePolicy: "AUTO_A_PLUS_PLUS_HIGH_ATR",
+      dstRolloverFlatEt: true,
+      useEntryDayKeyRisk: true,
+      mtdSoftLadder: true,
+      allowHighAtrExpansion: true,
+      highVolAtrRiskMult: 0.75,
+      highVolMinStopPctOfPrice: 0.0018,
+      highVolMinStopCostRThreshold: 0.1,
+      highVolMinStopAtrPctThreshold: 0.014,
+    },
+  },
+};

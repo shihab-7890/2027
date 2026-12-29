@@ -478,6 +478,27 @@ export function evaluateDisplacementConfirmation(params: {
     };
   }
 
+  // Phase 2 opt-in hard opposing wall clearance veto (matches V4 cost-adjusted front-run distance)
+  const hardWallNetR = strategyOverrides?.hardOpposingWallDistNetR;
+  if (hardWallNetR !== undefined && hardWallNetR !== null && hardWallNetR > 0) {
+    const nearestWall = opposingMagnets[0];
+    const wallBuffer = 0.1 * triggerAtr;
+    const rawWallDist =
+      direction === "SHORT"
+        ? entry - (nearestWall.price + wallBuffer)
+        : nearestWall.price - wallBuffer - entry;
+    const wallDistNetR =
+      (rawWallDist - effectiveRoundTripCost) / (grossRisk + effectiveRoundTripCost);
+    if (wallDistNetR < hardWallNetR) {
+      return {
+        status: "REJECTED_RR",
+        terminalStatus: "REJECTED_BLOCKED_BY_OPPOSING_MAGNET",
+        reasonDetail: `Unmitigated ${nearestWall.kind} @ ${nearestWall.price.toFixed(2)} front-run path ${wallDistNetR.toFixed(2)}R < min ${hardWallNetR.toFixed(2)}R`,
+        metrics: { ...baseMetrics, opposingMagnetCount: opposingMagnets.length, bestNetRR: Number(wallDistNetR.toFixed(2)) },
+      };
+    }
+  }
+
   const effectiveMinNetRR = strategyOverrides?.minNetRROverride ?? profile.minNetRR;
   const effectiveMaxTargetRR = strategyOverrides?.maxTargetRROverride ?? profile.maxTargetRR;
   const effectiveFarCapR = strategyOverrides?.farTargetCapR ?? 2.5;
@@ -489,6 +510,11 @@ export function evaluateDisplacementConfirmation(params: {
   let targetLabel = "";
   let bestNetRR = -Infinity;
   let bestMagnetKind = opposingMagnets[0].kind;
+  const nearestMagnet = opposingMagnets[0];
+  const nearestGrossReward =
+    direction === "SHORT" ? entry - nearestMagnet.price : nearestMagnet.price - entry;
+  const nearestNetRR =
+    (nearestGrossReward - effectiveRoundTripCost) / (grossRisk + effectiveRoundTripCost);
 
   for (const mag of opposingMagnets) {
     const grossReward = direction === "SHORT" ? entry - mag.price : mag.price - entry;
@@ -530,10 +556,14 @@ export function evaluateDisplacementConfirmation(params: {
   };
 
   if (chosenTarget === null) {
+    const reasonDetail =
+      bestNetRR > effectiveMaxTargetRR && nearestNetRR < effectiveMinNetRR
+        ? `Nearest opposing magnet ${nearestMagnet.kind} gave Net R:R ${nearestNetRR.toFixed(2)} < min ${effectiveMinNetRR.toFixed(2)} (farther ${bestMagnetKind} ${bestNetRR.toFixed(2)}R > max cap ${effectiveMaxTargetRR.toFixed(2)}R)`
+        : `Best opposing magnet ${bestMagnetKind} gave Net R:R ${bestNetRR.toFixed(2)} < min ${effectiveMinNetRR.toFixed(2)}`;
     return {
       status: "REJECTED_RR",
       terminalStatus: "REJECTED_NET_RR_TOO_LOW",
-      reasonDetail: `Best opposing magnet ${bestMagnetKind} gave Net R:R ${bestNetRR.toFixed(2)} < min ${effectiveMinNetRR.toFixed(2)}`,
+      reasonDetail,
       metrics: fullMetrics,
     };
   }

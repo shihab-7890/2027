@@ -63,6 +63,7 @@ interface PriceChartProps {
   markersFilter?: "ALL" | "APPROVED_ONLY";
   showFiltered?: boolean;
   onSelectDossier?: (dossier: TradeDossier | null) => void;
+  onOpenThesis?: (dossier: TradeDossier) => void;
   emptyCta?: string;
   loading?: boolean;
   loadingLabel?: string;
@@ -241,15 +242,17 @@ function buildMarkersFromInputs(params: {
       denseText = "BE";
     }
 
+    // On narrow mobile viewports show compact dots/symbols unless actively selected so badges never stack
+    const isClusterTight = compact && barIdx - lastSideIdx <= 6;
     const text = isSelected
       ? compact
         ? compactText
         : fullText
-      : crowdedNearby
-        ? compact
-          ? denseText
-          : compactText
-        : compact
+      : compact
+        ? isClusterTight
+          ? ""
+          : denseText
+        : crowdedNearby
           ? compactText
           : fullText;
 
@@ -257,7 +260,8 @@ function buildMarkersFromInputs(params: {
       time: snappedSec as UTCTimestamp,
       position: isLong ? "belowBar" : "aboveBar",
       color,
-      shape: isLong ? "arrowUp" : "arrowDown",
+      shape: compact && !isSelected ? "circle" : isLong ? "arrowUp" : "arrowDown",
+      size: compact && !isSelected ? 0.7 : 1,
       text,
     };
   });
@@ -278,6 +282,7 @@ export function PriceChart({
   markersFilter = "APPROVED_ONLY",
   showFiltered = false,
   onSelectDossier,
+  onOpenThesis,
   emptyCta,
   loading = false,
   loadingLabel,
@@ -499,14 +504,28 @@ export function PriceChart({
     }
     priceLinesRef.current = [];
 
+    const riskDist =
+      selectedDossier !== null
+        ? Math.abs(selectedDossier.intendedEntry - selectedDossier.stopLoss)
+        : 0;
+    const refEntry = selectedDossier?.intendedEntry ?? (candles.length > 0 ? candles[candles.length - 1].close : null);
+
     for (const m of magnets) {
+      let wallTitle: string = m.kind;
+      if (selectedDossier && riskDist > 0 && refEntry !== null) {
+        const signedDelta =
+          selectedDossier.direction === "LONG" ? m.price - refEntry : refEntry - m.price;
+        if (signedDelta > 0) {
+          wallTitle = `${m.kind} +${(signedDelta / riskDist).toFixed(2)}R path`;
+        }
+      }
       const line = series.createPriceLine({
         price: m.price,
         color: m.side === "HIGH" ? "#f59e0b" : "#38bdf8",
         lineWidth: 1,
         lineStyle: LineStyle.Dashed,
         axisLabelVisible: true,
-        title: m.kind,
+        title: wallTitle,
       });
       priceLinesRef.current.push(line);
     }
@@ -631,7 +650,7 @@ export function PriceChart({
           role="dialog"
           aria-label="Selected signal details"
           data-testid="signal-detail-drawer"
-          className="absolute inset-x-2 bottom-2 z-20 rounded-xl border border-zinc-700/90 bg-zinc-950/95 p-3 font-mono text-[11px] text-zinc-200 shadow-2xl backdrop-blur-sm sm:inset-x-auto sm:bottom-auto sm:left-3 sm:top-3 sm:w-80"
+          className="absolute inset-x-2 bottom-4 z-20 rounded-xl border border-zinc-700/90 bg-zinc-950/95 p-3 font-mono text-[11px] text-zinc-200 shadow-2xl backdrop-blur-sm sm:inset-x-auto sm:bottom-auto sm:left-3 sm:top-3 sm:w-80"
         >
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -749,6 +768,15 @@ export function PriceChart({
               <div className="rounded bg-amber-500/10 px-1.5 py-1 text-[10px] text-amber-300">
                 {activeDrawer.softMagnetWarning}
               </div>
+            )}
+            {onOpenThesis && (
+              <button
+                type="button"
+                onClick={() => onOpenThesis(activeDrawer)}
+                className="mt-1.5 w-full rounded-md border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-1.5 font-sans text-[11px] font-semibold text-emerald-200 transition hover:bg-emerald-500/25"
+              >
+                Open 6-Point Trade Thesis
+              </button>
             )}
           </div>
         </div>

@@ -27,11 +27,21 @@ export async function POST(
 
   const note = typeof body.note === "string" ? body.note.slice(0, 280) : undefined;
   const store = getDeskStore();
-  const updated = store.updateDecision(id, body.decision, note);
-  if (!updated) {
+  const result = store.updateDecisionLocked(id, body.decision, note);
+  if (!result.dossier) {
     return NextResponse.json({ error: "Dossier not found" }, { status: 404 });
   }
+  if (result.locked) {
+    return NextResponse.json(
+      {
+        error: result.reason ?? "Decision locked after trade exit.",
+        dossier: result.dossier,
+        stats: store.getJournalStats(),
+      },
+      { status: 409 }
+    );
+  }
 
-  getDeskRuntime().patchCachedSignal(updated);
-  return NextResponse.json({ dossier: updated, stats: store.getJournalStats() });
+  getDeskRuntime().patchCachedSignal(result.dossier);
+  return NextResponse.json({ dossier: result.dossier, stats: store.getJournalStats() });
 }

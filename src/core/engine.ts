@@ -4,6 +4,7 @@ import {
   evaluateHighWr15mSetup,
 } from "./high-wr-engine";
 import { computeRollingAdr, getLatestAtr, getLatestEma } from "./indicators";
+import { evaluateMacroNewsBlackout } from "./macro-calendar";
 import { computeMarketBias, MagnetMap } from "./magnets";
 import {
   DeskPsychologyTracker,
@@ -12,6 +13,7 @@ import {
 import {
   DEFAULT_REGIME_CONFIG,
   evaluateRegimeGate,
+  isXauMarketClosedUtc,
   type RegimeGateConfig,
 } from "./regime-gate";
 import { MtfRingAggregator } from "./ring-buffer";
@@ -71,6 +73,8 @@ export interface EngineOptions {
   strategyOverrides?: StrategyExperimentConfig;
   /** Optional read-only diagnostic hook invoked whenever a sweep candidate resolves or is blocked by Layer 1 */
   onCandidateResolved?: (record: CandidateAuditRecord) => void;
+  /** Optional pure causal USD-impulse opposing check (e.g. from cached EURUSD 1m bars) */
+  usdImpulseLookup?: (barTimeMs: number, direction: "LONG" | "SHORT") => boolean;
 }
 
 /**
@@ -88,12 +92,14 @@ export class StrategyEngine {
   private readonly strategyOverrides?: StrategyExperimentConfig;
   private readonly reversalOverrides?: StrategyExperimentConfig;
   private readonly onCandidateResolved?: (record: CandidateAuditRecord) => void;
+  private readonly usdImpulseLookup?: (barTimeMs: number, direction: "LONG" | "SHORT") => boolean;
   private readonly psychTracker: DeskPsychologyTracker;
   private pendingSweep: PendingSweep | null = null;
   private lastTrendSignalTime: number | null = null;
   private lastHighWrSignalTime: number | null = null;
   private lastV4SignalTime: number | null = null;
   private lastV41SignalTime: number | null = null;
+  private lastV4NewsBlackoutEventId: string | null = null;
   private lastV5SignalTime: number | null = null;
   private lastV4Classification: V4RegimeClassification | null = null;
   private lastCausalClassification: CausalRegimeClassification | null = null;
@@ -103,6 +109,8 @@ export class StrategyEngine {
   private currentDayKey: number | null = null;
   private currentDayHigh: number | null = null;
   private currentDayLow: number | null = null;
+  private dailyLevelSweeps: { price: number; count: number }[] = [];
+  private readonly magnetLossStreaks = new Map<string, number>();
   private lastTrendStackLabel = "WARMING_UP";
   private lastRegime: RegimeStatus = {
     allowed: false,
@@ -137,7 +145,11 @@ export class StrategyEngine {
         : isV41
           ? getV41PsychologyConfig(options.strategyOverrides?.psychologyConfig, options.strategyOverrides)
           : isV4
-            ? getV4PsychologyConfig(options.mode, options.strategyOverrides?.psychologyConfig)
+            ? getV4PsychologyConfig(
+                options.mode,
+                options.strategyOverrides?.psychologyConfig,
+                options.strategyOverrides
+              )
             : options.strategyOverrides?.psychologyConfig
     );
     this.regimeConfig = {
@@ -146,6 +158,9 @@ export class StrategyEngine {
       ...(options.strategyOverrides?.excludeUtcHours !== undefined
         ? { excludeUtcHours: options.strategyOverrides.excludeUtcHours }
         : {}),
+      ...(options.strategyOverrides?.swingSessionWindowUtc !== undefined
+        ? { swingSessionWindowUtc: options.strategyOverrides.swingSessionWindowUtc }
+        : {}),
     };
     this.costs = {
       ...DEFAULT_COSTS[options.instrument],
@@ -153,6 +168,7 @@ export class StrategyEngine {
     };
     this.riskPctOverride = options.riskPctOverride;
     this.onCandidateResolved = options.onCandidateResolved;
+    this.usdImpulseLookup = options.usdImpulseLookup;
   }
 
   getCandles(tf: Timeframe): readonly Candle[] {
@@ -167,9 +183,54 @@ export class StrategyEngine {
     exitTimeMs: number,
     outcome: "WIN" | "LOSS" | "BREAKEVEN",
     netR: number,
-    context?: { magnetPrice?: number; direction?: "LONG" | "SHORT"; atr?: number }
+    context?: {
+      magnetPrice?: number;
+      magnetKind?: string;
+      direction?: "LONG" | "SHORT";
+      atr?: number;
+      entryTimeMs?: number;
+    }
   ): void {
-    this.psychTracker.onTradeClosed(exitTimeMs, outcome, netR, context);
+    const dayKey = Math.floor(exitTimeMs / 86_400_000);
+    if (this.currentDayKey === null || dayKey > this.currentDayKey) {
+      this.dailyLevelSweeps = [];
+      this.magnetLossStreaks.clear();
+    }
+    if (context?.magnetKind) {
+      if (outcome === "LOSS") {
+        this.magnetLossStreaks.set(
+          context.magnetKind,
+          (this.magnetLossStreaks.get(context.magnetKind) ?? 0) + 1
+        );
+      } else if (outcome === "WIN") {
+        this.magnetLossStreaks.set(context.magnetKind, 0);
+      }
+    }
+    this.psychTracker.onTradeClosed(exitTimeMs, outcome, netR, {
+      ...context,
+      useEntryDayKeyRisk: this.strategyOverrides?.useEntryDayKeyRisk,
+    });
+  }
+
+  private getDailyLevelSweepCount(magnetPrice: number, atr15m: number): number {
+    const tol = 0.3 * Math.max(atr15m, 0);
+    let total = 0;
+    for (const s of this.dailyLevelSweeps) {
+      if (Math.abs(s.price - magnetPrice) <= tol) {
+        total += s.count;
+      }
+    }
+    return total;
+  }
+
+  private recordDailyLevelSweep(magnetPrice: number, atr15m: number): void {
+    const tol = 0.3 * Math.max(atr15m, 0);
+    const existing = this.dailyLevelSweeps.find((s) => Math.abs(s.price - magnetPrice) <= tol);
+    if (existing) {
+      existing.count += 1;
+    } else {
+      this.dailyLevelSweeps.push({ price: magnetPrice, count: 1 });
+    }
   }
 
   private isHighWr15mMode(): boolean {
@@ -228,6 +289,11 @@ export class StrategyEngine {
    * Returns a TradeDossier ONLY when Layers 1, 2, and 3 (and Layer 3.25 psychology if active) all pass.
    */
   onClosed1mCandle(bar: Candle, liveSpread?: number): TradeDossier | null {
+    // Pre-aggregation hygiene: strip closed-market XAUUSD weekend/flat ticks before MtfRingAggregator
+    if (this.instrument === "XAUUSD" && isXauMarketClosedUtc(bar.time, bar)) {
+      return null;
+    }
+
     this.lastPrice = bar.close;
     this.lastCandleTime = bar.time;
 
@@ -236,6 +302,8 @@ export class StrategyEngine {
       this.currentDayKey = dayKey;
       this.currentDayHigh = bar.high;
       this.currentDayLow = bar.low;
+      this.dailyLevelSweeps = [];
+      this.magnetLossStreaks.clear();
     } else {
       this.currentDayHigh = Math.max(this.currentDayHigh ?? bar.high, bar.high);
       this.currentDayLow = Math.min(this.currentDayLow ?? bar.low, bar.low);
@@ -501,15 +569,74 @@ export class StrategyEngine {
         );
       }
       if (closed[profile.triggerTf] && this.lastV4Classification) {
+        if (
+          this.strategyOverrides?.enableMacroNewsBlackout &&
+          this.lastV4Classification.regime.inNewsBlackout
+        ) {
+          const macro = evaluateMacroNewsBlackout(bar.time, true);
+          if (macro.blocked && macro.event && this.lastV4NewsBlackoutEventId !== macro.event.id) {
+            this.lastV4NewsBlackoutEventId = macro.event.id;
+            this.onCandidateResolved?.({
+              id: `CAND_NEWS_${this.instrument}_${this.mode}_${macro.event.id}`,
+              instrument: this.instrument,
+              mode: this.mode,
+              direction: "LONG",
+              magnetKind: "MACRO_EVENT",
+              magnetPrice: bar.close,
+              sweepExtreme: bar.close,
+              shiftLevel: bar.close,
+              armedAt: bar.time,
+              resolvedAt: bar.time,
+              status: "CANCELLED_NEWS_BLACKOUT",
+              reasonDetail: macro.reason,
+              session: this.lastV4Classification.regime.session,
+              htfBias: this.lastV4Classification.bias,
+              atrRatio: this.lastV4Classification.regime.atrRatio,
+              slotsElapsed: 0,
+            });
+          }
+          return null;
+        }
+        if (
+          this.strategyOverrides?.enableMacroNewsBlackout &&
+          !this.lastV4Classification.regime.inNewsBlackout
+        ) {
+          this.lastV4NewsBlackoutEventId = null;
+        }
         const triggerCandles = this.aggregator.getCandles(profile.triggerTf);
+        const contextCandles = this.aggregator.getCandles(profile.setupTf);
+        const h4Candles = this.aggregator.getCandles("4h");
         const d1Candles = this.aggregator.getCandles("1d");
         const adr10 = computeRollingAdr(d1Candles, 10);
+
+        let missing1mLast60m: number | undefined;
+        {
+          const bars1m = this.aggregator.getCandles("1m");
+          const winStart = bar.time - 59 * 60_000;
+          const present = new Set<number>();
+          for (let k = bars1m.length - 1; k >= 0; k--) {
+            const t = bars1m[k].time;
+            if (t < winStart) break;
+            if (t <= bar.time) present.add(t);
+          }
+          let missing = 0;
+          for (let t = winStart; t <= bar.time; t += 60_000) {
+            if (this.instrument === "XAUUSD" && isXauMarketClosedUtc(t)) continue;
+            if (!present.has(t)) missing += 1;
+          }
+          missing1mLast60m = missing;
+        }
+
         const v4Eval = evaluateV4MultiPlaybookSetup({
           instrument: this.instrument,
           profile,
           nowMs: bar.time,
           classification: this.lastV4Classification,
           triggerCandles,
+          contextCandles,
+          h1Candles: this.aggregator.getCandles("1h"),
+          h4Candles,
+          missing1mLast60m,
           activeMagnets,
           costs: this.costs,
           liveSpread,
@@ -519,8 +646,26 @@ export class StrategyEngine {
           lastSignalTime: this.lastV4SignalTime,
           psychTracker: this.psychTracker,
           strategyOverrides: this.strategyOverrides,
+          getDailyLevelSweepCount: (price, atr) => this.getDailyLevelSweepCount(price, atr),
+          getMagnetConsecutiveLosses: (kind) => this.magnetLossStreaks.get(kind) ?? 0,
         });
         if (v4Eval.status === "SIGNAL") {
+          if (
+            this.strategyOverrides?.usdImpulseVeto &&
+            this.usdImpulseLookup?.(bar.time, v4Eval.dossier.direction)
+          ) {
+            this.onCandidateResolved?.({
+              ...v4Eval.candidate,
+              status: "BLOCKED_USD_IMPULSE",
+              reasonDetail: `${v4Eval.dossier.playbookId} ${v4Eval.dossier.direction} vetoed by opposing EURUSD 15m impulse`,
+              dossierId: undefined,
+            });
+            return null;
+          }
+          const ctxAtr = this.lastV4Classification.contextAtr ?? 0;
+          if (ctxAtr > 0) {
+            this.recordDailyLevelSweep(v4Eval.dossier.magnetPrice, ctxAtr);
+          }
           this.lastV4SignalTime = bar.time;
           this.onCandidateResolved?.(v4Eval.candidate);
           return v4Eval.dossier;

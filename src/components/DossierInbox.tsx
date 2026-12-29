@@ -1,6 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import {
+  classifyAmdPhase,
+  classifyDealingRangeZone,
+  classifyPathClearance,
+} from "@/core/trade-thesis";
 import { TF_MS, type HumanDecision, type TradeDossier, type TradeOutcome } from "@/core/types";
 import {
   Brain,
@@ -36,6 +41,7 @@ interface DossierInboxProps {
   onAutoTriage?: () => Promise<void>;
   onCleanOldProfile?: () => Promise<void>;
   onSelect: (d: TradeDossier) => void;
+  onOpenThesis?: (d: TradeDossier) => void;
   onDecision: (id: string, decision: HumanDecision, note?: string) => Promise<void>;
   onOutcome: (id: string, outcome: TradeOutcome, realizedR: number) => Promise<void>;
 }
@@ -62,6 +68,7 @@ export function DossierInbox({
   onAutoTriage,
   onCleanOldProfile,
   onSelect,
+  onOpenThesis,
   onDecision,
   onOutcome,
 }: DossierInboxProps) {
@@ -199,7 +206,7 @@ export function DossierInbox({
           {[0, 1].map((idx) => (
             <div
               key={idx}
-              className="h-36 animate-pulse rounded-xl border border-zinc-800 bg-zinc-950/60"
+              className="h-36 rounded-xl border border-zinc-800 bg-zinc-950/60"
             />
           ))}
         </div>
@@ -426,18 +433,68 @@ export function DossierInbox({
                     <span>
                       Swept: <strong className="text-zinc-200">{d.magnetSwept}</strong>
                     </span>
-                    <span className="font-mono font-semibold text-emerald-400">
+                    <span className="font-mono font-semibold text-emerald-400 tabular-nums">
                       Net 1:{d.netRR.toFixed(2)}
                     </span>
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-500">
                     <span>Target: {d.targetLabel}</span>
-                    <span className="font-mono">
+                    <span className="font-mono tabular-nums">
                       Gross 1:{d.grossRR.toFixed(2)} • Spr {d.liveSpread.toFixed(2)} / Cost{" "}
                       {d.estimatedRoundTripCost.toFixed(2)}
                     </span>
                   </div>
                 </div>
+
+                {/* Compact 1-Line Institutional Thesis Cue */}
+                {(() => {
+                  const amd = classifyAmdPhase(d.triggerCandleTime, d.session);
+                  const wallR =
+                    d.opposingWallDistR !== undefined && d.opposingWallDistR !== null
+                      ? d.opposingWallDistR
+                      : d.softMagnetWallR ?? null;
+                  const pathStatus = classifyPathClearance(wallR);
+                  const drRaw = d.psychologyContext?.dealingRangePos ?? d.dealingRangePos ?? null;
+                  const drZone = classifyDealingRangeZone(drRaw);
+                  const pathColor =
+                    pathStatus === "BLOCKED"
+                      ? "text-rose-400"
+                      : pathStatus === "CAUTION"
+                        ? "text-amber-300"
+                        : "text-emerald-400";
+                  return (
+                    <div className="mt-2 flex items-center justify-between gap-2 border-t border-zinc-800/70 pt-2 font-mono text-[10px] text-zinc-400 tabular-nums">
+                      <span className="truncate">
+                        {amd.shortLabel}
+                        <span className="mx-1 text-zinc-600">·</span>
+                        <span className={pathColor}>
+                          {pathStatus}
+                          {wallR !== null ? ` ${wallR.toFixed(2)}R` : ""}
+                        </span>
+                        {drRaw !== null && (
+                          <>
+                            <span className="mx-1 text-zinc-600">·</span>
+                            <span>
+                              {drZone.slice(0, 4)} {(drRaw * 100).toFixed(0)}%
+                            </span>
+                          </>
+                        )}
+                      </span>
+                      {onOpenThesis && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onOpenThesis(d);
+                          }}
+                          className="shrink-0 rounded border border-zinc-700 bg-zinc-900 px-1.5 py-0.5 font-sans text-[10px] font-medium text-zinc-200 transition hover:border-emerald-500/50 hover:text-emerald-200"
+                        >
+                          Thesis
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 {/* Session / Bias / ATR / Exact UTC Timestamp & Limit Expiry */}
                 <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 text-[11px] text-zinc-500">

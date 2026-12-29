@@ -34,6 +34,8 @@ export interface ConvictionInput {
   fairValueSigma?: number;
   rsiDivergenceBonus?: boolean;
   autoApprovePolicy?: AutoApprovePolicy;
+  /** Phase 1 opt-in: allow otherwise A+ setups with ATR ratio in (1.65, 2.2] without Cap B demotion (sized at 0.75x risk) */
+  allowHighAtrExpansion?: boolean;
 }
 
 export interface ConvictionResult {
@@ -82,6 +84,7 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
     fairValueSigma,
     rsiDivergenceBonus = false,
     autoApprovePolicy = "AUTO_A_PLUS_A",
+    allowHighAtrExpansion = false,
   } = input;
 
   const isCleanRangePlaybook =
@@ -291,6 +294,11 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
 
   const finalScore = Math.max(0, Math.min(100, Math.round(score)));
   const maxSafetyNetRR = isMicro1mPlaybook ? 3.25 : 2.55;
+  const highAtrOnlyCap =
+    atrVal > 1.65 &&
+    !(!isCleanRangePlaybook && counterHtf) &&
+    netRR <= maxSafetyNetRR &&
+    mentalState === "CALM";
   const safetyCapB =
     (!isCleanRangePlaybook && counterHtf) ||
     netRR > maxSafetyNetRR ||
@@ -306,6 +314,16 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
         gradeReasons: reasons,
       };
     }
+    const admitHighAtrExpansion =
+      allowHighAtrExpansion &&
+      highAtrOnlyCap &&
+      atrVal <= 2.2 &&
+      finalScore >= 80;
+    const admitHighAtrAPlus =
+      admitHighAtrExpansion ||
+      (autoApprovePolicy === "AUTO_A_PLUS_PLUS_HIGH_ATR" &&
+        highAtrOnlyCap &&
+        finalScore >= 80);
     const capReason =
       mentalState !== "CALM"
         ? `Cap B: Mental state ${mentalState} requires human review`
@@ -313,12 +331,16 @@ export function scoreTradeConviction(input: ConvictionInput): ConvictionResult {
           ? "Cap B: Counter-HTF requires human review"
           : netRR > maxSafetyNetRR
             ? `Cap B: Target > ${maxSafetyNetRR.toFixed(2)}R requires human review`
-            : "Cap B: Elevated ATR > 1.65x requires human review";
+            : admitHighAtrExpansion
+              ? `High-ATR expansion (${atrVal.toFixed(2)}x <= 2.20x) A+ admitted at 0.75x risk`
+              : admitHighAtrAPlus
+                ? "High-ATR >1.65x A+ rescued at half risk (AUTO_A_PLUS_PLUS_HIGH_ATR)"
+                : "Cap B: Elevated ATR > 1.65x requires human review";
     reasons.push(capReason);
     return {
       convictionScore: finalScore,
-      setupGrade: "B",
-      deskRecommendation: "HUMAN_REVIEW",
+      setupGrade: admitHighAtrAPlus ? "A+" : "B",
+      deskRecommendation: admitHighAtrAPlus ? "AUTO_APPROVE" : "HUMAN_REVIEW",
       gradeReasons: reasons,
     };
   }

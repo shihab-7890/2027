@@ -10,26 +10,33 @@ export interface BurstVisibilityDecision {
 export interface BurstHistoryEntry {
   timeMs: number;
   direction: Direction;
+  magnetKind: string;
   magnetPrice: number;
+  entryPrice: number;
   atr: number;
   visible: boolean;
   convictionScore: number;
+  setupGrade?: string;
   closedAsWin?: boolean;
 }
 
 export interface BurstLossZoneEntry {
   exitTimeMs: number;
   direction: Direction;
+  magnetKind: string;
   magnetPrice: number;
+  entryPrice: number;
   atr: number;
 }
 
 export interface AdaptiveBurstConfig {
   enabled: boolean;
+  v42BurstMode: boolean;
   burstWindowMinutes: number;
   maxVisiblePerHour: number;
   sameZoneAtrMult: number;
   sameZonePostLossCooldownMinutes: number;
+  postWinCooldownMinutes: number;
   nyLateMode: "ALL" | "A_PLUS_P1_SWEEP_ONLY" | "HARD_CUTOFF_16";
 }
 
@@ -38,6 +45,7 @@ export function resolveAdaptiveBurstConfig(
 ): AdaptiveBurstConfig {
   return {
     enabled: Boolean(overrides?.burstFilterEnabled),
+    v42BurstMode: Boolean(overrides?.v42BurstMode),
     burstWindowMinutes: Math.max(15, overrides?.burstWindowMinutes ?? 60),
     maxVisiblePerHour: Math.max(1, overrides?.maxVisiblePerHour ?? 2),
     sameZoneAtrMult: Math.max(0.1, overrides?.sameZoneAtrMult ?? 0.5),
@@ -45,6 +53,7 @@ export function resolveAdaptiveBurstConfig(
       15,
       overrides?.sameZonePostLossCooldownMinutes ?? 60
     ),
+    postWinCooldownMinutes: Math.max(0, overrides?.postWinCooldownMinOverride ?? 15),
     nyLateMode: overrides?.nyLateMode ?? "ALL",
   };
 }
@@ -106,6 +115,8 @@ export class BurstVisibilityFilter {
     direction: Direction;
     magnetPrice: number;
     atr: number;
+    magnetKind?: string;
+    entryPrice?: number;
   }): void {
     if (params.outcome === "WIN") {
       for (const entry of this.emittedSignals) {
@@ -128,7 +139,9 @@ export class BurstVisibilityFilter {
     this.recentLosses.push({
       exitTimeMs: params.exitTimeMs,
       direction: params.direction,
+      magnetKind: params.magnetKind ?? "",
       magnetPrice: params.magnetPrice,
+      entryPrice: params.entryPrice ?? params.magnetPrice,
       atr: Math.max(params.atr, 0.01),
     });
   }
@@ -173,40 +186,74 @@ export class BurstVisibilityFilter {
 
     const score = dossier.convictionScore ?? 0;
     const isStrongAPlus = dossier.setupGrade === "A+" && score >= 80;
+    const isP1Sweep =
+      dossier.playbookId === "TREND_VALUE_PULLBACK" &&
+      dossier.magnetSwept.startsWith("P1_SWEEP");
+    const isUpgradeOver = (prev: {
+      convictionScore: number;
+      magnetKind?: string;
+    }): boolean => {
+      if (!this.cfg.v42BurstMode) return isStrongAPlus;
+      if (!isStrongAPlus) return false;
+      const prevIsWeakKind =
+        (prev.magnetKind ?? "").includes("FVG") || (prev.magnetKind ?? "").includes("WICK");
+      const scoreJump = score >= prev.convictionScore + 8;
+      const kindUpgrade = isP1Sweep && prevIsWeakKind;
+      return scoreJump || kindUpgrade;
+    };
 
-    // 2. Rule A: Same-zone repeat within burst window (especially after a recent same-zone loss)
-    const recentSameZoneLoss = this.recentLosses.some((loss) =>
-      isSameMagnetZone({
+    const pushEntry = (visible: boolean) => {
+      this.emittedSignals.push({
+        timeMs: nowMs,
+        direction: dossier.direction,
+        magnetKind: dossier.magnetSwept,
+        magnetPrice: dossier.magnetPrice,
+        entryPrice: dossier.intendedEntry,
+        atr: safeAtr,
+        visible,
+        convictionScore: score,
+        setupGrade: dossier.setupGrade,
+      });
+    };
+
+    // 2. Rule A: Same-zone repeat within burst window (and entry proximity in v42BurstMode)
+    const matchingRecentLosses = this.recentLosses.filter((loss) => {
+      const refAtr = Math.max(safeAtr, loss.atr);
+      const sameMag = isSameMagnetZone({
         dirA: dossier.direction,
         priceA: dossier.magnetPrice,
         dirB: loss.direction,
         priceB: loss.magnetPrice,
-        atr: Math.max(safeAtr, loss.atr),
+        atr: refAtr,
         sameZoneAtrMult: this.cfg.sameZoneAtrMult,
-      })
-    );
-    const sameZonePrior = this.emittedSignals.filter(
-      (prev) =>
-        !prev.closedAsWin &&
-        isSameMagnetZone({
-          dirA: dossier.direction,
-          priceA: dossier.magnetPrice,
-          dirB: prev.direction,
-          priceB: prev.magnetPrice,
-          atr: Math.max(safeAtr, prev.atr),
-          sameZoneAtrMult: this.cfg.sameZoneAtrMult,
-        })
-    );
-
-    if (recentSameZoneLoss && !isStrongAPlus) {
-      this.emittedSignals.push({
-        timeMs: nowMs,
-        direction: dossier.direction,
-        magnetPrice: dossier.magnetPrice,
-        atr: safeAtr,
-        visible: false,
-        convictionScore: score,
       });
+      const sameEntry =
+        this.cfg.v42BurstMode &&
+        dossier.direction === loss.direction &&
+        Math.abs(dossier.intendedEntry - loss.entryPrice) <= 0.6 * refAtr;
+      return sameMag || sameEntry;
+    });
+    const sameZonePrior = this.emittedSignals.filter((prev) => {
+      if (prev.closedAsWin) return false;
+      const refAtr = Math.max(safeAtr, prev.atr);
+      const sameMag = isSameMagnetZone({
+        dirA: dossier.direction,
+        priceA: dossier.magnetPrice,
+        dirB: prev.direction,
+        priceB: prev.magnetPrice,
+        atr: refAtr,
+        sameZoneAtrMult: this.cfg.sameZoneAtrMult,
+      });
+      const sameEntry =
+        this.cfg.v42BurstMode &&
+        dossier.direction === prev.direction &&
+        Math.abs(dossier.intendedEntry - prev.entryPrice) <= 0.6 * refAtr &&
+        Math.abs(dossier.intendedEntry - prev.entryPrice) < 1.0 * refAtr;
+      return sameMag || sameEntry;
+    });
+
+    if (matchingRecentLosses.length > 0 && !isStrongAPlus) {
+      pushEntry(false);
       return {
         visibleOnChart: false,
         alertSuppressed: true,
@@ -215,21 +262,19 @@ export class BurstVisibilityFilter {
       };
     }
 
-    if (sameZonePrior.length >= 1 && !isStrongAPlus) {
-      this.emittedSignals.push({
-        timeMs: nowMs,
-        direction: dossier.direction,
-        magnetPrice: dossier.magnetPrice,
-        atr: safeAtr,
-        visible: false,
-        convictionScore: score,
-      });
-      return {
-        visibleOnChart: false,
-        alertSuppressed: true,
-        visibilityReason: "HIDDEN_SAME_ZONE_REPEAT",
-        detail: `Hidden choppy same-zone repeat within ${this.cfg.burstWindowMinutes}m`,
-      };
+    if (sameZonePrior.length >= 1) {
+      const highestPrior = sameZonePrior.reduce((best, p) =>
+        p.convictionScore > best.convictionScore ? p : best
+      );
+      if (!isUpgradeOver(highestPrior)) {
+        pushEntry(false);
+        return {
+          visibleOnChart: false,
+          alertSuppressed: true,
+          visibilityReason: "HIDDEN_SAME_ZONE_REPEAT",
+          detail: `Hidden choppy same-zone repeat within ${this.cfg.burstWindowMinutes}m`,
+        };
+      }
     }
 
     // 3. Rule B: Low-quality burst suppression ONLY when clustered with an unclosed/non-winning signal in rolling window
@@ -238,50 +283,45 @@ export class BurstVisibilityFilter {
     if (activeOrNonWinCluster.length >= 1) {
       const emaDist = dossier.psychologyContext?.ema20DistAtr ?? 0;
       const drPos = dossier.psychologyContext?.dealingRangePos ?? 0.5;
-      const isCleanP1Sweep =
-        dossier.playbookId === "TREND_VALUE_PULLBACK" &&
-        dossier.magnetSwept.startsWith("P1_SWEEP");
+      const isCleanP1Sweep = isP1Sweep;
       const isExtremeRangeSweep =
         dossier.playbookId === "RANGE_SWEEP_REVERSION" &&
         (drPos <= 0.25 || drPos >= 0.75);
+      const isMidRangeFade =
+        this.cfg.v42BurstMode &&
+        dossier.playbookId === "RANGE_SWEEP_REVERSION" &&
+        drPos >= 0.35 &&
+        drPos <= 0.65;
       const weakGradeB =
         (dossier.setupGrade === "B" || score < 68) &&
         !isCleanP1Sweep &&
         !isExtremeRangeSweep;
       const penalizedGradeA =
         dossier.setupGrade === "A" &&
-        (Boolean(dossier.softMagnetWarning) || emaDist > 1.25);
+        (Boolean(dossier.softMagnetWarning) ||
+          emaDist > 1.25 ||
+          (this.cfg.v42BurstMode &&
+            dossier.softMagnetWallR !== undefined &&
+            dossier.softMagnetWallR < 0.3));
 
-      if (weakGradeB || penalizedGradeA) {
-        this.emittedSignals.push({
-          timeMs: nowMs,
-          direction: dossier.direction,
-          magnetPrice: dossier.magnetPrice,
-          atr: safeAtr,
-          visible: false,
-          convictionScore: score,
-        });
+      if (weakGradeB || penalizedGradeA || isMidRangeFade) {
+        pushEntry(false);
         return {
           visibleOnChart: false,
           alertSuppressed: true,
           visibilityReason: "HIDDEN_LOW_QUALITY_BURST",
           detail: weakGradeB
             ? `Hidden low-quality burst (${dossier.setupGrade ?? "-"} ${score}/100) during active 60m cluster`
-            : `Hidden penalized Grade A burst (soft wall / EMA dist ${emaDist.toFixed(2)} ATR) during 60m cluster`,
+            : isMidRangeFade
+              ? `Hidden mid-range fade (DR ${(drPos * 100).toFixed(0)}%) during active 60m cluster`
+              : `Hidden penalized Grade A burst (soft wall / EMA dist ${emaDist.toFixed(2)} ATR) during 60m cluster`,
         };
       }
     }
 
     // 4. Rule C: Rolling hour visible signal cap
     if (visibleInWindow.length >= this.cfg.maxVisiblePerHour) {
-      this.emittedSignals.push({
-        timeMs: nowMs,
-        direction: dossier.direction,
-        magnetPrice: dossier.magnetPrice,
-        atr: safeAtr,
-        visible: false,
-        convictionScore: score,
-      });
+      pushEntry(false);
       return {
         visibleOnChart: false,
         alertSuppressed: true,
@@ -291,14 +331,7 @@ export class BurstVisibilityFilter {
     }
 
     // Kept visible & executable
-    this.emittedSignals.push({
-      timeMs: nowMs,
-      direction: dossier.direction,
-      magnetPrice: dossier.magnetPrice,
-      atr: safeAtr,
-      visible: true,
-      convictionScore: score,
-    });
+    pushEntry(true);
     return {
       visibleOnChart: true,
       alertSuppressed: false,

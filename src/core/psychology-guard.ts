@@ -46,6 +46,7 @@ export interface PsychologyEvalInput {
   fridayCutoffUtcHour?: number;
   magnetPrice?: number;
   sameZonePostLossCooldownMinutes?: number;
+  maxAdrConsumptionOverride?: number;
 }
 
 function getUtcDayKey(ms: number): number {
@@ -102,8 +103,44 @@ export class DeskPsychologyTracker {
     exitTimeMs: number,
     outcome: "WIN" | "LOSS" | "BREAKEVEN",
     netR: number,
-    context?: { magnetPrice?: number; direction?: Direction; atr?: number }
+    context?: {
+      magnetPrice?: number;
+      direction?: Direction;
+      atr?: number;
+      entryTimeMs?: number;
+      useEntryDayKeyRisk?: boolean;
+    }
   ): void {
+    const useEntryDay =
+      Boolean(context?.useEntryDayKeyRisk) &&
+      context?.entryTimeMs !== undefined &&
+      Number.isFinite(context.entryTimeMs);
+    if (useEntryDay) {
+      const entryDayKey = getUtcDayKey(context!.entryTimeMs!);
+      const exitDayKey = getUtcDayKey(exitTimeMs);
+      this.ensureDaySync(exitTimeMs);
+      // Cooldown timer still runs from real exitTimeMs
+      this.lastClosedOutcome = outcome;
+      this.lastClosedTimeMs = exitTimeMs;
+      // Realized PnL & consecutive loss streak only charge the trade's ENTRY day
+      if (entryDayKey === this.currentDayKey) {
+        this.dailyPnlR = Number((this.dailyPnlR + netR).toFixed(4));
+        if (outcome === "LOSS") {
+          this.consecutiveLosses += 1;
+        } else if (outcome === "WIN") {
+          this.consecutiveLosses = 0;
+        }
+      } else if (exitDayKey > entryDayKey) {
+        // Overnight close: do NOT charge next morning's dailyPnlR or tilt streak
+      }
+      if (outcome === "LOSS" && context?.magnetPrice !== undefined) {
+        this.lastLossMagnetPrice = context.magnetPrice;
+        this.lastLossDirection = context.direction ?? null;
+        this.lastLossAtr = context.atr ?? null;
+      }
+      return;
+    }
+
     this.ensureDaySync(exitTimeMs);
     this.dailyPnlR = Number((this.dailyPnlR + netR).toFixed(4));
     this.lastClosedOutcome = outcome;
@@ -304,10 +341,12 @@ export class DeskPsychologyTracker {
       }
 
       // 8. ADR(10) exhaustion anti-FOMO
-      if (adrUsedPct > cfg.maxAdrConsumptionBeforeEntry) {
+      const effectiveMaxAdr =
+        input.maxAdrConsumptionOverride ?? cfg.maxAdrConsumptionBeforeEntry;
+      if (adrUsedPct > effectiveMaxAdr) {
         fail(
           "PSYCH_ADR_EXHAUSTED_FOMO",
-          `Intraday move ${(adrUsedPct * 100).toFixed(0)}% of ADR(10) > ${(cfg.maxAdrConsumptionBeforeEntry * 100).toFixed(0)}% limit`
+          `Intraday move ${(adrUsedPct * 100).toFixed(0)}% of ADR(10) > ${(effectiveMaxAdr * 100).toFixed(0)}% limit`
         );
       } else {
         checksPassed.push("ADR_HEADROOM_OK");

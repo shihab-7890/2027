@@ -1,0 +1,78 @@
+{
+  "phase": "PHASE_05_ACCURACY_FIRST_FINAL_VALIDATION",
+  "registeredAt": "2026-12-30T20:36:00Z",
+  "status": "FINAL_PLANNED_RESEARCH_PHASE",
+  "note": "Pre-registered strictly BEFORE executing D1-D4 experiments. Zero parameter sweeps, zero threshold re-tuning after inspecting outcomes, zero additional sub-phases.",
+  "dataset": {
+    "path": "data/phase02b-candles.sqlite",
+    "instrument": "XAUUSD",
+    "windows": [
+      { "id": "2024", "startIso": "2024-01-01", "endIso": "2024-12-31", "role": "PREVIOUSLY_EXAMINED_TRAIN_AND_WALKFORWARD" },
+      { "id": "2025_H1", "startIso": "2025-01-01", "endIso": "2025-06-30", "role": "PREVIOUSLY_EXAMINED_WALKFORWARD" },
+      { "id": "2026", "startIso": "2026-01-01", "endIso": "2026-12-29", "role": "PREVIOUSLY_EXAMINED_FINAL_PERIOD" }
+    ],
+    "holdoutDisclosure": "2024, 2025_H1, and 2026 have all been previously examined in Phases 01-04. They are NOT untouched blind holdouts. Genuine unseen validation begins after 2026-12-30 and is marked PENDING_UNSEEN_VALIDATION.",
+    "btcusdPolicy": "BTCUSD remains strictly isolated from XAUUSD accuracy research."
+  },
+  "costPresets": ["RAW_ECN", "MODERATE_LIVE", "FINAGE_STRESS"],
+  "preservedReferences": ["B0 (V4_5_COMPOUNDER)", "B7 (V5_MARKET_INTELLIGENCE)", "C1 (C1_SELECTIVE_LIQUIDITY)"],
+  "calibrationMethod": {
+    "name": "CHRONOLOGICAL_EXPANDING_EMPIRICAL_BAYES_SHRINKAGE",
+    "minGlobalHistory": 30,
+    "minBucketHistory": 15,
+    "shrinkagePseudocount": 20,
+    "dampingWeight": 0.5,
+    "probClamp": [0.15, 0.85],
+    "strictExitTimeGuard": "Only trades with exitTimeMs <= decisionTimeMs contribute (zero unresolved trade leakage).",
+    "doubleCountCostGuard": "Expected net value uses historical closed net avgWinR and net avgLossR (transaction costs already embedded once).",
+    "features": [
+      "playbookId",
+      "direction (used explicitly in D3)",
+      "convictionBand",
+      "liquidityQuality",
+      "locationQuality",
+      "wallClearance",
+      "costToRiskBand"
+    ],
+    "reliabilityBands": ["<0.40", "0.40-0.45", "0.45-0.50", "0.50-0.55", "0.55-0.60", ">=0.60"]
+  },
+  "experiments": [
+    {
+      "id": "D1",
+      "name": "C1_CALIBRATION_RANKING_ONLY",
+      "foundation": "C1_SELECTIVE_LIQUIDITY",
+      "admissionRule": "NONE — unchanged C1 trade admission. Must reproduce C1 execution trade-for-trade.",
+      "directionalCalibration": false
+    },
+    {
+      "id": "D2",
+      "name": "C1_PROB_AND_EXP_ADMISSION",
+      "foundation": "C1_SELECTIVE_LIQUIDITY",
+      "admissionRule": "When global closed history >= 30 and calibration is reliable: admit ONLY if calibratedProbability >= expandingBaseRate AND expectedNetValueR > 0. Cold-start INSUFFICIENT_HISTORY trades pass through unchanged.",
+      "directionalCalibration": false
+    },
+    {
+      "id": "D3",
+      "name": "D2_DIRECTIONAL_SHRINKAGE_CALIBRATION",
+      "foundation": "C1_SELECTIVE_LIQUIDITY",
+      "admissionRule": "Identical to D2, adding playbook x direction hierarchical shrinkage (playbook:direction -> playbook -> global, pseudocount K=20).",
+      "directionalCalibration": true
+    },
+    {
+      "id": "D4",
+      "name": "BEST_DEV_PLUS_SHORT_BREAKOUT_SHADOW",
+      "foundation": "Best eligible among D1/D2/D3 + fixed independent C2 SHORT-only breakout hypothesis (shadow research only, NEVER promoted on same historical data).",
+      "admissionRule": "Chronological arbitration (maxDailyTrades=4, maxOpen=1) using fixed pre-registered C2 SHORT rules.",
+      "researchOnlyShadow": true
+    }
+  ],
+  "forbidden": [
+    "No repeating rejected Phase 03/04 experiments (broad B1 routing, B3 E1, B4 E2, B5 S1, B6 reentry, unfiltered C2, C3 BTC momentum)",
+    "No shrinking TP or widening SL to inflate win rate",
+    "No increasing risk per trade",
+    "No post-hoc disabling of BUY signals",
+    "No promoting SHORT-only breakout on previously examined data",
+    "No synthetic demo fallback in user-facing historical testing",
+    "No parameter sweeps or V6.1/V6.2 follow-up phases"
+  ]
+}

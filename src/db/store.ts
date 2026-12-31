@@ -2,28 +2,31 @@ import Database from "better-sqlite3";
 import fs from "node:fs";
 import path from "node:path";
 import { scoreTradeConviction } from "../core/conviction";
-import type {
-  AutoApprovePolicy,
-  Candle,
-  ExitReason,
-  HumanDecision,
-  Instrument,
-  SignalPhysicsAudit,
-  TradeDossier,
-  TradeOutcome,
+import {
+  MtdDrawdownLadder,
+  classifyTradeRiskTier,
+} from "../core/portfolio-risk";
+import {
+  TF_MS,
+  type AutoApprovePolicy,
+  type Candle,
+  type ExitReason,
+  type HumanDecision,
+  type Instrument,
+  type SignalPhysicsAudit,
+  type TradeDossier,
+  type TradeOutcome,
 } from "../core/types";
 import type { Mt5ShadowFillRecord, ParsedShadowFillInput } from "../core/trade-thesis";
 import {
   checkPreExitDecisionLock,
   computeHumanVetoScorecard,
-  computeMtdLadderMultiplier,
   type HumanVetoEntry,
   type HumanVetoScorecard,
   type LiveFillRecord,
   type LiveFillStatus,
   type ParsedLiveFillInput,
 } from "../core/phase4-reconciliation";
-import { getNewYorkLocalTime } from "../core/sim-helpers";
 
 export interface StoredSignalOutcome {
   simStatus: SignalPhysicsAudit["simStatus"];
@@ -456,7 +459,12 @@ export class ThinDeskStore {
     });
   }
 
-  updateDecision(id: string, decision: HumanDecision, note?: string): TradeDossier | null {
+  updateDecision(
+    id: string,
+    decision: HumanDecision,
+    note?: string,
+    decidedAtMs?: number
+  ): TradeDossier | null {
     const existing = this.getDossierById(id);
     if (!existing) return null;
     // Never clobber an already settled trade back to OPEN/SKIPPED
@@ -464,7 +472,8 @@ export class ThinDeskStore {
       return existing;
     }
 
-    const now = Date.now();
+    const ts =
+      typeof decidedAtMs === "number" && Number.isFinite(decidedAtMs) ? decidedAtMs : Date.now();
     const outcome: TradeOutcome = decision === "VETOED" ? "SKIPPED" : "OPEN";
     this.db
       .prepare(
@@ -472,7 +481,7 @@ export class ThinDeskStore {
          SET decision = ?, decision_note = ?, decided_at = ?, outcome = ?
          WHERE id = ?`
       )
-      .run(decision, note ?? null, now, outcome, id);
+      .run(decision, note ?? null, ts, outcome, id);
     return this.getDossierById(id);
   }
 
@@ -577,12 +586,20 @@ export class ThinDeskStore {
             existing.riskTier === "HIGH_VOL_A_PLUS" ||
             (grade === "A+" && (score ?? 0) >= 80))));
 
+    const causalDecisionMs =
+      Number.isFinite(existing.triggerCandleTime) && existing.triggerTimeframe in TF_MS
+        ? existing.triggerCandleTime + TF_MS[existing.triggerTimeframe]
+        : Date.now();
+
     if (canAutoApprove) {
       const note = `Auto-Approved (Grade ${grade} • Score ${score}/100)`;
       if (existing.decision === "APPROVED" && existing.decisionNote === note) {
         return { dossier: existing, changed: false };
       }
-      return { dossier: this.updateDecision(id, "APPROVED", note), changed: true };
+      return {
+        dossier: this.updateDecision(id, "APPROVED", note, causalDecisionMs),
+        changed: true,
+      };
     }
 
     if (rec === "AUTO_VETO") {
@@ -590,7 +607,10 @@ export class ThinDeskStore {
       if (existing.decision === "VETOED" && existing.decisionNote === note) {
         return { dossier: existing, changed: false };
       }
-      return { dossier: this.updateDecision(id, "VETOED", note), changed: true };
+      return {
+        dossier: this.updateDecision(id, "VETOED", note, causalDecisionMs),
+        changed: true,
+      };
     }
 
     return { dossier: existing, changed: false };
@@ -894,42 +914,107 @@ export class ThinDeskStore {
     return computeHumanVetoScorecard(entries);
   }
 
-  getMtdPnlSummary(refMs = Date.now()): {
+  getMtdPnlSummary(
+    refMs = Date.now(),
+    options?: { highVolAtrRiskMult?: number; liveOnly?: boolean }
+  ): {
     mtdPnlR: number;
+    rawMtdPnlR: number;
+    mtdMonthUtc: string;
     mtdLadderMult: 1 | 0.75 | 0.5 | 0.25;
     mtdLadderTier: string;
+    closedTradesCount: number;
+    basis: "LIVE_MANUAL_ONLY" | "COMBINED_APPROVED_UTC_EXIT";
   } {
-    const currentEtMonth = getNewYorkLocalTime(refMs).dateIso.slice(0, 7);
+    const mtdMonthUtc = new Date(refMs).toISOString().slice(0, 7);
+    const highVolMult = options?.highVolAtrRiskMult ?? 0.75;
+    const liveOnly = options?.liveOnly === true;
+
     const rows = this.db
       .prepare(
-        `SELECT created_at, decision, outcome, realized_r, sim_status, sim_net_r, sim_overlap_skipped
-         FROM dossiers
-         WHERE decision = 'APPROVED'
-           AND (outcome IN ('WIN','LOSS','BREAKEVEN') OR (sim_status IN ('WIN','LOSS','BREAKEVEN') AND COALESCE(sim_overlap_skipped, 0) = 0))`
+        liveOnly
+          ? `SELECT created_at, decided_at, sim_exit_time, decision, outcome, realized_r, sim_status, sim_net_r, sim_overlap_skipped, payload_json
+             FROM dossiers
+             WHERE decision = 'APPROVED'
+               AND outcome IN ('WIN','LOSS','BREAKEVEN')`
+          : `SELECT created_at, decided_at, sim_exit_time, decision, outcome, realized_r, sim_status, sim_net_r, sim_overlap_skipped, payload_json
+             FROM dossiers
+             WHERE decision = 'APPROVED'
+               AND (outcome IN ('WIN','LOSS','BREAKEVEN') OR (sim_status IN ('WIN','LOSS','BREAKEVEN') AND COALESCE(sim_overlap_skipped, 0) = 0))`
       )
       .all() as {
       created_at: number;
+      decided_at: number | null;
+      sim_exit_time: number | null;
       decision: HumanDecision;
       outcome: TradeOutcome;
       realized_r: number | null;
       sim_status: string | null;
       sim_net_r: number | null;
       sim_overlap_skipped: number | null;
+      payload_json: string;
     }[];
 
-    let mtdPnlR = 0;
+    const exitEvents: { exitMs: number; rawR: number; weight: number }[] = [];
     for (const r of rows) {
-      const entryMonth = getNewYorkLocalTime(r.created_at).dateIso.slice(0, 7);
-      if (entryMonth !== currentEtMonth) continue;
-      if (r.outcome === "WIN" || r.outcome === "LOSS" || r.outcome === "BREAKEVEN") {
-        mtdPnlR += r.realized_r ?? 0;
-      } else {
-        mtdPnlR += r.sim_net_r ?? 0;
+      const exitMs = r.sim_exit_time ?? r.decided_at ?? r.created_at;
+      const exitMonthUtc = new Date(exitMs).toISOString().slice(0, 7);
+      if (exitMonthUtc !== mtdMonthUtc) continue;
+      const isManual =
+        r.outcome === "WIN" || r.outcome === "LOSS" || r.outcome === "BREAKEVEN";
+      const rawR = isManual ? r.realized_r ?? 0 : r.sim_net_r ?? 0;
+
+      let weight = 1;
+      try {
+        const parsed = JSON.parse(r.payload_json) as TradeDossier;
+        const tier =
+          parsed && typeof parsed.magnetSwept === "string"
+            ? classifyTradeRiskTier(parsed)
+            : parsed?.riskTier;
+        if (tier === "HIGH_VOL_A_PLUS" || (parsed?.atrRatio ?? 1) > 1.65) {
+          weight = highVolMult;
+        }
+      } catch {
+        // Ignore malformed legacy payload_json; default to 1.0x weight
       }
+      exitEvents.push({ exitMs, rawR, weight });
     }
-    const rounded = Number(mtdPnlR.toFixed(2));
-    const ladder = computeMtdLadderMultiplier(rounded);
-    return { mtdPnlR: rounded, mtdLadderMult: ladder.mult, mtdLadderTier: ladder.tier };
+
+    exitEvents.sort((a, b) => a.exitMs - b.exitMs);
+    const ladder = new MtdDrawdownLadder();
+    let rawSum = 0;
+    for (const ev of exitEvents) {
+      rawSum += ev.rawR;
+      const weightedR = ev.rawR * ev.weight;
+      ladder.recordClosedTrade(ev.exitMs, weightedR);
+    }
+    const snapshot = ladder.getRiskMultiplier(refMs);
+    const mult: 1 | 0.75 | 0.5 | 0.25 =
+      snapshot.mult >= 1
+        ? 1
+        : snapshot.mult >= 0.75
+          ? 0.75
+          : snapshot.mult >= 0.5
+            ? 0.5
+            : 0.25;
+    const tier =
+      mult === 1
+        ? "FULL_1_00X"
+        : mult === 0.75
+          ? "SOFT_0_75X"
+          : mult === 0.5
+            ? "HALF_0_50X"
+            : "FLOOR_0_25X";
+
+    return {
+      mtdPnlR: Number(snapshot.mtdR.toFixed(2)),
+      rawMtdPnlR: Number(rawSum.toFixed(2)),
+      mtdMonthUtc,
+      mtdLadderMult: mult,
+      mtdLadderTier: tier,
+      closedTradesCount: exitEvents.length,
+      basis: liveOnly ? "LIVE_MANUAL_ONLY" : "COMBINED_APPROVED_UTC_EXIT",
+    };
   }
 
   listMt5ShadowFills(limit = 500): Mt5ShadowFillRecord[] {

@@ -152,7 +152,9 @@ export type PlaybookId =
   | "RANGE_SWEEP_REVERSION"
   | "P2_SESSION_BOS_RETEST"
   | "M1_TREND_MICRO_PULLBACK"
-  | "M1_RANGE_SWEEP_RECLAIM";
+  | "M1_RANGE_SWEEP_RECLAIM"
+  | "BREAKOUT_RETEST_CONTINUATION"
+  | "BTC_STRUCTURE_MOMENTUM";
 
 export type ExecutionRegime =
   | "TREND_BULL"
@@ -289,6 +291,20 @@ export interface TradeDossier {
   wideStopRecovered?: boolean;
   bodyRatio?: number;
   missing1mLast60m?: number;
+  /** --- Phase 03 Opt-In Market Intelligence Explanation (strictly optional; undefined on frozen profiles) --- */
+  phase3Decision?: Phase3DecisionExplanation;
+  /** --- Phase 04 Opt-In Signal Explanation (strictly optional; undefined on frozen profiles) --- */
+  phase4Explanation?: Phase4SignalExplanation;
+  /** --- Phase 05 Opt-In Accuracy & Calibration Metadata (strictly optional) --- */
+  phase5Calibration?: {
+    reliability: "RELIABLE" | "INSUFFICIENT_HISTORY";
+    calibratedProbability: number | null;
+    baseRate: number | null;
+    expectedNetValueR: number | null;
+    sampleSize: number;
+    qualityIndex: number;
+    note: string;
+  };
 }
 
 export interface ModeProfile {
@@ -324,7 +340,12 @@ export type ScalpModel =
   | "V4_5_PHASE1_A_PLUS_ONLY"
   | "V4_5_COMPOUNDER"
   | "V4_5_ALL_WEATHER"
-  | "V5_MICRO_SCALP_1M";
+  | "V5_MICRO_SCALP_1M"
+  | "V5_MARKET_INTELLIGENCE"
+  | "C1_SELECTIVE_LIQUIDITY"
+  | "BREAKOUT_RETEST_CONTINUATION"
+  | "BTC_STRUCTURE_MOMENTUM"
+  | "V6_ACCURACY_FIRST";
 
 export type HtfTideMode = "OFF" | "ASYMMETRIC_BEAR_ONLY" | "SYMMETRIC";
 export type HtfTideDirection = "BULL_TIDE" | "BEAR_TIDE" | "NEUTRAL_TIDE";
@@ -568,6 +589,122 @@ export interface StrategyExperimentConfig {
   enableMacroNewsBlackout?: boolean;
   /** Override daily trade count cap for V4 / V4.5 profiles (2 | 3 | 4; default 4 on frozen baseline) */
   maxDailyTrades?: number;
+  /** --- PHASE 03 Opt-In Trading Intelligence, Market Behaviour & Entry Precision (default OFF) --- */
+  /** Shadow records market behaviour without blocking; ROUTING enforces playbook compatibility */
+  marketBehaviourMode?: "OFF" | "SHADOW" | "ROUTING";
+  /** Shadow records liquidity trap lifecycle; STRICT blocks all playbooks; RANGE_ONLY_STRICT blocks ONLY RANGE_SWEEP_REVERSION */
+  liquidityTrapMode?: "OFF" | "SHADOW" | "STRICT" | "RANGE_ONLY_STRICT";
+  /** Entry timing mode: LEGACY (unchanged), CONFIRMED_E1 (causal micro confirmation + 1-bar wait), RETEST_E2 (passive limit retest) */
+  entryTimingMode?: "LEGACY" | "CONFIRMED_E1" | "RETEST_E2";
+  /** Structural invalidation stop placement (beyond confirmed swing / sweep extreme + volatility buffer, TP never shrunk) */
+  structuralStopMode?: "LEGACY" | "STRUCTURAL_S1";
+  /** Structural repeated-entry control (opportunity ID ledger; pending/vetoed trades never mutate state) */
+  reentryControlMode?: "OFF" | "STRUCTURAL";
+}
+
+export type MarketBehaviourState =
+  | "FRESH_TREND"
+  | "HEALTHY_CONTINUATION"
+  | "MATURE_EXTENDED"
+  | "WEAKENING_TREND"
+  | "BALANCED_RANGE"
+  | "VOLATILITY_COMPRESSION"
+  | "DIRECTIONAL_EXPANSION"
+  | "FAILED_BREAKOUT"
+  | "TRANSITIONAL_CONFLICT";
+
+export interface MarketBehaviourEvidence {
+  swingStructure: "HH_HL" | "LH_LL" | "MIXED" | "FLAT";
+  bosDirection: Direction | null;
+  chochDirection: Direction | null;
+  displacementAtr: number;
+  atrNormalizedMove: number;
+  bodyToWickRatio: number;
+  consecutiveStrengthBars: number;
+  barOverlapRatio: number;
+  pullbackDepthRatio: number;
+  structuralDistAtr: number;
+  directionalEfficiency: number;
+  impulseToPullbackRatio: number;
+}
+
+export interface MarketBehaviourReport {
+  state: MarketBehaviourState;
+  direction: Direction | null;
+  reason: string;
+  evidence: MarketBehaviourEvidence;
+}
+
+export type LiquidityEventState =
+  | "FRESH_LEVEL"
+  | "TESTED"
+  | "PENETRATED"
+  | "RECLAIMED_SWEEP"
+  | "FAILED_BREAKOUT"
+  | "ACCEPTED_BREAKOUT"
+  | "CONSUMED"
+  | "WEAK_REJECTION"
+  | "STRONG_REJECTION";
+
+export interface LiquidityTrapAssessment {
+  levelLabel: string;
+  levelPrice: number;
+  levelState: LiquidityEventState;
+  rejectionQuality: "STRONG_REJECTION" | "WEAK_REJECTION" | "NEUTRAL";
+  priorTestsCount: number;
+  closesBeyondCount: number;
+  penetrationDepthAtr: number;
+  reclaimedInside: boolean;
+  opposingFreshWallNetR: number | null;
+  allowed: boolean;
+  reason: string;
+}
+
+export type ReentryClassification =
+  | "GENUINE_NEW_OPPORTUNITY"
+  | "DUPLICATE_SIGNAL"
+  | "SAME_FAILED_THESIS"
+  | "FRESH_CONTINUATION"
+  | "NEW_CONFIRMED_REVERSAL"
+  | "NEW_INDEPENDENT_LIQUIDITY_EVENT";
+
+export interface Phase3DecisionExplanation {
+  marketBehaviour: MarketBehaviourState;
+  marketBehaviourReason: string;
+  playbook: PlaybookId;
+  liquidityEvent: string;
+  liquidityState: LiquidityEventState;
+  rejectionQuality: "STRONG_REJECTION" | "WEAK_REJECTION" | "NEUTRAL";
+  entryConfirmation: string;
+  structuralInvalidation: string;
+  targetJustification: string;
+  opposingWallDistNetR: number | null;
+  executionCostUsd: number;
+  netRR: number;
+  reentryClassification: ReentryClassification;
+  opportunityId?: string;
+  outcome: "APPROVED" | "REJECTED";
+  reason: string;
+}
+
+export interface Phase4SignalExplanation {
+  instrument: Instrument;
+  direction: Direction;
+  playbook: PlaybookId;
+  structuralContext: string;
+  keyLevelLabel: string;
+  keyLevelPrice: number;
+  breakoutOrMomentumEvidence: string;
+  retestEvidence: string | null;
+  entryPrice: number;
+  stopLoss: number;
+  takeProfit: number;
+  netRR: number;
+  estimatedCostUsd: number;
+  executionMode?: "SPOT" | "PERP" | "CFD_FX";
+  fundingModeledBps8h?: number;
+  invalidationReason: string | null;
+  approvalStatus: "APPROVED" | "REJECTED" | "BLOCKED_PORTFOLIO" | "BLOCKED_DAILY_CAP" | "INVALIDATED" | "EXPIRED";
 }
 
 export interface EngineSnapshot {
@@ -723,6 +860,8 @@ export interface CandidateAuditRecord {
   playbookId?: PlaybookId;
   metrics?: CandidateAuditMetrics;
   dossierId?: string;
+  phase3Decision?: Phase3DecisionExplanation;
+  phase4Explanation?: Phase4SignalExplanation;
 }
 
 export interface SignalPhysicsAudit {

@@ -1,0 +1,1095 @@
+{
+  "phase": "PHASE_01_FORENSIC_AUDIT",
+  "diagnosticOnly": true,
+  "generatedAtIso": "2026-12-30T14:37:57.823Z",
+  "nodeVersion": "v22.24.0",
+  "gitStatus": "NOT_A_GIT_REPOSITORY",
+  "referenceBaseline": "V4_5_COMPOUNDER",
+  "uiDefaults": {
+    "scalpVariant": "V4_5_COMPOUNDER",
+    "costPreset": "RAW_ECN",
+    "enableMacroNewsBlackout": true,
+    "maxDailyTrades": 4,
+    "autoApprovePolicy": "AUTO_A_PLUS_PLUS_HIGH_ATR",
+    "markersFilter": "APPROVED_ONLY"
+  },
+  "missingStrategiesMentionedInBrief": [
+    "V4_7_ACCURACY_STRUCT (NOT_FOUND_IN_REPO)",
+    "V4_7_ACCURACY_SNIPER (NOT_FOUND_IN_REPO)"
+  ],
+  "datasetAvailability": {
+    "present": [
+      "data/audit/phase3-ckpt/p3_12m_compounder_RAW_ECN.json (430 trades, XAUUSD 2026 Jan-Dec)",
+      "data/audit/phase3-ckpt/p3_12m_v4_legacy_RAW_ECN.json (589 trades, XAUUSD 2026 Jan-Dec)",
+      "data/audit/phase3-ckpt/p3_12m_all_weather_RAW_ECN.json & FINAGE_STRESS (211 trades)",
+      "data/audit/phase3-ckpt/p3_12m_donchian20_RAW_ECN.json (308 trades)",
+      "data/audit/phase1-ckpt/*.json (23 checkpoints, XAUUSD 2026 DEV 8M Jan-Apr + Sep-Dec)",
+      "data/audit/phase2-ckpt/*.json (12 checkpoints incl. B_SWING_RAW 30 trades)",
+      "data/audit/v44-parts/*.json & xauusd-candidates-2026.csv (301 enriched trades, 7M ex-Apr)",
+      "data/audit/phase1/2/3/5-results.json, v44-ablation-results.json, v51-ablation-results.json",
+      "data/news-blackouts.json (32 verified 2026 US macro events)"
+    ],
+    "unavailableInWorkspace": [
+      "data/v42-2026-cache.sqlite (raw 1m XAUUSD SQLite cache NOT present)",
+      "data/xauusd_1m.jsonl.gz (NOT present)",
+      "data/btcusd_1m.jsonl.gz (NOT present)",
+      "2024 XAUUSD dataset (NOT present)",
+      "2025 H1 XAUUSD dataset (NOT present)",
+      "Real BTCUSD historical dataset (NOT present)"
+    ],
+    "holdoutAccessNote": "2026-05..2026-08 was formerly a blind holdout and was already opened in Phase 3 (docs/PHASE3_BLIND_HOLDOUT_REPORT.md). No untouched holdout remains inside available 2026 data; 2026-01..04 + 2026-09..12 (DEV_8M) are reported separately from 2026-05..08 (PREV_HOLDOUT_MAY_AUG)."
+  },
+  "verificationRuns": {
+    "npmRunLint": "PASS (tsc --noEmit exit 0)",
+    "npmRunVerify": "PASS (19/19 checks in 73941 ms)",
+    "unitTestsDefault": "80/81 PASS, 1 FAIL (tests/phase1-accuracy-heap.test.ts:461 heap delta 20.78 MB >= 15 MB without --expose-gc)",
+    "unitTestsWithExposeGc": "81/81 PASS (tests/phase1-accuracy-heap.test.ts 8/8 PASS with node --expose-gc)"
+  },
+  "costModels": {
+    "defaultCosts": {
+      "XAUUSD": {
+        "spread": 0.3,
+        "commissionPerUnit": 0.07,
+        "slippagePerSide": 0.1,
+        "tickSize": 0.01,
+        "minStep": 1
+      },
+      "BTCUSD": {
+        "spread": 12,
+        "commissionPerUnit": 0,
+        "slippagePerSide": 0,
+        "feePctPerSide": 0.0006,
+        "makerFeePctPerSide": 0.0002,
+        "slippagePctPerSide": 0.0003,
+        "tickSize": 0.01,
+        "minStep": 0.0001
+      }
+    },
+    "xauCostPresets": {
+      "RAW_ECN": {
+        "spread": 0.14,
+        "commissionPerUnit": 0.07,
+        "slippagePerSide": 0.02,
+        "tickSize": 0.01,
+        "minStep": 1
+      },
+      "MODERATE_LIVE": {
+        "spread": 0.23,
+        "commissionPerUnit": 0.07,
+        "slippagePerSide": 0.05,
+        "tickSize": 0.01,
+        "minStep": 1
+      },
+      "FINAGE_STRESS": {
+        "spread": 0.3,
+        "commissionPerUnit": 0.07,
+        "slippagePerSide": 0.1,
+        "tickSize": 0.01,
+        "minStep": 1
+      }
+    }
+  },
+  "productionProfiles": {
+    "XAUUSD:SCALP": {
+      "key": "XAUUSD:SCALP",
+      "instrument": "XAUUSD",
+      "mode": "SCALP",
+      "status": "V4_VALIDATED",
+      "badgeLabel": "V4 HIGH-WR",
+      "holdoutVerified": false,
+      "summary": "v4 Pruned Multi-Playbook (15m→5m): P1 Trend Value Pullback + P3 Range Sweep Reversion, MARKET next-open, 1.25R target, minBarCompleteness 0.80, soft magnet warning & Desk Psychology v4. Verified on real Finage cache: DEV 32t 65.6% WR +0.507R (PF 2.47) / OOS 11t 72.7% WR +0.632R (PF 3.32) at 1.0x & 1.5x.",
+      "overrides": {
+        "scalpModel": "V4_MULTI_PLAYBOOK_5M",
+        "enabledPlaybooks": [
+          "TREND_VALUE_PULLBACK",
+          "RANGE_SWEEP_REVERSION"
+        ],
+        "entryModel": "MARKET_NEXT_OPEN",
+        "targetNetRR": 1.25,
+        "minBarCompleteness": 0.8,
+        "softOpposingMagnetHandling": true,
+        "enablePsychologyGuards": true,
+        "allowMagnetFrontRun": true,
+        "fridayCutoffUtcHour": 17
+      }
+    },
+    "XAUUSD:SWING": {
+      "key": "XAUUSD:SWING",
+      "instrument": "XAUUSD",
+      "mode": "SWING",
+      "status": "CAUTIOUS_PAPER",
+      "badgeLabel": "V4 PAPER",
+      "holdoutVerified": false,
+      "summary": "v4 Pruned Multi-Playbook (1h→15m): P3 Range Sweep Reversion, HYBRID_CHASE_CAP (35% limit on >1.5 ATR impulse), 1.60R target, minBarCompleteness 0.80 & Desk Psychology v4. DEV 9t 66.7% WR +0.738R (PF 3.21); marked V4 PAPER due to 1-trade OOS holiday sample (100% WR +1.689R).",
+      "overrides": {
+        "scalpModel": "V4_MULTI_PLAYBOOK_15M",
+        "enabledPlaybooks": [
+          "RANGE_SWEEP_REVERSION"
+        ],
+        "entryModel": "HYBRID_CHASE_CAP",
+        "hybridImpulseAtrThreshold": 1.5,
+        "limitExpiryTriggerBars": 2,
+        "targetNetRR": 1.6,
+        "minBarCompleteness": 0.8,
+        "softOpposingMagnetHandling": true,
+        "enablePsychologyGuards": true,
+        "allowMagnetFrontRun": true,
+        "fridayCutoffUtcHour": 17
+      }
+    },
+    "BTCUSD:SCALP": {
+      "key": "BTCUSD:SCALP",
+      "instrument": "BTCUSD",
+      "mode": "SCALP",
+      "status": "EXPERIMENTAL_PAPER",
+      "badgeLabel": "V4 LAB",
+      "holdoutVerified": false,
+      "summary": "v4 Pruned Multi-Playbook (15m→5m): P1 Trend Pullback + P2 Session BOS (P3 Range Sweep pruned: 33.3% WR -1.30R), HYBRID_CHASE_CAP, 1.35R target, minBarCompleteness 0.80 & Desk Psychology v4. Real Finage 23.8d cache: DEV 13t 46.1% WR +0.086R (1.0x) / 5t 80.0% WR (1.5x); OOS failed 0W/3L (-3.00R) — kept in V4 LAB pending deeper 90d BTC history.",
+      "overrides": {
+        "scalpModel": "V4_MULTI_PLAYBOOK_5M",
+        "enabledPlaybooks": [
+          "TREND_VALUE_PULLBACK",
+          "SESSION_BOS_CONTINUATION"
+        ],
+        "entryModel": "HYBRID_CHASE_CAP",
+        "hybridImpulseAtrThreshold": 1.5,
+        "limitExpiryTriggerBars": 2,
+        "targetNetRR": 1.35,
+        "minBarCompleteness": 0.8,
+        "softOpposingMagnetHandling": true,
+        "enablePsychologyGuards": true,
+        "allowMagnetFrontRun": true,
+        "fridayCutoffUtcHour": 17
+      }
+    },
+    "BTCUSD:SWING": {
+      "key": "BTCUSD:SWING",
+      "instrument": "BTCUSD",
+      "mode": "SWING",
+      "status": "EXPERIMENTAL_PAPER",
+      "badgeLabel": "V4 LAB",
+      "holdoutVerified": false,
+      "summary": "v4 Pruned Multi-Playbook (1h→15m): P2 Session BOS Continuation (P1/P3 pruned for <35% WR in DEV), MARKET next-open, 1.50R target, minBarCompleteness 0.80 & Desk Psychology v4. Real Finage 23.8d cache: DEV 3t 66.7% WR +0.618R (PF 2.85); 0 OOS trades due to short 23.8d window — kept in V4 LAB.",
+      "overrides": {
+        "scalpModel": "V4_MULTI_PLAYBOOK_15M",
+        "enabledPlaybooks": [
+          "SESSION_BOS_CONTINUATION"
+        ],
+        "entryModel": "MARKET_NEXT_OPEN",
+        "limitExpiryTriggerBars": 2,
+        "targetNetRR": 1.5,
+        "minBarCompleteness": 0.8,
+        "softOpposingMagnetHandling": true,
+        "enablePsychologyGuards": true,
+        "allowMagnetFrontRun": true,
+        "fridayCutoffUtcHour": 17
+      }
+    }
+  },
+  "optInPhase1Profiles": {
+    "V4_5_PHASE1_ACCURACY": {
+      "label": "V4.5 Phase 1 Accuracy (Hard Opposing Wall 0.25R)",
+      "description": "V4_MULTI_PLAYBOOK_5M + hardOpposingWallDistNetR: 0.25 + signalGateReferenceCostPreset: FINAGE_STRESS. Passed all 5 statistical promotion criteria across 8 real 2026 months (FINAGE_STRESS: 363t, 50.4% WR, +47.20R, PF 1.26, MaxDD 15.42R, H1 +8.90R / H2 +38.30R, 6/8 pos mo).",
+      "promotionCriteriaPassed": true,
+      "overrides": {
+        "scalpModel": "V4_MULTI_PLAYBOOK_5M",
+        "enabledPlaybooks": [
+          "TREND_VALUE_PULLBACK",
+          "RANGE_SWEEP_REVERSION"
+        ],
+        "entryModel": "MARKET_NEXT_OPEN",
+        "targetNetRR": 1.25,
+        "minBarCompleteness": 0.8,
+        "softOpposingMagnetHandling": true,
+        "enablePsychologyGuards": true,
+        "allowMagnetFrontRun": true,
+        "fridayCutoffUtcHour": 17,
+        "hardOpposingWallDistNetR": 0.25,
+        "signalGateReferenceCostPreset": "FINAGE_STRESS"
+      }
+    },
+    "V4_5_PHASE1_A_PLUS_ONLY": {
+      "label": "V4.5 Phase 1 Accuracy (A+ Only)",
+      "description": "V4_5_PHASE1_ACCURACY + AUTO_A_PLUS_ONLY policy + signalGateReferenceCostPreset: FINAGE_STRESS (FINAGE_STRESS: 272t, 51.8% WR, +43.96R, PF 1.34, MaxDD 12.52R, H1 +4.09R / H2 +39.87R, 7/8 pos mo).",
+      "promotionCriteriaPassed": true,
+      "overrides": {
+        "scalpModel": "V4_MULTI_PLAYBOOK_5M",
+        "enabledPlaybooks": [
+          "TREND_VALUE_PULLBACK",
+          "RANGE_SWEEP_REVERSION"
+        ],
+        "entryModel": "MARKET_NEXT_OPEN",
+        "targetNetRR": 1.25,
+        "minBarCompleteness": 0.8,
+        "softOpposingMagnetHandling": true,
+        "enablePsychologyGuards": true,
+        "allowMagnetFrontRun": true,
+        "fridayCutoffUtcHour": 17,
+        "hardOpposingWallDistNetR": 0.25,
+        "signalGateReferenceCostPreset": "FINAGE_STRESS",
+        "autoApprovePolicy": "AUTO_A_PLUS_ONLY"
+      }
+    }
+  },
+  "optInPhase2Profiles": {
+    "SWING_V5_RECOVERED": {
+      "label": "SWING V5 Recovered (1H → 15m) [RETIRED]",
+      "status": "RETIRED_RESEARCH_ONLY",
+      "description": "RETIRED_RESEARCH_ONLY — Retired after Phase 2 audit (30t, 16.7% WR, -12.81R, PF 0.49 @ $0.57+swap; -9.53R @ $0.25). Preserved for audit parity only.",
+      "overrides": {
+        "minBarCompleteness": 0.8,
+        "allowTwoBarShift": true,
+        "tightShiftAnchor": true,
+        "entryModel": "LIMIT_BODY_MIDPOINT",
+        "limitExpiryTriggerBars": 3,
+        "hardOpposingWallDistNetR": 0.25,
+        "minNetRROverride": 2,
+        "swingSessionWindowUtc": {
+          "startHour": 7,
+          "endHour": 17
+        },
+        "fridayCutoffUtcHour": 12,
+        "enablePsychologyGuards": true,
+        "overnightSwapPctPerDay": 0.00015
+      }
+    }
+  },
+  "optInPhase3Profiles": {
+    "V4_5_COMPOUNDER": {
+      "label": "V4.5 Compounder (A+ • DST ET • MTD Ladder • High-ATR 0.75x)",
+      "status": "V4_VALIDATED",
+      "description": "Higher-flow frozen V4.5 finalist (~34t/mo): Wall >= 0.25R @ fixed $0.57 reference cost, DST-exact 16:30 ET / Fri 15:30 ET rollover flat, entry-day risk attribution, MTD soft DD ladder (0.75x/0.50x/0.25x), and High-ATR A+ expansion (1.65x–2.20x @ 0.75x risk). Ex-Outage verified.",
+      "overrides": {
+        "scalpModel": "V4_5_COMPOUNDER",
+        "enabledPlaybooks": [
+          "TREND_VALUE_PULLBACK",
+          "RANGE_SWEEP_REVERSION"
+        ],
+        "entryModel": "MARKET_NEXT_OPEN",
+        "targetNetRR": 1.25,
+        "minBarCompleteness": 0.8,
+        "softOpposingMagnetHandling": true,
+        "enablePsychologyGuards": true,
+        "allowMagnetFrontRun": true,
+        "fridayCutoffUtcHour": 17,
+        "hardOpposingWallDistNetR": 0.25,
+        "signalGateReferenceCostPreset": "FINAGE_STRESS",
+        "autoApprovePolicy": "AUTO_A_PLUS_PLUS_HIGH_ATR",
+        "dstRolloverFlatEt": true,
+        "useEntryDayKeyRisk": true,
+        "mtdSoftLadder": true,
+        "allowHighAtrExpansion": true,
+        "highVolAtrRiskMult": 0.75
+      }
+    },
+    "V4_5_ALL_WEATHER": {
+      "label": "V4.5 All-Weather [RETIRED — Overfit Holdout]",
+      "status": "RETIRED_OVERFIT_HOLDOUT",
+      "description": "RETIRED_OVERFIT_HOLDOUT — Failed blind May–Aug 2026 holdout (62t, 38.7% WR, -8.20R, PF 0.75 @ $0.57; -6.96R, PF 0.79 @ $0.25). High-vol 0.18% stop floor fired on 94–100% of dev bars and over-filtered summer. Retained for audit history only.",
+      "overrides": {
+        "scalpModel": "V4_5_ALL_WEATHER",
+        "enabledPlaybooks": [
+          "TREND_VALUE_PULLBACK",
+          "RANGE_SWEEP_REVERSION"
+        ],
+        "entryModel": "MARKET_NEXT_OPEN",
+        "targetNetRR": 1.25,
+        "minBarCompleteness": 0.8,
+        "softOpposingMagnetHandling": true,
+        "enablePsychologyGuards": true,
+        "allowMagnetFrontRun": true,
+        "fridayCutoffUtcHour": 17,
+        "hardOpposingWallDistNetR": 0.25,
+        "signalGateReferenceCostPreset": "FINAGE_STRESS",
+        "autoApprovePolicy": "AUTO_A_PLUS_PLUS_HIGH_ATR",
+        "dstRolloverFlatEt": true,
+        "useEntryDayKeyRisk": true,
+        "mtdSoftLadder": true,
+        "allowHighAtrExpansion": true,
+        "highVolAtrRiskMult": 0.75,
+        "highVolMinStopPctOfPrice": 0.0018,
+        "highVolMinStopCostRThreshold": 0.1,
+        "highVolMinStopAtrPctThreshold": 0.014
+      }
+    }
+  },
+  "baselineMetrics": {
+    "v45Compounder12mRawEcnWeighted": {
+      "n": 430,
+      "wins": 212,
+      "losses": 217,
+      "be": 1,
+      "wrPct": 49.3,
+      "wilsonLow": 44.6,
+      "wilsonHigh": 54,
+      "netR": 61.61,
+      "expR": 0.143,
+      "pf": 1.32,
+      "maxDdR": 15.65
+    },
+    "v45Compounder12mRawEcnUnweighted": {
+      "n": 430,
+      "wins": 212,
+      "losses": 217,
+      "be": 1,
+      "wrPct": 49.3,
+      "wilsonLow": 44.6,
+      "wilsonHigh": 54,
+      "netR": 64.1,
+      "expR": 0.149,
+      "pf": 1.3,
+      "maxDdR": 15.19
+    },
+    "v45CompounderSplit": {
+      "dev8m": {
+        "n": 274,
+        "wins": 144,
+        "losses": 129,
+        "be": 1,
+        "wrPct": 52.6,
+        "wilsonLow": 46.6,
+        "wilsonHigh": 58.4,
+        "netR": 60.47,
+        "expR": 0.221,
+        "pf": 1.5,
+        "maxDdR": 8.8
+      },
+      "prevHoldout4m": {
+        "n": 156,
+        "wins": 68,
+        "losses": 88,
+        "be": 0,
+        "wrPct": 43.6,
+        "wilsonLow": 36,
+        "wilsonHigh": 51.4,
+        "netR": 1.14,
+        "expR": 0.007,
+        "pf": 1.02,
+        "maxDdR": 12.38
+      }
+    },
+    "v4Legacy12mRawEcn": {
+      "n": 589,
+      "wins": 286,
+      "losses": 303,
+      "be": 0,
+      "wrPct": 48.6,
+      "wilsonLow": 44.5,
+      "wilsonHigh": 52.6,
+      "netR": 51.9,
+      "expR": 0.088,
+      "pf": 1.17,
+      "maxDdR": 24.15
+    },
+    "v45AllWeather12mRawEcn": {
+      "n": 211,
+      "wins": 105,
+      "losses": 105,
+      "be": 1,
+      "wrPct": 49.8,
+      "wilsonLow": 43.1,
+      "wilsonHigh": 56.5,
+      "netR": 27.65,
+      "expR": 0.131,
+      "pf": 1.28,
+      "maxDdR": 13.82
+    },
+    "donchian2012mRawEcn": {
+      "n": 313,
+      "wins": 111,
+      "losses": 202,
+      "be": 0,
+      "wrPct": 35.5,
+      "wilsonLow": 30.4,
+      "wilsonHigh": 40.9,
+      "netR": 19.96,
+      "expR": 0.064,
+      "pf": 1.1,
+      "maxDdR": 19
+    },
+    "v4Legacy8mStress": {
+      "n": 377,
+      "wins": 184,
+      "losses": 193,
+      "be": 0,
+      "wrPct": 48.8,
+      "wilsonLow": 43.8,
+      "wilsonHigh": 53.8,
+      "netR": 36.02,
+      "expR": 0.096,
+      "pf": 1.19,
+      "maxDdR": 20.23
+    },
+    "v45APlus8mStress": {
+      "n": 272,
+      "wins": 141,
+      "losses": 131,
+      "be": 0,
+      "wrPct": 51.8,
+      "wilsonLow": 45.9,
+      "wilsonHigh": 57.7,
+      "netR": 43.96,
+      "expR": 0.162,
+      "pf": 1.34,
+      "maxDdR": 12.52
+    },
+    "c3bGatesDr887mStress": {
+      "n": 301,
+      "wins": 155,
+      "losses": 146,
+      "be": 0,
+      "wrPct": 51.5,
+      "wilsonLow": 45.9,
+      "wilsonHigh": 57.1,
+      "netR": 57.42,
+      "expR": 0.191,
+      "pf": 1.39,
+      "maxDdR": 11.7
+    },
+    "swingV5Recovered8mRaw": {
+      "n": 30,
+      "wins": 6,
+      "losses": 24,
+      "be": 0,
+      "wrPct": 20,
+      "wilsonLow": 9.5,
+      "wilsonHigh": 37.3,
+      "netR": -9.53,
+      "expR": -0.318,
+      "pf": 0.61,
+      "maxDdR": 15.88
+    }
+  },
+  "trialRegistrySummary": {
+    "ablationScripts": [
+      "src/cli/ablate-high-wr.ts",
+      "src/cli/ablate-phase1.ts",
+      "src/cli/ablate-phase2.ts",
+      "src/cli/ablate-phase3.ts",
+      "src/cli/ablate-phase4.ts",
+      "src/cli/ablate-phase5.ts",
+      "src/cli/ablate-scalp-v2.ts",
+      "src/cli/ablate-v4.ts",
+      "src/cli/ablate-v42.ts",
+      "src/cli/ablate-v43.ts",
+      "src/cli/ablate-v44.ts",
+      "src/cli/ablate-v5.ts",
+      "src/cli/ablate-v51.ts",
+      "src/cli/backtest.ts",
+      "src/cli/baseline-report.ts",
+      "src/cli/download-history.ts",
+      "src/cli/export-features.ts",
+      "src/cli/fetch-v51-cache.ts",
+      "src/cli/phase3-ablations.ts",
+      "src/cli/validate-phase5.ts"
+    ],
+    "phase3CostDecouplingCheck": {
+      "identical057vs040": false,
+      "identical057vs025": false,
+      "row057": {
+        "raw": {
+          "trades": 272,
+          "tradesPerMonth": 34,
+          "wins": 141,
+          "losses": 131,
+          "breakevens": 0,
+          "winRatePct": 51.8,
+          "wilsonLow": 45.92,
+          "wilsonHigh": 57.71,
+          "netR": 43.96,
+          "expR": 0.162,
+          "pf": 1.34,
+          "maxDdR": 12.52,
+          "calmar": 3.51,
+          "posMonths": 7,
+          "redMonths": 1,
+          "worstMonthId": "2026-04",
+          "worstMonthR": -8.01,
+          "medianStopUsd": 7.21,
+          "medianCostR": 0.073,
+          "monthNetR": {
+            "2026-01": 8.2,
+            "2026-02": 1.57,
+            "2026-03": 2.33,
+            "2026-04": -8.01,
+            "2026-09": 4.79,
+            "2026-10": 8.22,
+            "2026-11": 6.52,
+            "2026-12": 20.34
+          },
+          "bootstrap": {
+            "runs": 0,
+            "blockLength": 5,
+            "pExpLeZero": 1,
+            "expMean": 0.1616,
+            "expCi95Low": 0,
+            "expCi95High": 0,
+            "pfCi95Low": 0,
+            "pfCi95High": 0
+          },
+          "dsr": {
+            "observedSrPerTrade": 0.1438,
+            "skew": -0.063,
+            "excessKurtosis": -1.988,
+            "n": 272,
+            "dsrByM": {
+              "1": 0.9908,
+              "25": 0.6435,
+              "100": 0.4352
+            }
+          }
+        },
+        "exOutage": {
+          "trades": 272,
+          "tradesPerMonth": 34,
+          "wins": 141,
+          "losses": 131,
+          "breakevens": 0,
+          "winRatePct": 51.8,
+          "wilsonLow": 45.92,
+          "wilsonHigh": 57.71,
+          "netR": 43.96,
+          "expR": 0.162,
+          "pf": 1.34,
+          "maxDdR": 12.52,
+          "calmar": 3.51,
+          "posMonths": 7,
+          "redMonths": 1,
+          "worstMonthId": "2026-04",
+          "worstMonthR": -8.01,
+          "medianStopUsd": 7.21,
+          "medianCostR": 0.073,
+          "monthNetR": {
+            "2026-01": 8.2,
+            "2026-02": 1.57,
+            "2026-03": 2.33,
+            "2026-04": -8.01,
+            "2026-09": 4.79,
+            "2026-10": 8.22,
+            "2026-11": 6.52,
+            "2026-12": 20.34
+          },
+          "bootstrap": {
+            "runs": 0,
+            "blockLength": 5,
+            "pExpLeZero": 1,
+            "expMean": 0.1616,
+            "expCi95Low": 0,
+            "expCi95High": 0,
+            "pfCi95Low": 0,
+            "pfCi95High": 0
+          },
+          "dsr": {
+            "observedSrPerTrade": 0.1438,
+            "skew": -0.063,
+            "excessKurtosis": -1.988,
+            "n": 272,
+            "dsrByM": {
+              "1": 0.9908,
+              "25": 0.6435,
+              "100": 0.4352
+            }
+          }
+        }
+      },
+      "row040": {
+        "raw": {
+          "trades": 271,
+          "tradesPerMonth": 33.9,
+          "wins": 140,
+          "losses": 131,
+          "breakevens": 0,
+          "winRatePct": 51.7,
+          "wilsonLow": 45.73,
+          "wilsonHigh": 57.55,
+          "netR": 50.51,
+          "expR": 0.186,
+          "pf": 1.39,
+          "maxDdR": 11.96,
+          "calmar": 4.22,
+          "posMonths": 7,
+          "redMonths": 1,
+          "worstMonthId": "2026-04",
+          "worstMonthR": -7.51,
+          "medianStopUsd": 7.12,
+          "medianCostR": 0.053,
+          "monthNetR": {
+            "2026-01": 9.21,
+            "2026-02": 2.26,
+            "2026-03": 2.85,
+            "2026-04": -7.51,
+            "2026-09": 5.76,
+            "2026-10": 9.56,
+            "2026-11": 7.48,
+            "2026-12": 20.9
+          },
+          "bootstrap": {
+            "runs": 0,
+            "blockLength": 5,
+            "pExpLeZero": 1,
+            "expMean": 0.1864,
+            "expCi95Low": 0,
+            "expCi95High": 0,
+            "pfCi95Low": 0,
+            "pfCi95High": 0
+          },
+          "dsr": {
+            "observedSrPerTrade": 0.1617,
+            "skew": -0.055,
+            "excessKurtosis": -1.988,
+            "n": 271,
+            "dsrByM": {
+              "1": 0.9959,
+              "25": 0.7446,
+              "100": 0.5504
+            }
+          }
+        },
+        "exOutage": {
+          "trades": 271,
+          "tradesPerMonth": 33.9,
+          "wins": 140,
+          "losses": 131,
+          "breakevens": 0,
+          "winRatePct": 51.7,
+          "wilsonLow": 45.73,
+          "wilsonHigh": 57.55,
+          "netR": 50.51,
+          "expR": 0.186,
+          "pf": 1.39,
+          "maxDdR": 11.96,
+          "calmar": 4.22,
+          "posMonths": 7,
+          "redMonths": 1,
+          "worstMonthId": "2026-04",
+          "worstMonthR": -7.51,
+          "medianStopUsd": 7.12,
+          "medianCostR": 0.053,
+          "monthNetR": {
+            "2026-01": 9.21,
+            "2026-02": 2.26,
+            "2026-03": 2.85,
+            "2026-04": -7.51,
+            "2026-09": 5.76,
+            "2026-10": 9.56,
+            "2026-11": 7.48,
+            "2026-12": 20.9
+          },
+          "bootstrap": {
+            "runs": 0,
+            "blockLength": 5,
+            "pExpLeZero": 1,
+            "expMean": 0.1864,
+            "expCi95Low": 0,
+            "expCi95High": 0,
+            "pfCi95Low": 0,
+            "pfCi95High": 0
+          },
+          "dsr": {
+            "observedSrPerTrade": 0.1617,
+            "skew": -0.055,
+            "excessKurtosis": -1.988,
+            "n": 271,
+            "dsrByM": {
+              "1": 0.9959,
+              "25": 0.7446,
+              "100": 0.5504
+            }
+          }
+        }
+      },
+      "row025": {
+        "raw": {
+          "trades": 269,
+          "tradesPerMonth": 33.6,
+          "wins": 140,
+          "losses": 129,
+          "breakevens": 0,
+          "winRatePct": 52,
+          "wilsonLow": 46.09,
+          "wilsonHigh": 57.94,
+          "netR": 59.54,
+          "expR": 0.221,
+          "pf": 1.46,
+          "maxDdR": 11.76,
+          "calmar": 5.06,
+          "posMonths": 7,
+          "redMonths": 1,
+          "worstMonthId": "2026-04",
+          "worstMonthR": -7.05,
+          "medianStopUsd": 7.06,
+          "medianCostR": 0.034,
+          "monthNetR": {
+            "2026-01": 10.18,
+            "2026-02": 2.9,
+            "2026-03": 3.31,
+            "2026-04": -7.05,
+            "2026-09": 8.61,
+            "2026-10": 10.83,
+            "2026-11": 8.39,
+            "2026-12": 22.37
+          },
+          "bootstrap": {
+            "runs": 0,
+            "blockLength": 5,
+            "pExpLeZero": 1,
+            "expMean": 0.2213,
+            "expCi95Low": 0,
+            "expCi95High": 0,
+            "pfCi95Low": 0,
+            "pfCi95High": 0
+          },
+          "dsr": {
+            "observedSrPerTrade": 0.188,
+            "skew": -0.069,
+            "excessKurtosis": -1.984,
+            "n": 269,
+            "dsrByM": {
+              "1": 0.9989,
+              "25": 0.8584,
+              "100": 0.7064
+            }
+          }
+        },
+        "exOutage": {
+          "trades": 269,
+          "tradesPerMonth": 33.6,
+          "wins": 140,
+          "losses": 129,
+          "breakevens": 0,
+          "winRatePct": 52,
+          "wilsonLow": 46.09,
+          "wilsonHigh": 57.94,
+          "netR": 59.54,
+          "expR": 0.221,
+          "pf": 1.46,
+          "maxDdR": 11.76,
+          "calmar": 5.06,
+          "posMonths": 7,
+          "redMonths": 1,
+          "worstMonthId": "2026-04",
+          "worstMonthR": -7.05,
+          "medianStopUsd": 7.06,
+          "medianCostR": 0.034,
+          "monthNetR": {
+            "2026-01": 10.18,
+            "2026-02": 2.9,
+            "2026-03": 3.31,
+            "2026-04": -7.05,
+            "2026-09": 8.61,
+            "2026-10": 10.83,
+            "2026-11": 8.39,
+            "2026-12": 22.37
+          },
+          "bootstrap": {
+            "runs": 0,
+            "blockLength": 5,
+            "pExpLeZero": 1,
+            "expMean": 0.2213,
+            "expCi95Low": 0,
+            "expCi95High": 0,
+            "pfCi95Low": 0,
+            "pfCi95High": 0
+          },
+          "dsr": {
+            "observedSrPerTrade": 0.188,
+            "skew": -0.069,
+            "excessKurtosis": -1.984,
+            "n": 269,
+            "dsrByM": {
+              "1": 0.9989,
+              "25": 0.8584,
+              "100": 0.7064
+            }
+          }
+        }
+      }
+    },
+    "phase1WinningLevers": [
+      "L1_WALL_NET_025"
+    ]
+  },
+  "sourceFileCount": 70,
+  "sourceHashes": {
+    "src/core/backtest-runner.ts": "972cc20444aa152026f11e127167c83d125498d415603087e2f703a025637e78",
+    "src/core/burst-filter.ts": "9b7dfef00fff32d5b8fb439ca9b72fb3a3ba64c548360080272882aa4521ad37",
+    "src/core/conviction.ts": "d2e0954c28ecf2be3e6834aa0a51095be082abc50589c3c416740cf3ea6895af",
+    "src/core/divergence.ts": "ae77cfd5ec90b93b4a3074a0bd9e76390b82803509ac16c3c87ffb8f8d6e8c17",
+    "src/core/engine.ts": "58ff7a0995edb4324b9f8ece21e5780fb48209d506d67ed91f443d46155fe621",
+    "src/core/high-wr-engine.ts": "c50496b3f060198876f0b84d9bb4adc07842fc9875dab2109154025f0ad2d11e",
+    "src/core/htfTide.ts": "8640cee8291dcf2bef25612c38a860ad217f95c2171ff94b41b628bd118d53ea",
+    "src/core/indicators.ts": "0b9cf92586889d4257534876110d3c8ad186ca0c548b386e6550b8df6793aab4",
+    "src/core/lbma-guard.ts": "90fae6a77c766153d88938a4e71315d685306a5124545694000b43de3504dcfc",
+    "src/core/macro-calendar.ts": "87fd8f5a844d91d2e9adf5ddd6ce22774cfa6db4554befca220d5aadc7ec0b70",
+    "src/core/magnets.ts": "37e776191c262305fe53859616bb772475e0a3a125b43e347cf37943b1283096",
+    "src/core/news-blackout.ts": "7f3ac0e7d5c5d51459471e88a2f08e300fbbfd3234f9981382dda01d38f2f6f2",
+    "src/core/participation.ts": "45c41525c7c686d4f1b114c91a80cccca27014b76e76da63559fcd7b5218ec2e",
+    "src/core/phase3-stats.ts": "736156daa6cec1b02a850fe33751e8f3f792aa819743acb419e788317b1cba2b",
+    "src/core/phase4-reconciliation.ts": "ed585d67ce6601516ed2e691aa7ce9de6f72b4251c5289d6ea25adbcf2611535",
+    "src/core/portfolio-risk.ts": "89ce3096e75286233f4e1d270dd75bbcd2ae12e1ae9eb90fe7bb7b75c64487df",
+    "src/core/production-profiles.ts": "5ad1c535cb5c50ea65ac1f0f2d178ac475a96e94dae9fb738ebc7ca8aa828358",
+    "src/core/psychology-guard.ts": "5534577a83b3b56accf2a9fe87722aa71c3cdff1e2968b59dd19be4936bbaaf9",
+    "src/core/range-analyzer.ts": "c72bc477f1eb00f650550e4329ddd4ea366dc62dacbeaaa4aa307e2b834dc5e0",
+    "src/core/regime-gate.ts": "bcfe679cd2ac431c717b539e35fd65908c99e042cadc5f649387a38002fbe013",
+    "src/core/regime.ts": "efc627b7c4c4b55639d22962058a0e725aaff72632edc67c9ff4781ff2521f84",
+    "src/core/report-builder.ts": "ed649cc405c6c6a6d519ea143a5926ca9d85da8d87b68f281ce87855e1594325",
+    "src/core/ring-buffer.ts": "c93788d2f774982e02d95eee5cf4f8c2f85bab1f1d55e9033254d416cc0b5b5c",
+    "src/core/scalp-v2.ts": "c43d3f1f999fa483c96b5819ceb2b7946ecd705683dcbbb1c3009735c08eb476",
+    "src/core/sim-helpers.ts": "8913be50e45f64b254bcc2bc4bc9c0fd9dc5929eb16a93a62c45082d9a3ef2db",
+    "src/core/strategies/gautam-sweep.ts": "684b0b237409a1861366067c38fd45d080fb9d082e9820cb3496b31b063a879a",
+    "src/core/strategies/gautam-turning-point.ts": "b381c9face3cc08be257ec9f73ae27f7e15185763d8d648af8f490e4546c4a71",
+    "src/core/strategies/research/stockguru-bb-rsi.ts": "a906f96c4d5c18255203ce3c04a1849f93655585ee98919b0993a632416718bc",
+    "src/core/strategies/sim-utils.ts": "33089adc3c9c320d786e82cc4abe6b67ba2c5a3d627a4118335cc5bb4942479f",
+    "src/core/structure.ts": "dbef54c2176586ee3ff6d687b887012f575ad147e83082030644e30e02416ce0",
+    "src/core/sweep-trigger.ts": "e7aa17f41ff6e2b22810686cc64791bbfcc11a135286158f86aa16c27f89f38f",
+    "src/core/trade-thesis.ts": "7e46752f84f8d31180968f6bdae8a6514d5caa825db3182e45df1f22897de77c",
+    "src/core/types.ts": "b7c1026a66139406e6efde1509940968359b712e95b76e2a7cea5f512e067389",
+    "src/core/v4-1-engine.ts": "e73238ee4421496b88deb29a6516b3d7e73ba1b6c8c92120887252ffd8ee3484",
+    "src/core/v4-playbook-engine.ts": "fcfc12366736aabfe0d882c2ad113b6ae8ba8d48f3198c788dba2cfe80e0323a",
+    "src/core/v5-micro-engine.ts": "7bb2d1450390bbd6f81d12750b0d1e66757d1300758d763fb6028baa651755f7",
+    "src/core/validation-splits.ts": "d2003745cf88f192761fa62755fbb02635c78dc91bafc6472930128ed33e3208",
+    "src/core/vwap.ts": "9bacf306cbf85d2effbf9d37ae90432d8e227e3044dffae7e129254ed861fb2d",
+    "src/server/archive-job.ts": "371692a3cbe1073bc818e02aa980dd015a5fe683a14035983466552683fe0f8c",
+    "src/server/runtime.ts": "cd54e62c056a257471623a9599d718ef2f7fe16c1a65e10d63e7057b758a88c6",
+    "src/db/store.ts": "12f3d76719ce5c7f4ca4462246a5033702bf04484b96fb7a855a65fbca162552",
+    "src/data/demo-generator.ts": "e3e5cf5efce4e493707cad2727f892ede1dea5513694d91ace599befa06c205d",
+    "src/data/finage-rest.ts": "df1330f663966646d232443a4b8a138d780e238154536ecc8cb49b792fb3813a",
+    "src/data/finage-ws.ts": "09beb7266cf183b83f8e6c9a7330095701bd9c1abaf866a804b6f420e000bc73",
+    "src/data/pilot-loader.ts": "e9bd6a16e717568158fcc37895bdf2dbaf5399878b5ac6b5ed786e60bf8e7308",
+    "src/app/api/analyze/route.ts": "0b32b329f13486da22a5a7f5183f583e26f1df47f618982461a790e3e995ad5a",
+    "src/app/api/archive/download/route.ts": "c5443cb94017076f292541791284f861a4208b089cc9ed375365b5f865eafd7a",
+    "src/app/api/backtest/route.ts": "a5f22c6e4e8b4e0456288fce6aa9bbefb66cc8c400f2540e3dfc71d52f478be1",
+    "src/app/api/candles/route.ts": "438116c56bd3a13b9f7d37397697c9efcac1be5c53b3dd6efb3b7b32add7344a",
+    "src/app/api/desk-scan/route.ts": "aca934edd905964eec58d5abc48bba63f120be616d2e1a4370d3d18412970142",
+    "src/app/api/dossiers/[id]/decision/route.ts": "9e063da311283e5a5ac8b5d39cb5057523e3a8ddaab06c4f9b9aa96c70a58800",
+    "src/app/api/dossiers/[id]/outcome/route.ts": "f378cdfc3a1e8d4f357ab5bf62717b834b922ed5d8513e5a5c1f725bc8b77c41",
+    "src/app/api/dossiers/auto-triage/route.ts": "50f6e5114a8cac01365b1395a52d2b2333fa37c23b8ee575a6cd24c88296f831",
+    "src/app/api/dossiers/cleanup/route.ts": "dc4e33c20f91df55efa031a6a8c55d1478724f498a651c93e43661c925e6d9a3",
+    "src/app/api/dossiers/route.ts": "ecdee21fc0882f2c9bc99de8e09e0d12bce926eb16a6b7cd6d71ee2bbfaa341e",
+    "src/app/api/reconcile/fills/route.ts": "cd6f15ca1c654b8afef71ce264229b0c4e39439a582f0e6484cc72410ed2f5f5",
+    "src/app/api/report/download/route.ts": "3d839c8c71a202616081bc091988182cdf6eb6aad1881c8b37c0ea33b26019a4",
+    "src/app/api/report/route.ts": "09fc83e8cff8bf97ab1e7cada6effcdb59a2fb4ce4c96f9eef936337cb310cdf",
+    "src/app/api/shadow-reconcile/route.ts": "f9fde41c2492a1ebdd2ec164f74363cda7964684c8d1509e5cb4fb1669736d82",
+    "src/app/api/status/route.ts": "d478598aafdb2c36abdfcb146ffd2a9b3c834493a1a3b063e2c68906fdf3bf47",
+    "src/app/api/telegram/webhook/route.ts": "314a01d62cc401bb3050daa7100640e7ec207cab02b4aef038f2f993ec3fc1b4",
+    "src/components/BacktestPanel.tsx": "36c6d72f0006a24d40ea55fe378520bd10f697ab52def5f81f2e856b09bc5e29",
+    "src/components/DeskDashboard.tsx": "ecbfd3efd6cf47db5d81f057ac28d3e180920123c01c5037cc1675797055d45f",
+    "src/components/DossierInbox.tsx": "193ba9bb54ef266a4c12cda896c78297043db57e3ac9d6144e2ae29af819733e",
+    "src/components/PriceChart.tsx": "605bce56c831a1eb5ad3ae2bedf672349cbd390c7ec51464d8201634c1ecf3e4",
+    "src/components/ShadowReconcilePanel.tsx": "83c0f80f0d28c7103d8233690f4de91ce0a284d8e56be1cc1d1b72b32d4856d8",
+    "src/components/TradeThesisCard.tsx": "abcc9a86d59f5fa5473aa336279829b3772cb2cd70be4f1f97e001e04f1d0a5a",
+    "package.json": "a97abe581467d63abb70004548cb2ecb6482afe0126c7dee3734e833efb51aea",
+    "tsconfig.json": "a1b145f809038d72826168f4a31f0ee8c48fe5ad451c8b75751499ee6a543da0",
+    "next.config.ts": "e8df119730744946a79ceab27180e84baec975694b150e2dcd2cc683b6f59321"
+  },
+  "datasetFingerprints": {
+    "data/audit/phase1-ablation-results.json": {
+      "bytes": 124074,
+      "sha256": "285f1a1a4a0d6549800943f0a40c513b9956f9d506ae664b56d05a41752e9f7e"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__C3b_GATES_DR88.json": {
+      "bytes": 146442,
+      "sha256": "83117f5e7b92b5c3492cdb350235015d7aefbcf71bdc0d9cd9af96d4b6c5254e"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__L1_WALL_NET_020.json": {
+      "bytes": 153244,
+      "sha256": "7d70b084ad80193b5994b08f5b827f63fe7f7e468490eebf3bb04682b941bcc4"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__L1_WALL_NET_025.json": {
+      "bytes": 152399,
+      "sha256": "eed02f2a71e3a297de1dd1614d2631f5ce32c3c83c4c2095b4a9330b70bb6a02"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__L2_MIN_STOP_014.json": {
+      "bytes": 129370,
+      "sha256": "043a25a320355590fde9a38289488cbcadb930f724ef525c7259abfd3108f2f1"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__L2_MIN_STOP_018.json": {
+      "bytes": 96744,
+      "sha256": "6bbe4686bc153995c2b292506cd12f6baf4f56b7982ccfb6d739680381d03f4f"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__L3_WIDE_LIM_025.json": {
+      "bytes": 150725,
+      "sha256": "f50cfa79dd05056f4499c4301d0c99d8216db7466829474302f00ce6b14e9c3d"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__L3_WIDE_LIM_0382.json": {
+      "bytes": 149089,
+      "sha256": "a74cedf18e070849ae37f33299417ce8681b2e8238bf301089a1b08503345224"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__L4_BLOCK_MID_RANGE.json": {
+      "bytes": 151251,
+      "sha256": "25fa6b08d346a8d7bc962f8d969b23a82ac9ba2b85e3f496315f6e1b5faadb87"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__L4_DISABLE_DR24_LOW.json": {
+      "bytes": 141981,
+      "sha256": "53d32a7157f0b87e058fc591a5ebc1622e52e9be18c8b01bc5fe8f103cc5bbed"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__L4_P3_NO_H1_IMPULSE.json": {
+      "bytes": 158233,
+      "sha256": "488019cc98ab4934e11c3fbccfed3019d5477d9091f392c7e8a1b50ee48e4148"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__L5_DROP_ASIAN_10Z.json": {
+      "bytes": 147504,
+      "sha256": "5f4830f393a475e3c77994ab148f2d1fd46b802a2fc68c963bee8c1cce640997"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__L5_DROP_DEAD_NYLATE.json": {
+      "bytes": 139663,
+      "sha256": "2591d7a2d3efe3904ae37774b4d3fbf4305281268e43400d124b2efcce20894f"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__L5_US_MACRO_0830.json": {
+      "bytes": 153689,
+      "sha256": "8d3671f5f1f535a2a1b2d94da6c2b66065ffeb46bb032bf6b326610b10511963"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__OPT_HIGH_ATR_EXP.json": {
+      "bytes": 158229,
+      "sha256": "0690e265a830f5474f98587077037b89da338afb94b67c1cc63c83796728bdce"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__PHYS_DST_ROLLOVER_ET.json": {
+      "bytes": 158327,
+      "sha256": "7ef78ddf1be3a0914876d7ecff72b12742717cb15a5e0ce12b9281359127eea1"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__PHYS_ENTRY_DAY_RISK.json": {
+      "bytes": 158222,
+      "sha256": "fe2eb3c06520dc7b5acba053703405556190619b3c7e348f454378370903115c"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__POL_AUTO_A_PLUS_ONLY.json": {
+      "bytes": 115836,
+      "sha256": "5d0a29fd0d1cab1919f4efca9e65ffaa5169fcf23ad4e9d13acc7a1c055341ba"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__V4_5_PHASE1_ACCURACY.json": {
+      "bytes": 152629,
+      "sha256": "bc4c2272f438cf38398f3ae0f9e6fd59b471f737528bc335591616eaee26c884"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__V4_5_PHASE1_A_PLUS_ONLY.json": {
+      "bytes": 115274,
+      "sha256": "7f55c5b0ec52c928cfd129a20834b924561e13755726bf0d0080bfc3a642b826"
+    },
+    "data/audit/phase1-ckpt/FINAGE_STRESS__V4_MULTI_PLAYBOOK_5M.json": {
+      "bytes": 158198,
+      "sha256": "b951db9f98b029967e80e8131fe1bcd580973b6769eb976c207cd0052cad1ef4"
+    },
+    "data/audit/phase1-ckpt/RAW_ECN__C3b_GATES_DR88.json": {
+      "bytes": 148910,
+      "sha256": "db6b1f1d9cc0b3ba4fda788fccbfd7ba62115a32c2dbe51b32d5d8c2be68ca16"
+    },
+    "data/audit/phase1-ckpt/RAW_ECN__V4_5_PHASE1_ACCURACY.json": {
+      "bytes": 156149,
+      "sha256": "56a9b4bab40f34d395944dfbc758f9771ddf5e4c95fd89c43be175e874ee7e45"
+    },
+    "data/audit/phase1-ckpt/RAW_ECN__V4_MULTI_PLAYBOOK_5M.json": {
+      "bytes": 161895,
+      "sha256": "ad730bbe6a55f3795e44ed04009c1eba0ee7ab80ce0a039fd9d4b07287042422"
+    },
+    "data/audit/phase2-ckpt/A_DST_RAW.json": {
+      "bytes": 120141,
+      "sha256": "d3e2374433dcb9a42f458f51313419199bdc3e1447f6be4f1b2e7b208f48ef7d"
+    },
+    "data/audit/phase2-ckpt/A_DST_STRESS.json": {
+      "bytes": 117159,
+      "sha256": "e08ea0d3855ae9c9aacc0611acb3af32c43df67650effa9b4de2b2fa9738890c"
+    },
+    "data/audit/phase2-ckpt/A_HIGH_ATR_EXP.json": {
+      "bytes": 126554,
+      "sha256": "b3f184eb4c8bb0f0317aafa0cb1fdc9325ec9e642b8e21eb4834480b9de10f42"
+    },
+    "data/audit/phase2-ckpt/A_HIGH_VOL_STOP.json": {
+      "bytes": 63394,
+      "sha256": "448e9fbdcbadf60e71fccc612358efa22dda4d4221394e430cdb6c709a2572aa"
+    },
+    "data/audit/phase2-ckpt/A_HIGH_VOL_STOP_COSTR.json": {
+      "bytes": 98569,
+      "sha256": "501f72eb5422e5633d50b89836783c6e4345300f2b1a4a6c8a4158814a163cfd"
+    },
+    "data/audit/phase2-ckpt/A_MOD.json": {
+      "bytes": 116803,
+      "sha256": "719cd70b998ad502ffc024ad1a8cc6f9c399a4106baa65419a75cc8747c81b9c"
+    },
+    "data/audit/phase2-ckpt/A_RAW.json": {
+      "bytes": 117606,
+      "sha256": "9be62905e78f322d36f81b17994526e16c60f8469708397f283530bbcb7b74d6"
+    },
+    "data/audit/phase2-ckpt/A_STRESS.json": {
+      "bytes": 114687,
+      "sha256": "8933fbec41f6aa7f972881a8c79eb108c7d9c7712c319b630684970d2b113619"
+    },
+    "data/audit/phase2-ckpt/B_SWING_RAW.json": {
+      "bytes": 14425,
+      "sha256": "5345a8c9b2f644ebce29383710befd83345d411f0e53ba5ca4a877513ffd7faa"
+    },
+    "data/audit/phase2-ckpt/B_SWING_STRESS.json": {
+      "bytes": 14460,
+      "sha256": "f732e9e87ea3c9116a9b25b9d330ab8f1768189272f0ab22190eb17f951bedd2"
+    },
+    "data/audit/phase2-ckpt/B_SWING_STRESS_NOSWAP.json": {
+      "bytes": 14390,
+      "sha256": "fd95162ce540023e50694fca07b2f9a98621938e992832e67778d6cf33807e75"
+    },
+    "data/audit/phase2-expansion-results.json": {
+      "bytes": 108849,
+      "sha256": "e4858bdea3e87ed607f8697e30b30dacc0ebae33228dd5d82dec7288e1fb3376"
+    },
+    "data/audit/phase3-ckpt/p3_12m_all_weather_FINAGE_STRESS.json": {
+      "bytes": 82939,
+      "sha256": "8c71d0e85fafb29358b6cbad527733563f813ef2794c30915c91cd3b47708bfb"
+    },
+    "data/audit/phase3-ckpt/p3_12m_all_weather_RAW_ECN.json": {
+      "bytes": 82931,
+      "sha256": "cb023c44db178f8dfdfb567dee1a7cd17c4ca1bc76b89108be36f6eff9a50da1"
+    },
+    "data/audit/phase3-ckpt/p3_12m_compounder_RAW_ECN.json": {
+      "bytes": 168350,
+      "sha256": "f965547c0bd6dd2415a34377caa607fbfecaec33585f4ff033f3d6a708839f12"
+    },
+    "data/audit/phase3-ckpt/p3_12m_donchian20_RAW_ECN.json": {
+      "bytes": 114806,
+      "sha256": "8136f19ad466d07dfe9c634161bd73f960529355be62559c94f3ac77608b7d7b"
+    },
+    "data/audit/phase3-ckpt/p3_12m_v4_legacy_RAW_ECN.json": {
+      "bytes": 221368,
+      "sha256": "2edebda1e4077970dedafe27c402ee506b8aa73f4196058e0e0d18f59f7a7511"
+    },
+    "data/audit/phase3-holdout-results.json": {
+      "bytes": 68398,
+      "sha256": "2a07adc4350ab86eb7be10a75e75566f606fa5629a526e70af43a16867fe3313"
+    },
+    "data/audit/phase5-launch-results.json": {
+      "bytes": 17334,
+      "sha256": "95624af7f5ed7e9e9a58edff6e851b69c577abfa2d0d39f3870bd8b5731684e0"
+    },
+    "data/audit/v44-ablation-results.json": {
+      "bytes": 199518,
+      "sha256": "01c9b1fca1e460ed67d0a484044bae4289285d27a4c34eb927367bc2405d89ab"
+    },
+    "data/audit/v44-parts/a1.json": {
+      "bytes": 1946051,
+      "sha256": "c2f8ca90737496cf29f26ffb384069013467c564dc8ed6c15a9f4ce6af6fceb3"
+    },
+    "data/audit/v44-parts/a2.json": {
+      "bytes": 2077532,
+      "sha256": "5e072c954452d5e5cd3d0e4890ec2c811d9c90e8a3225259e1860814b503a5c2"
+    },
+    "data/audit/v44-parts/a3.json": {
+      "bytes": 1609386,
+      "sha256": "468ac4fefbce6686ac86db154719ed462906054e8563d2a8230d7158361c82dc"
+    },
+    "data/audit/v44-parts/b.json": {
+      "bytes": 1257947,
+      "sha256": "f3dbea83969c1ecdd689642878f76b5824eccbe161f8b8570fe48421e01710ec"
+    },
+    "data/audit/v44-parts/reconcile.json": {
+      "bytes": 1165419,
+      "sha256": "02df83b4481e45507387d391b87c8aa76648e25f4fac5b1590dccf6e50db2c0c"
+    },
+    "data/audit/v51-ablation-results.json": {
+      "bytes": 184135,
+      "sha256": "842dd8b89d04503883426a80034e79e1c46f767a4c1139181b452c7d1fd5d9a6"
+    },
+    "data/audit/xauusd-candidates-2026.csv": {
+      "bytes": 89938,
+      "sha256": "f0a489995012816b47bcb7567d5ff0ca52f02f11026a3e84bd36af6d71aeff28"
+    },
+    "data/news-blackouts.json": {
+      "bytes": 3487,
+      "sha256": "3d3a6b408b0f6fb32c40af58d3b91ac7a3e320271acb8e1eab86081d8574b218"
+    }
+  }
+}

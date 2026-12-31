@@ -391,6 +391,7 @@ function runCoreEngineTrades(params: {
       analysisStartMs: slice.startMs,
       analysisEndMs: slice.endMs,
       costModel,
+      autoApprovePolicy: params.policyFilter,
       strategyOverrides: {
         ...params.overrides,
         costPreset: params.costPreset,

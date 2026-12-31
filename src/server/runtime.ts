@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolveEffectiveDeskConfig } from "@/core/config-resolver";
 import { computeEmaSeries } from "@/core/indicators";
 import { assessNewsCalendarCoverage } from "@/core/news-blackout";
 import {
@@ -7,6 +8,8 @@ import {
   resolveActiveProfile,
   type ProductionProfileEntry,
 } from "@/core/production-profiles";
+import { ExpandingProbabilityCalibrator } from "@/core/probability-calibrator";
+import { evaluateDossierSignalQuality } from "@/core/signal-quality";
 import {
   analyzeMergedCandlesStartToEnd,
   analyzeStreamedCandlesStartToEnd,
@@ -170,6 +173,8 @@ export interface CachedAnalysisRun {
     useBaseline: boolean;
     scalpVariant?: ScalpModel;
     autoApprovePolicy: AutoApprovePolicy;
+    effectiveConfigFingerprint?: string;
+    configWarnings?: string[];
     overrides: StrategyExperimentConfig;
   };
   fetchReport: FetchReport;
@@ -258,6 +263,8 @@ export interface DeskScanProfileRunMeta {
   };
   portfolioSummary: PortfolioSummaryStats;
   approvedPortfolioSummary: PortfolioSummaryStats;
+  weightedApprovedSummary?: WeightedPortfolioSummaryStats;
+  effectiveConfigFingerprint?: string;
   signalOutcomes: Record<string, SignalOutcomeEntry>;
   signalIds: string[];
 }
@@ -405,24 +412,34 @@ class OnDemandDeskRuntime {
     let useOfflineSqliteStream = false;
     if (requestedSource === "FINAGE") {
       if (!apiKey) {
-        throw new AnalyzeInputError(
-          "FINAGE_API_KEY is not configured on the server. Add it in Settings → Secrets or switch source to Demo."
-        );
+        const totalCached = store.getCachedCandleCountInRange(instrument, warmupStartMs, analysisEndMs);
+        const evalCached = store.getCachedCandleCountInRange(instrument, analysisStartMs, analysisEndMs);
+        if (totalCached >= 1000 && evalCached >= Math.max(300, daysRequested * 300)) {
+          sourceUsed = "FINAGE_REST";
+          useOfflineSqliteStream = true;
+        } else {
+          throw new AnalyzeInputError(
+            `Real historical market data is unavailable for ${instrument} (${analysisStartIso}..${analysisEndIso}). Cached bars found: ${evalCached.toLocaleString()}. Configure FINAGE_API_KEY to fetch real market data (synthetic fallback disabled).`
+          );
+        }
+      } else {
+        sourceUsed = "FINAGE_REST";
       }
-      sourceUsed = "FINAGE_REST";
     } else if (requestedSource === "DEMO") {
       sourceUsed = "DEMO_SIMULATION";
     } else if (apiKey) {
       sourceUsed = "FINAGE_REST";
     } else {
-      // AUTO without FINAGE_API_KEY: reuse real cached Finage SQLite candles via COUNT(*) without loading Candle[]
+      // AUTO without FINAGE_API_KEY: reuse real cached Finage SQLite candles via COUNT(*) without synthetic fallback
       const totalCached = store.getCachedCandleCountInRange(instrument, warmupStartMs, analysisEndMs);
       const evalCached = store.getCachedCandleCountInRange(instrument, analysisStartMs, analysisEndMs);
       if (totalCached >= 1000 && evalCached >= Math.max(300, daysRequested * 300)) {
         sourceUsed = "FINAGE_REST";
         useOfflineSqliteStream = true;
       } else {
-        sourceUsed = "DEMO_SIMULATION";
+        throw new AnalyzeInputError(
+          `Real historical market data is unavailable for ${instrument} (${analysisStartIso}..${analysisEndIso}). Configure FINAGE_API_KEY or load verified cached candles (synthetic fallback disabled).`
+        );
       }
     }
 
@@ -527,24 +544,29 @@ class OnDemandDeskRuntime {
       }
 
       // Architecture v4 / v4.1 / v5: Pure Start-to-End Candle-by-Candle Causal Analysis
-      const useBaseline = Boolean(params.useBaseline);
-      const defaultVariant: ScalpModel =
-        mode === "SCALP" ? "V4_MULTI_PLAYBOOK_5M" : "V4_MULTI_PLAYBOOK_15M";
-      const scalpVariant: ScalpModel = params.scalpVariant ?? defaultVariant;
-      const activeProfile = resolveActiveProfile(instrument, mode, scalpVariant, useBaseline);
-      const autoApprovePolicy: AutoApprovePolicy =
-        params.autoApprovePolicy ?? activeProfile.overrides.autoApprovePolicy ?? "AUTO_A_PLUS_A";
-      const baseOverrides: StrategyExperimentConfig = {
-        ...activeProfile.overrides,
+      const resolvedCfg = resolveEffectiveDeskConfig({
+        instrument,
+        mode,
+        scalpVariant: params.scalpVariant,
+        costPreset: params.costPreset,
+        enableMacroNewsBlackout: params.enableMacroNewsBlackout,
+        maxDailyTrades: params.maxDailyTrades,
+        autoApprovePolicy: params.autoApprovePolicy,
+        useBaseline: Boolean(params.useBaseline),
+      });
+      if (!resolvedCfg.ok) {
+        throw new AnalyzeInputError(`${resolvedCfg.field}: ${resolvedCfg.error}`);
+      }
+      const {
+        useBaseline,
+        scalpVariant,
         autoApprovePolicy,
-        ...(params.costPreset ? { costPreset: params.costPreset } : {}),
-        ...(params.enableMacroNewsBlackout !== undefined
-          ? { enableMacroNewsBlackout: params.enableMacroNewsBlackout }
-          : {}),
-        ...(params.maxDailyTrades !== undefined
-          ? { maxDailyTrades: params.maxDailyTrades }
-          : {}),
-      };
+        strategyOverrides: baseOverrides,
+        costModel: resolvedCostModel,
+        effectiveConfigFingerprint,
+        warnings: configWarnings,
+      } = resolvedCfg.config;
+      const activeProfile = resolveActiveProfile(instrument, mode, scalpVariant, useBaseline);
 
       if (baseOverrides.enableNewsBlackout) {
         const newsFile = loadNewsBlackoutFileEvents();
@@ -558,11 +580,8 @@ class OnDemandDeskRuntime {
         baseOverrides.newsCalendarCoverage = coverage;
       }
 
-      const effectiveCostPreset: CostPreset | undefined =
-        params.costPreset ?? baseOverrides.costPreset;
-      const costModelOverride = effectiveCostPreset
-        ? resolveCostModelForPreset(instrument, effectiveCostPreset)
-        : undefined;
+      const costModelOverride =
+        params.costPreset || baseOverrides.costPreset ? resolvedCostModel : undefined;
 
       const strategyOverrides: StrategyExperimentConfig = baseOverrides;
       const riskEnv = getRiskEnvConfig();
@@ -583,6 +602,7 @@ class OnDemandDeskRuntime {
               riskPctOverride: mode === "SCALP" ? riskEnv.scalpRiskPct : riskEnv.swingRiskPct,
               costModel: costModelOverride,
               strategyOverrides,
+              autoApprovePolicy,
             })
           : analyzeMergedCandlesStartToEnd({
               instrument,
@@ -593,6 +613,7 @@ class OnDemandDeskRuntime {
               riskPctOverride: mode === "SCALP" ? riskEnv.scalpRiskPct : riskEnv.swingRiskPct,
               costModel: costModelOverride,
               strategyOverrides,
+              autoApprovePolicy,
             });
       // Drop demo bar array immediately after analysis completes
       demoBarsForRun = null;
@@ -630,8 +651,58 @@ class OnDemandDeskRuntime {
     // Persist emitted dossiers syncing fresh math payload_json while strictly preserving human workflow fields,
     // then apply non-destructive auto-triage when policy allows (skipping OVERLAP_INFO signals).
     const signals: TradeDossier[] = [];
+    const v6Calibrator =
+      strategyOverrides.scalpModel === "V6_ACCURACY_FIRST"
+        ? new ExpandingProbabilityCalibrator({ useDirectionalCalibration: false })
+        : null;
     for (const d of analysis.signals) {
       const phys = physicsById.get(d.id);
+      if (v6Calibrator) {
+        const q = evaluateDossierSignalQuality(d);
+        const est = v6Calibrator.evaluate(
+          {
+            signalTimeMs: d.triggerCandleTime,
+            playbookId: d.playbookId ?? d.setupArchetype ?? "TREND_VALUE_PULLBACK",
+            direction: d.direction,
+            convictionBand: q.convictionBand,
+            liquidityTier: q.liquidityTier,
+            locationTier: q.locationTier,
+            wallClearanceTier: q.wallClearanceTier,
+            costToRiskBand: q.costToRiskBand,
+          },
+          false
+        );
+        d.phase5Calibration = {
+          reliability: est.reliability,
+          calibratedProbability: est.calibratedProbability,
+          baseRate: est.baseRate,
+          expectedNetValueR: est.expectedNetValueR,
+          sampleSize: est.sampleSize,
+          qualityIndex: q.compositeIndex,
+          note: est.reason,
+        };
+        if (
+          phys &&
+          phys.exitTime !== null &&
+          phys.netR !== null &&
+          (phys.simStatus === "WIN" || phys.simStatus === "LOSS" || phys.simStatus === "BREAKEVEN")
+        ) {
+          v6Calibrator.enqueueOutcome({
+            id: d.id,
+            signalTimeMs: d.triggerCandleTime,
+            exitTimeMs: phys.exitTime,
+            playbookId: d.playbookId ?? d.setupArchetype ?? "TREND_VALUE_PULLBACK",
+            direction: d.direction,
+            convictionBand: q.convictionBand,
+            liquidityTier: q.liquidityTier,
+            locationTier: q.locationTier,
+            wallClearanceTier: q.wallClearanceTier,
+            costToRiskBand: q.costToRiskBand,
+            outcome: phys.simStatus,
+            netR: phys.netR,
+          });
+        }
+      }
       if (phys?.overlapSkipped || d.deskStatus === "OVERLAP_INFO") {
         d.deskStatus = "OVERLAP_INFO";
       }
@@ -642,6 +713,8 @@ class OnDemandDeskRuntime {
       if (
         d.deskStatus !== "OVERLAP_INFO" &&
         d.alertSuppressed !== true &&
+        d.decision !== "APPROVED" &&
+        d.decision !== "VETOED" &&
         (autoApprovePolicy === "AUTO_A_PLUS_A" ||
           autoApprovePolicy === "AUTO_A_PLUS_ONLY" ||
           autoApprovePolicy === "AUTO_A_PLUS_PLUS_HIGH_ATR")
@@ -693,6 +766,8 @@ class OnDemandDeskRuntime {
         useBaseline,
         ...(mode === "SCALP" ? { scalpVariant } : {}),
         autoApprovePolicy,
+        effectiveConfigFingerprint,
+        ...(configWarnings.length > 0 ? { configWarnings } : {}),
         overrides: strategyOverrides,
       },
       fetchReport,
@@ -755,7 +830,12 @@ class OnDemandDeskRuntime {
     endDate?: string;
     source?: DataSourceRequest;
     forceRefresh?: boolean;
+    scalpVariant?: ScalpModel;
+    costPreset?: CostPreset;
+    enableMacroNewsBlackout?: boolean;
+    maxDailyTrades?: number;
     autoApprovePolicy?: AutoApprovePolicy;
+    useBaseline?: boolean;
     cleanOldRecords?: boolean;
   }): Promise<DeskScanResponsePayload> {
     const startedAt = Date.now();
@@ -791,6 +871,13 @@ class OnDemandDeskRuntime {
           source,
           forceRefresh,
           autoApprovePolicy,
+          ...(mode === "SCALP" && params?.scalpVariant ? { scalpVariant: params.scalpVariant } : {}),
+          ...(params?.costPreset ? { costPreset: params.costPreset } : {}),
+          ...(params?.enableMacroNewsBlackout !== undefined
+            ? { enableMacroNewsBlackout: params.enableMacroNewsBlackout }
+            : {}),
+          ...(params?.maxDailyTrades !== undefined ? { maxDailyTrades: params.maxDailyTrades } : {}),
+          ...(params?.useBaseline !== undefined ? { useBaseline: params.useBaseline } : {}),
           cleanOldRecords,
         });
         results.push(res);
@@ -879,6 +966,8 @@ class OnDemandDeskRuntime {
         candidateSummary: r.candidateSummary,
         portfolioSummary: ps,
         approvedPortfolioSummary: aps,
+        weightedApprovedSummary: r.weightedApprovedSummary,
+        effectiveConfigFingerprint: r.strategyProfile.effectiveConfigFingerprint,
         signalOutcomes: r.signalOutcomes,
         signalIds: r.signals.map((s) => s.id),
       };

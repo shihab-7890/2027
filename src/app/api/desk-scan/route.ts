@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
-import type { AutoApprovePolicy } from "@/core/types";
+import { resolveEffectiveDeskConfig } from "@/core/config-resolver";
+import type { AutoApprovePolicy, CostPreset, ScalpModel } from "@/core/types";
 import {
   AnalyzeInputError,
   getDeskRuntime,
@@ -16,7 +17,12 @@ export async function POST(request: Request) {
     endDate?: unknown;
     source?: unknown;
     forceRefresh?: unknown;
+    scalpVariant?: unknown;
+    costPreset?: unknown;
+    enableMacroNewsBlackout?: unknown;
+    maxDailyTrades?: unknown;
     autoApprovePolicy?: unknown;
+    useBaseline?: unknown;
     cleanOldRecords?: unknown;
   } = {};
 
@@ -64,34 +70,49 @@ export async function POST(request: Request) {
   }
   const source: DataSourceRequest = rawSource;
   const forceRefresh = body.forceRefresh === true;
-  const cleanOldRecords = body.cleanOldRecords === undefined ? undefined : body.cleanOldRecords !== false;
+  const useBaseline = body.useBaseline === true;
+  const cleanOldRecords =
+    body.cleanOldRecords === undefined ? undefined : body.cleanOldRecords !== false;
 
-  let autoApprovePolicy: AutoApprovePolicy | undefined;
-  if (
+  // Validate overrides through shared pure config resolver (never silently drop explicit controls)
+  const resolved = resolveEffectiveDeskConfig({
+    instrument: "XAUUSD",
+    mode: "SCALP",
+    scalpVariant: body.scalpVariant,
+    costPreset: body.costPreset,
+    enableMacroNewsBlackout: body.enableMacroNewsBlackout,
+    maxDailyTrades: body.maxDailyTrades,
+    autoApprovePolicy: body.autoApprovePolicy,
+    useBaseline,
+    fromIso: startDate,
+    toIso: endDate,
+  });
+  if (!resolved.ok) {
+    return NextResponse.json({ error: `${resolved.field}: ${resolved.error}` }, { status: 400 });
+  }
+
+  const scalpVariant: ScalpModel | undefined =
+    body.scalpVariant !== undefined && body.scalpVariant !== null && body.scalpVariant !== ""
+      ? resolved.config.scalpVariant
+      : undefined;
+  const costPreset: CostPreset | undefined =
+    body.costPreset !== undefined && body.costPreset !== null && body.costPreset !== ""
+      ? resolved.config.costPreset
+      : undefined;
+  const enableMacroNewsBlackout =
+    body.enableMacroNewsBlackout === undefined
+      ? undefined
+      : body.enableMacroNewsBlackout === true;
+  const maxDailyTrades =
+    body.maxDailyTrades !== undefined && body.maxDailyTrades !== null && body.maxDailyTrades !== ""
+      ? resolved.config.maxDailyTrades
+      : undefined;
+  const autoApprovePolicy: AutoApprovePolicy | undefined =
     body.autoApprovePolicy !== undefined &&
     body.autoApprovePolicy !== null &&
     body.autoApprovePolicy !== ""
-  ) {
-    if (typeof body.autoApprovePolicy !== "string") {
-      return NextResponse.json({ error: "autoApprovePolicy must be a string" }, { status: 400 });
-    }
-    const p = body.autoApprovePolicy.toUpperCase();
-    if (
-      p !== "AUTO_A_PLUS_A" &&
-      p !== "AUTO_A_PLUS_ONLY" &&
-      p !== "AUTO_A_PLUS_PLUS_HIGH_ATR" &&
-      p !== "MANUAL_ONLY"
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "autoApprovePolicy must be AUTO_A_PLUS_A, AUTO_A_PLUS_ONLY, AUTO_A_PLUS_PLUS_HIGH_ATR, or MANUAL_ONLY",
-        },
-        { status: 400 }
-      );
-    }
-    autoApprovePolicy = p;
-  }
+      ? resolved.config.autoApprovePolicy
+      : undefined;
 
   try {
     const result = await getDeskRuntime().deskScan({
@@ -100,7 +121,12 @@ export async function POST(request: Request) {
       endDate,
       source,
       forceRefresh,
-      autoApprovePolicy,
+      ...(scalpVariant ? { scalpVariant } : {}),
+      ...(costPreset ? { costPreset } : {}),
+      ...(enableMacroNewsBlackout !== undefined ? { enableMacroNewsBlackout } : {}),
+      ...(maxDailyTrades !== undefined ? { maxDailyTrades } : {}),
+      ...(autoApprovePolicy ? { autoApprovePolicy } : {}),
+      useBaseline,
       ...(cleanOldRecords !== undefined ? { cleanOldRecords } : {}),
     });
     return NextResponse.json(result);

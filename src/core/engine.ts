@@ -16,6 +16,11 @@ import {
   isXauMarketClosedUtc,
   type RegimeGateConfig,
 } from "./regime-gate";
+import {
+  buildStructuralOpportunityId,
+  StructuralReentryLedger,
+  type StructuralOpportunityKey,
+} from "./reentry-control";
 import { MtfRingAggregator } from "./ring-buffer";
 import { evaluateTrendPullbackFvg, resolveReversalOverrides } from "./scalp-v2";
 import {
@@ -48,6 +53,7 @@ import { SessionVwapTracker, type SessionVwapSnapshot } from "./vwap";
 import {
   DEFAULT_COSTS,
   MODE_PROFILES,
+  TF_MS,
   type Candle,
   type CandidateAuditRecord,
   type CostModel,
@@ -111,6 +117,14 @@ export class StrategyEngine {
   private currentDayLow: number | null = null;
   private dailyLevelSweeps: { price: number; count: number }[] = [];
   private readonly magnetLossStreaks = new Map<string, number>();
+  private readonly reentryLedger = new StructuralReentryLedger();
+  private readonly candidateOppKeys = new Map<string, StructuralOpportunityKey>();
+  private pendingE1Wait: {
+    playbookId: string;
+    direction: "LONG" | "SHORT";
+    sweepExtreme: number;
+    armedBarTime: number;
+  } | null = null;
   private lastTrendStackLabel = "WARMING_UP";
   private lastRegime: RegimeStatus = {
     allowed: false,
@@ -175,8 +189,14 @@ export class StrategyEngine {
     return this.aggregator.getCandles(tf);
   }
 
-  notifyTradeOpened(fillTimeMs: number): void {
+  notifyTradeOpened(fillTimeMs: number, opportunityId?: string): void {
     this.psychTracker.onTradeOpened(fillTimeMs);
+    if (opportunityId) {
+      const key = this.candidateOppKeys.get(opportunityId);
+      if (key) {
+        this.reentryLedger.recordApprovedFill({ ...key, barTimeMs: fillTimeMs });
+      }
+    }
   }
 
   notifyTradeClosed(
@@ -189,12 +209,14 @@ export class StrategyEngine {
       direction?: "LONG" | "SHORT";
       atr?: number;
       entryTimeMs?: number;
+      opportunityId?: string;
     }
   ): void {
     const dayKey = Math.floor(exitTimeMs / 86_400_000);
     if (this.currentDayKey === null || dayKey > this.currentDayKey) {
       this.dailyLevelSweeps = [];
       this.magnetLossStreaks.clear();
+      this.candidateOppKeys.clear();
     }
     if (context?.magnetKind) {
       if (outcome === "LOSS") {
@@ -206,10 +228,18 @@ export class StrategyEngine {
         this.magnetLossStreaks.set(context.magnetKind, 0);
       }
     }
+    if (context?.opportunityId) {
+      this.reentryLedger.recordApprovedClose(context.opportunityId, outcome, exitTimeMs);
+    }
     this.psychTracker.onTradeClosed(exitTimeMs, outcome, netR, {
       ...context,
       useEntryDayKeyRisk: this.strategyOverrides?.useEntryDayKeyRisk,
     });
+  }
+
+  /** Diagnostic read-only getter for regression testing pending-trade isolation */
+  getReentryLedgerSize(): number {
+    return this.reentryLedger.getSize();
   }
 
   private getDailyLevelSweepCount(magnetPrice: number, atr15m: number): number {
@@ -304,6 +334,8 @@ export class StrategyEngine {
       this.currentDayLow = bar.low;
       this.dailyLevelSweeps = [];
       this.magnetLossStreaks.clear();
+      this.candidateOppKeys.clear();
+      this.pendingE1Wait = null;
     } else {
       this.currentDayHigh = Math.max(this.currentDayHigh ?? bar.high, bar.high);
       this.currentDayLow = Math.min(this.currentDayLow ?? bar.low, bar.low);
@@ -627,6 +659,27 @@ export class StrategyEngine {
           missing1mLast60m = missing;
         }
 
+        const lastTrigBar = triggerCandles[triggerCandles.length - 1];
+        let isDelayedE1Retry = false;
+        if (this.pendingE1Wait && lastTrigBar) {
+          const trigMs = TF_MS[profile.triggerTf];
+          const barsSince = Math.round((lastTrigBar.time - this.pendingE1Wait.armedBarTime) / trigMs);
+          if (barsSince > 1) {
+            this.pendingE1Wait = null;
+          } else if (barsSince === 1) {
+            const invalidated =
+              this.pendingE1Wait.direction === "LONG"
+                ? lastTrigBar.low < this.pendingE1Wait.sweepExtreme
+                : lastTrigBar.high > this.pendingE1Wait.sweepExtreme;
+            if (invalidated) {
+              this.pendingE1Wait = null;
+            } else {
+              isDelayedE1Retry = true;
+              this.pendingE1Wait = null;
+            }
+          }
+        }
+
         const v4Eval = evaluateV4MultiPlaybookSetup({
           instrument: this.instrument,
           profile,
@@ -648,6 +701,27 @@ export class StrategyEngine {
           strategyOverrides: this.strategyOverrides,
           getDailyLevelSweepCount: (price, atr) => this.getDailyLevelSweepCount(price, atr),
           getMagnetConsecutiveLosses: (kind) => this.magnetLossStreaks.get(kind) ?? 0,
+          checkStructuralReentry:
+            this.strategyOverrides?.reentryControlMode === "STRUCTURAL"
+              ? (key, contextAtr) => {
+                  const res = this.reentryLedger.evaluate(key, contextAtr);
+                  const oppId = buildStructuralOpportunityId(key);
+                  // Cache metadata ONLY for potential fill lookup; NEVER mutates reentryLedger here!
+                  this.candidateOppKeys.set(oppId, key);
+                  if (this.candidateOppKeys.size > 16) {
+                    const first = this.candidateOppKeys.keys().next().value;
+                    if (first !== undefined) this.candidateOppKeys.delete(first);
+                  }
+                  return res;
+                }
+              : undefined,
+          isDelayedE1Retry,
+          onAwaitE1Confirmation:
+            this.strategyOverrides?.entryTimingMode === "CONFIRMED_E1"
+              ? (waitState) => {
+                  this.pendingE1Wait = waitState;
+                }
+              : undefined,
         });
         if (v4Eval.status === "SIGNAL") {
           if (

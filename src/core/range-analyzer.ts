@@ -2,6 +2,7 @@ import { BurstVisibilityFilter } from "./burst-filter";
 import { StrategyEngine } from "./engine";
 import { getLatestAtr } from "./indicators";
 import { assessMacroCalendarCoverage } from "./macro-calendar";
+import { isDossierAdmittedByPolicy } from "./portfolio-risk";
 import { isXauMarketClosedUtc, type RegimeGateConfig } from "./regime-gate";
 import { resolveEffectiveMinNetRR } from "./scalp-v2";
 import {
@@ -20,6 +21,7 @@ import {
   MODE_PROFILES,
   resolveCostModelForPreset,
   TF_MS,
+  type AutoApprovePolicy,
   type Candle,
   type CandidateAuditRecord,
   type CostModel,
@@ -48,6 +50,21 @@ interface BucketAcc {
   expectedCount: number;
 }
 
+export interface RangePipelineCounts {
+  detectedCandidates: number;
+  emittedSignals: number;
+  approvedSignals: number;
+  manualApprovedSignals: number;
+  pendingReviewSignals: number;
+  autoVetoedSignals: number;
+  burstSuppressedSignals: number;
+  overlapSkippedSignals: number;
+  unfilledSignals: number;
+  filledTrades: number;
+  closedTrades: number;
+  openAtEndTrades: number;
+}
+
 export interface RangeAnalysisStats {
   warmupBarsProcessed: number;
   evaluationBarsProcessed: number;
@@ -61,6 +78,7 @@ export interface RangeAnalysisStats {
   longSignals: number;
   shortSignals: number;
   analysisDurationMs: number;
+  pipelineCounts?: RangePipelineCounts;
 }
 
 export interface RangeAnalysisParams {
@@ -74,6 +92,17 @@ export interface RangeAnalysisParams {
   regimeConfig?: Partial<RegimeGateConfig>;
   costModel?: Partial<CostModel>;
   strategyOverrides?: StrategyExperimentConfig;
+  /**
+   * When provided, enforces causal decision-time policy admission inside the 1m loop.
+   * Unapproved PENDING / AUTO_VETO signals never enter pendingOrder/activePos and never
+   * mutate cooldowns, daily trade caps, consecutive losses, or overlap state.
+   */
+  autoApprovePolicy?: AutoApprovePolicy;
+  /**
+   * Optional causal manual approvals mapping dossierId -> approval timestamp (ms UTC).
+   * Orders are only eligible to fill at bars >= approvalTimeMs (never retroactively).
+   */
+  manualApprovals?: Readonly<Record<string, number>>;
 }
 
 export interface StreamedRangeAnalysisParams
@@ -603,6 +632,7 @@ export function computeSignalPhysics(
 interface InlinePendingOrder {
   dossier: TradeDossier;
   expiresAt: number;
+  eligibleFromMs: number;
   maxAdverseGap: number;
   triggerAtr: number;
 }
@@ -702,6 +732,20 @@ function runRangeAnalysisCore(
   let pendingOrder: InlinePendingOrder | null = null;
   let activePos: InlineActivePos | null = null;
   let lastTradeExitTime: number | null = null;
+  const effectivePolicy = params.autoApprovePolicy;
+  const waitingManualApprovals: {
+    dossier: TradeDossier;
+    triggerAtr: number;
+    approvalTimeMs: number;
+    expiresAt: number;
+  }[] = [];
+
+  let approvedSignals = 0;
+  let manualApprovedSignals = 0;
+  let pendingReviewSignals = 0;
+  let autoVetoedSignals = 0;
+  let burstSuppressedSignals = 0;
+  let overlapSkippedSignals = 0;
 
   let warmupBarsProcessed = 0;
   let evaluationBarsProcessed = 0;
@@ -731,8 +775,85 @@ function runRangeAnalysisCore(
 
     let justFilledLimitOnThisBar = false;
 
+    // STEP 0: Activate any delayed manual approvals whose approval timestamp has arrived causally
+    if (bar.time >= params.analysisStartMs && waitingManualApprovals.length > 0) {
+      for (let wi = waitingManualApprovals.length - 1; wi >= 0; wi -= 1) {
+        const w = waitingManualApprovals[wi];
+        if (bar.time > w.expiresAt) {
+          waitingManualApprovals.splice(wi, 1);
+          physicsById.set(w.dossier.id, {
+            dossierId: w.dossier.id,
+            simStatus: "UNFILLED",
+            fillTime: null,
+            exitTime: null,
+            fillPrice: null,
+            exitPrice: null,
+            mfeR: 0,
+            maeR: 0,
+            barsHeld: 0,
+            netR: null,
+            overlapSkipped: false,
+            note: "[MANUAL_APPROVAL_EXPIRED] Approval arrived after signal expiry window",
+          });
+          continue;
+        }
+        if (bar.time >= w.approvalTimeMs) {
+          waitingManualApprovals.splice(wi, 1);
+          const blockedByActive = Boolean(activePos || pendingOrder);
+          const blockedByCooldown =
+            !blockedByActive &&
+            lastTradeExitTime !== null &&
+            postCloseCooldownMs > 0 &&
+            bar.time - lastTradeExitTime < postCloseCooldownMs;
+          if (!blockedByActive && !blockedByCooldown) {
+            w.dossier.deskStatus = "APPROVED";
+            w.dossier.decision = "APPROVED";
+            w.dossier.decidedAt = w.approvalTimeMs;
+            manualApprovedSignals += 1;
+            approvedSignals += 1;
+            pendingOrder = {
+              dossier: w.dossier,
+              expiresAt: w.expiresAt,
+              eligibleFromMs: w.approvalTimeMs,
+              maxAdverseGap: 0.35 * w.triggerAtr,
+              triggerAtr: w.triggerAtr,
+            };
+          } else {
+            overlapSkippedSignals += 1;
+            w.dossier.deskStatus = "OVERLAP_INFO";
+            w.dossier.visibleOnChart = false;
+            w.dossier.alertSuppressed = true;
+            w.dossier.visibilityReason = "OVERLAP_INFO";
+            suppressedOrOverlapAudit.set(w.dossier.id, { dossier: w.dossier, triggerAtr: w.triggerAtr });
+            physicsById.set(w.dossier.id, {
+              dossierId: w.dossier.id,
+              simStatus: "SKIPPED_WHILE_BUSY",
+              fillTime: null,
+              exitTime: null,
+              fillPrice: null,
+              exitPrice: null,
+              mfeR: 0,
+              maeR: 0,
+              barsHeld: 0,
+              netR: null,
+              overlapSkipped: true,
+              skipReason: "SKIPPED_WHILE_BUSY",
+              note: blockedByCooldown
+                ? "Manual approval skipped: within post-close cooldown"
+                : "Manual approval skipped: earlier approved position still active",
+            });
+          }
+        }
+      }
+    }
+
     // STEP 1: Inline pending order fill on bar open / limit touch (after analysisStartMs)
-    if (bar.time >= params.analysisStartMs && pendingOrder && !activePos) {
+    if (
+      bar.time >= params.analysisStartMs &&
+      pendingOrder &&
+      !activePos &&
+      bar.time >= pendingOrder.eligibleFromMs
+    ) {
       const forcedFlatPending = checkForcedFlatExit(
         params.instrument,
         bar.time,
@@ -870,7 +991,7 @@ function runRangeAnalysisCore(
                 runnerBeOffsetR: d.runnerBeOffsetR,
                 beProtectStopOffsetR,
               };
-              engine.notifyTradeOpened(bar.time);
+              engine.notifyTradeOpened(bar.time, d.phase3Decision?.opportunityId);
               pendingOrder = null;
             }
           }
@@ -975,7 +1096,7 @@ function runRangeAnalysisCore(
               runnerBeOffsetR: d.runnerBeOffsetR,
               beProtectStopOffsetR,
             };
-            engine.notifyTradeOpened(bar.time);
+            engine.notifyTradeOpened(bar.time, d.phase3Decision?.opportunityId);
             pendingOrder = null;
           }
         }
@@ -1034,6 +1155,7 @@ function runRangeAnalysisCore(
           direction: activePos.dossier.direction,
           atr: activePos.triggerAtr,
           entryTimeMs: activePos.fillTime,
+          opportunityId: activePos.dossier.phase3Decision?.opportunityId,
         });
         burstFilter.recordClosedOutcome({
           exitTimeMs: bar.time,
@@ -1119,6 +1241,83 @@ function runRangeAnalysisCore(
           ? dossier.triggerTimeframe
           : profile.triggerTf;
       const triggerAtr = getLatestAtr(engine.getCandles(effectiveTriggerTf), 14) ?? 1;
+      const decisionTimeMs = dossier.triggerCandleTime + TF_MS[dossier.triggerTimeframe];
+      const isLimit = (dossier.entryType ?? "MARKET") === "LIMIT";
+      const expiryMinutes = isLimit
+        ? dossier.limitExpiryMinutes ?? profile.entryExpiryMinutes
+        : profile.entryExpiryMinutes;
+      const expiresAt = bar.time + expiryMinutes * 60_000;
+
+      // Causal policy admission gate (prevents unapproved PENDING/VETO signals from contaminating state)
+      if (effectivePolicy) {
+        const manualApprovalTs = params.manualApprovals?.[dossier.id];
+        if (dossier.deskRecommendation === "AUTO_VETO") {
+          autoVetoedSignals += 1;
+          dossier.deskStatus = "VETOED";
+          dossier.decision = "VETOED";
+          dossier.decidedAt = decisionTimeMs;
+          suppressedOrOverlapAudit.set(dossier.id, { dossier, triggerAtr });
+          physicsById.set(dossier.id, {
+            dossierId: dossier.id,
+            simStatus: "UNFILLED",
+            fillTime: null,
+            exitTime: null,
+            fillPrice: null,
+            exitPrice: null,
+            mfeR: 0,
+            maeR: 0,
+            barsHeld: 0,
+            netR: null,
+            overlapSkipped: false,
+            note: `[POLICY_VETO:${effectivePolicy}] Auto-vetoed at decision time (isolated counterfactual only)`,
+          });
+          continue;
+        }
+
+        const autoAdmitted = isDossierAdmittedByPolicy(dossier, effectivePolicy);
+        if (!autoAdmitted) {
+          if (manualApprovalTs !== undefined && Number.isFinite(manualApprovalTs)) {
+            const causalApprovalMs = Math.max(decisionTimeMs, manualApprovalTs);
+            waitingManualApprovals.push({
+              dossier,
+              triggerAtr,
+              approvalTimeMs: causalApprovalMs,
+              expiresAt,
+            });
+            dossier.deskStatus = "PENDING";
+            dossier.decision = "PENDING";
+            continue;
+          }
+          pendingReviewSignals += 1;
+          dossier.deskStatus = "PENDING";
+          dossier.decision = "PENDING";
+          suppressedOrOverlapAudit.set(dossier.id, { dossier, triggerAtr });
+          physicsById.set(dossier.id, {
+            dossierId: dossier.id,
+            simStatus: "UNFILLED",
+            fillTime: null,
+            exitTime: null,
+            fillPrice: null,
+            exitPrice: null,
+            mfeR: 0,
+            maeR: 0,
+            barsHeld: 0,
+            netR: null,
+            overlapSkipped: false,
+            note: `[POLICY_PENDING:${effectivePolicy}] Awaiting manual approval (isolated counterfactual; zero state impact)`,
+          });
+          continue;
+        }
+
+        // Admitted causally by policy at signal close
+        dossier.deskStatus = "APPROVED";
+        dossier.decision = "APPROVED";
+        dossier.decidedAt = decisionTimeMs;
+        approvedSignals += 1;
+      } else {
+        approvedSignals += 1;
+      }
+
       const blockedByActive = Boolean(activePos || pendingOrder);
       const blockedByCooldown =
         !blockedByActive &&
@@ -1134,6 +1333,7 @@ function runRangeAnalysisCore(
           dossier.visibilityReason = burstDec.visibilityReason;
         }
         if (burstDec.alertSuppressed) {
+          burstSuppressedSignals += 1;
           suppressedOrOverlapAudit.set(dossier.id, { dossier, triggerAtr });
           physicsById.set(dossier.id, {
             dossierId: dossier.id,
@@ -1150,18 +1350,16 @@ function runRangeAnalysisCore(
             note: `[SUPPRESSED:${burstDec.visibilityReason}] ${burstDec.detail}`,
           });
         } else {
-          const isLimit = (dossier.entryType ?? "MARKET") === "LIMIT";
-          const expiryMinutes = isLimit
-            ? dossier.limitExpiryMinutes ?? profile.entryExpiryMinutes
-            : profile.entryExpiryMinutes;
           pendingOrder = {
             dossier,
-            expiresAt: bar.time + expiryMinutes * 60_000,
+            expiresAt,
+            eligibleFromMs: bar.time + 1,
             maxAdverseGap: 0.35 * triggerAtr,
             triggerAtr,
           };
         }
       } else {
+        overlapSkippedSignals += 1;
         dossier.deskStatus = "OVERLAP_INFO";
         dossier.visibleOnChart = false;
         dossier.alertSuppressed = true;
@@ -1307,9 +1505,39 @@ function runRangeAnalysisCore(
     }
   }
 
+  // Finalize any waiting manual approvals still pending at range end
+  for (const w of waitingManualApprovals) {
+    pendingReviewSignals += 1;
+    w.dossier.deskStatus = "PENDING";
+    w.dossier.decision = "PENDING";
+    physicsById.set(w.dossier.id, {
+      dossierId: w.dossier.id,
+      simStatus: "UNFILLED",
+      fillTime: null,
+      exitTime: null,
+      fillPrice: null,
+      exitPrice: null,
+      mfeR: 0,
+      maeR: 0,
+      barsHeld: 0,
+      netR: null,
+      overlapSkipped: false,
+      note: "[MANUAL_APPROVAL_AFTER_END] Approval timestamp fell after analysisEndMs",
+    });
+  }
+
   const signalPhysics = signals
     .map((s) => physicsById.get(s.id))
     .filter((r): r is SignalPhysicsAudit => r !== undefined);
+
+  const closedTradesCount = signalPhysics.filter(
+    (p) => p.simStatus === "WIN" || p.simStatus === "LOSS" || p.simStatus === "BREAKEVEN"
+  ).length;
+  const openAtEndTradesCount = signalPhysics.filter((p) => p.simStatus === "OPEN_AT_END").length;
+  const filledTradesCount = closedTradesCount + openAtEndTradesCount;
+  const unfilledSignalsCount = signalPhysics.filter(
+    (p) => p.simStatus === "UNFILLED" && !p.overlapSkipped
+  ).length;
 
   return {
     snapshot: engine.getSnapshot(),
@@ -1340,6 +1568,20 @@ function runRangeAnalysisCore(
       longSignals,
       shortSignals,
       analysisDurationMs: Date.now() - startedAt,
+      pipelineCounts: {
+        detectedCandidates: candidates.length,
+        emittedSignals: signals.length,
+        approvedSignals,
+        manualApprovedSignals,
+        pendingReviewSignals,
+        autoVetoedSignals,
+        burstSuppressedSignals,
+        overlapSkippedSignals,
+        unfilledSignals: unfilledSignalsCount,
+        filledTrades: filledTradesCount,
+        closedTrades: closedTradesCount,
+        openAtEndTrades: openAtEndTradesCount,
+      },
     },
   };
 }

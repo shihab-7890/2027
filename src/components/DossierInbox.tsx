@@ -444,6 +444,75 @@ export function DossierInbox({
                       {d.estimatedRoundTripCost.toFixed(2)}
                     </span>
                   </div>
+                  {d.phase3Decision && (
+                    <div className="mt-1.5 rounded border border-cyan-500/20 bg-cyan-500/5 px-2 py-1.5 text-[10px] leading-relaxed text-zinc-300">
+                      <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[9px] text-cyan-300">
+                        <span>{d.phase3Decision.marketBehaviour}</span>
+                        <span>
+                          {d.phase3Decision.liquidityState} • {d.phase3Decision.rejectionQuality}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-zinc-400">
+                        Entry: {d.phase3Decision.entryConfirmation} • Stop:{" "}
+                        {d.phase3Decision.structuralInvalidation} • Wall:{" "}
+                        {d.phase3Decision.opposingWallDistNetR !== null
+                          ? `${d.phase3Decision.opposingWallDistNetR.toFixed(2)}R`
+                          : "Clear"}{" "}
+                        • Re-entry: {d.phase3Decision.reentryClassification}
+                      </div>
+                    </div>
+                  )}
+                  {d.phase4Explanation && (
+                    <div className="mt-1.5 rounded border border-indigo-500/20 bg-indigo-500/5 px-2 py-1.5 text-[10px] leading-relaxed text-zinc-300">
+                      <div className="flex flex-wrap items-center justify-between gap-1 font-mono text-[9px] text-indigo-300">
+                        <span>
+                          {d.phase4Explanation.playbook}
+                          {d.phase4Explanation.executionMode
+                            ? ` • ${d.phase4Explanation.executionMode}`
+                            : ""}
+                        </span>
+                        <span>{d.phase4Explanation.approvalStatus}</span>
+                      </div>
+                      <div className="mt-0.5 text-zinc-400">
+                        {d.phase4Explanation.structuralContext} •{" "}
+                        {d.phase4Explanation.keyLevelLabel} @{" "}
+                        {d.phase4Explanation.keyLevelPrice.toFixed(2)} • Cost $
+                        {d.phase4Explanation.estimatedCostUsd.toFixed(2)}
+                        {d.phase4Explanation.fundingModeledBps8h
+                          ? ` • Fund ${d.phase4Explanation.fundingModeledBps8h.toFixed(2)}bps/8h`
+                          : ""}
+                      </div>
+                      <div className="mt-0.5 text-zinc-500">
+                        {d.phase4Explanation.breakoutOrMomentumEvidence}
+                        {d.phase4Explanation.retestEvidence
+                          ? ` • ${d.phase4Explanation.retestEvidence}`
+                          : ""}
+                        {d.phase4Explanation.invalidationReason
+                          ? ` • ${d.phase4Explanation.invalidationReason}`
+                          : ""}
+                      </div>
+                    </div>
+                  )}
+                  {d.phase5Calibration && (
+                    <div className="mt-1.5 rounded border border-cyan-500/25 bg-cyan-500/5 px-2 py-1 text-[10px] font-mono text-zinc-300">
+                      <div className="flex flex-wrap items-center justify-between gap-1 text-[9px] text-cyan-300">
+                        <span>
+                          P5 Prob:{" "}
+                          {d.phase5Calibration.reliability === "RELIABLE" &&
+                          d.phase5Calibration.calibratedProbability !== null
+                            ? `${(d.phase5Calibration.calibratedProbability * 100).toFixed(1)}%`
+                            : "INSUFFICIENT_HISTORY"}
+                        </span>
+                        <span>
+                          EV:{" "}
+                          {d.phase5Calibration.expectedNetValueR !== null
+                            ? `${d.phase5Calibration.expectedNetValueR >= 0 ? "+" : ""}${d.phase5Calibration.expectedNetValueR.toFixed(3)}R`
+                            : "N/A"}{" "}
+                          • n={d.phase5Calibration.sampleSize}
+                        </span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* Compact 1-Line Institutional Thesis Cue */}

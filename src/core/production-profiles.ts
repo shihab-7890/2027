@@ -378,6 +378,86 @@ export function resolveScalpProfile(
     };
   }
 
+  if (scalpVariant === "V5_MARKET_INTELLIGENCE") {
+    return {
+      key: `${instrument}:SCALP`,
+      instrument,
+      mode: "SCALP",
+      status: "EXPERIMENTAL_PAPER",
+      badgeLabel: "V5 INTEL (EXP)",
+      holdoutVerified: false,
+      summary: OPT_IN_PHASE3_INTEL_PROFILES.V5_MARKET_INTELLIGENCE.description,
+      overrides: {
+        ...OPT_IN_PHASE3_INTEL_PROFILES.V5_MARKET_INTELLIGENCE.overrides,
+        scalpModel: "V5_MARKET_INTELLIGENCE",
+      },
+    };
+  }
+
+  if (scalpVariant === "C1_SELECTIVE_LIQUIDITY") {
+    return {
+      key: `${instrument}:SCALP`,
+      instrument,
+      mode: "SCALP",
+      status: "EXPERIMENTAL_PAPER",
+      badgeLabel: "C1 SELECTIVE (EXP)",
+      holdoutVerified: false,
+      summary: OPT_IN_PHASE4_PROFILES.C1_SELECTIVE_LIQUIDITY.description,
+      overrides: {
+        ...OPT_IN_PHASE4_PROFILES.C1_SELECTIVE_LIQUIDITY.overrides,
+        scalpModel: "C1_SELECTIVE_LIQUIDITY",
+      },
+    };
+  }
+
+  if (scalpVariant === "BREAKOUT_RETEST_CONTINUATION") {
+    return {
+      key: `${instrument}:SCALP`,
+      instrument,
+      mode: "SCALP",
+      status: "EXPERIMENTAL_PAPER",
+      badgeLabel: "C2 BRK-RETEST (EXP)",
+      holdoutVerified: false,
+      summary: OPT_IN_PHASE4_PROFILES.BREAKOUT_RETEST_CONTINUATION.description,
+      overrides: {
+        ...OPT_IN_PHASE4_PROFILES.BREAKOUT_RETEST_CONTINUATION.overrides,
+        scalpModel: "BREAKOUT_RETEST_CONTINUATION",
+      },
+    };
+  }
+
+  if (scalpVariant === "BTC_STRUCTURE_MOMENTUM") {
+    return {
+      key: "BTCUSD:SCALP",
+      instrument: "BTCUSD",
+      mode: "SCALP",
+      status: "EXPERIMENTAL_PAPER",
+      badgeLabel: "C3 BTC MOM (EXP)",
+      holdoutVerified: false,
+      summary: OPT_IN_PHASE4_PROFILES.BTC_STRUCTURE_MOMENTUM.description,
+      overrides: {
+        ...OPT_IN_PHASE4_PROFILES.BTC_STRUCTURE_MOMENTUM.overrides,
+        scalpModel: "BTC_STRUCTURE_MOMENTUM",
+      },
+    };
+  }
+
+  if (scalpVariant === "V6_ACCURACY_FIRST") {
+    return {
+      key: `${instrument}:SCALP`,
+      instrument,
+      mode: "SCALP",
+      status: "EXPERIMENTAL_PAPER",
+      badgeLabel: "V6 ACCURACY (EXP)",
+      holdoutVerified: false,
+      summary: OPT_IN_PHASE5_PROFILES.V6_ACCURACY_FIRST.description,
+      overrides: {
+        ...OPT_IN_PHASE5_PROFILES.V6_ACCURACY_FIRST.overrides,
+        scalpModel: "V6_ACCURACY_FIRST",
+      },
+    };
+  }
+
   if (scalpVariant === "V4_5_PHASE1_A_PLUS_ONLY") {
     return {
       key: `${instrument}:SCALP`,
@@ -640,6 +720,125 @@ export const OPT_IN_PHASE3_PROFILES: Record<
       highVolMinStopPctOfPrice: 0.0018,
       highVolMinStopCostRThreshold: 0.1,
       highVolMinStopAtrPctThreshold: 0.014,
+    },
+  },
+};
+
+/**
+ * Strictly opt-in Phase 03 experimental Market Intelligence profile (default DISABLED).
+ * Updated ONLY after running B0–B6 experiments and freezing B7.
+ * V4_5_COMPOUNDER and PRODUCTION_PROFILES["XAUUSD:SCALP"] remain completely untouched.
+ */
+export const OPT_IN_PHASE3_INTEL_PROFILES: Record<
+  "V5_MARKET_INTELLIGENCE",
+  {
+    label: string;
+    status: ProductionProfileStatus;
+    description: string;
+    overrides: StrategyExperimentConfig;
+  }
+> = {
+  V5_MARKET_INTELLIGENCE: {
+    label: "V5 Market Intelligence [EXPERIMENTAL — Default Disabled]",
+    status: "EXPERIMENTAL_PAPER",
+    description:
+      "Isolated Phase 03 experimental profile (B7 candidate: marketBehaviourMode SHADOW + liquidityTrapMode STRICT on V4_5_COMPOUNDER). Partial improvement found (+11.87R ex-Dec-2026, -37% 2026 MaxDD, beats B0 across all 3 cost presets), but remains negative in 2024 and FINAGE_STRESS (P<=0 = 14.7%). Disabled by default.",
+    overrides: {
+      ...OPT_IN_PHASE3_PROFILES.V4_5_COMPOUNDER.overrides,
+      scalpModel: "V5_MARKET_INTELLIGENCE",
+      marketBehaviourMode: "SHADOW",
+      liquidityTrapMode: "STRICT",
+      entryTimingMode: "LEGACY",
+      structuralStopMode: "LEGACY",
+      reentryControlMode: "OFF",
+    },
+  },
+};
+
+/**
+ * Strictly opt-in Phase 04 experimental research profiles (default DISABLED).
+ * B0 (V4_5_COMPOUNDER), B7 (V5_MARKET_INTELLIGENCE), and PRODUCTION_PROFILES remain untouched.
+ */
+export const OPT_IN_PHASE4_PROFILES: Record<
+  "C1_SELECTIVE_LIQUIDITY" | "BREAKOUT_RETEST_CONTINUATION" | "BTC_STRUCTURE_MOMENTUM",
+  {
+    label: string;
+    status: ProductionProfileStatus;
+    description: string;
+    overrides: StrategyExperimentConfig;
+  }
+> = {
+  C1_SELECTIVE_LIQUIDITY: {
+    label: "C1 Selective Liquidity [EXPERIMENTAL — Default Disabled]",
+    status: "EXPERIMENTAL_PAPER",
+    description:
+      "Phase 04 C1: Applies strict liquidity-trap validation ONLY to RANGE_SWEEP_REVERSION; TREND_VALUE_PULLBACK stays identical to B0 (removes continuation 0.50R opposing-wall veto). Disabled by default.",
+    overrides: {
+      ...OPT_IN_PHASE3_PROFILES.V4_5_COMPOUNDER.overrides,
+      scalpModel: "C1_SELECTIVE_LIQUIDITY",
+      marketBehaviourMode: "SHADOW",
+      liquidityTrapMode: "RANGE_ONLY_STRICT",
+      entryTimingMode: "LEGACY",
+      structuralStopMode: "LEGACY",
+      reentryControlMode: "OFF",
+    },
+  },
+  BREAKOUT_RETEST_CONTINUATION: {
+    label: "C2 Breakout & Retest Continuation [EXPERIMENTAL — Default Disabled]",
+    status: "EXPERIMENTAL_PAPER",
+    description:
+      "Phase 04 C2: Standalone causal breakout-and-retest continuation playbook (1H context, 15m setup, 5m confirm, 1m next-open exec). Disabled by default.",
+    overrides: {
+      scalpModel: "BREAKOUT_RETEST_CONTINUATION",
+      enabledPlaybooks: ["BREAKOUT_RETEST_CONTINUATION"],
+      entryModel: "MARKET_NEXT_OPEN",
+      minBarCompleteness: 0.75,
+      enablePsychologyGuards: true,
+    },
+  },
+  BTC_STRUCTURE_MOMENTUM: {
+    label: "C3 BTC Structure Momentum [EXPERIMENTAL — Default Disabled]",
+    status: "EXPERIMENTAL_PAPER",
+    description:
+      "Phase 04 C3: Independent 24/7 BTCUSD structural momentum engine (4H context, 1H structure, 15m compression/pullback, 5m confirm, 1m exec, SPOT/PERP separation, modeled 8h funding). Disabled by default.",
+    overrides: {
+      scalpModel: "BTC_STRUCTURE_MOMENTUM",
+      enabledPlaybooks: ["BTC_STRUCTURE_MOMENTUM"],
+      entryModel: "MARKET_NEXT_OPEN",
+      minBarCompleteness: 0.75,
+      enableMacroNewsBlackout: false,
+      enablePsychologyGuards: true,
+    },
+  },
+};
+
+/**
+ * Strictly opt-in Phase 05 final experimental research profile (default DISABLED).
+ * B0 (V4_5_COMPOUNDER), B7 (V5_MARKET_INTELLIGENCE), C1 (C1_SELECTIVE_LIQUIDITY),
+ * and PRODUCTION_PROFILES remain completely untouched.
+ */
+export const OPT_IN_PHASE5_PROFILES: Record<
+  "V6_ACCURACY_FIRST",
+  {
+    label: string;
+    status: ProductionProfileStatus;
+    description: string;
+    overrides: StrategyExperimentConfig;
+  }
+> = {
+  V6_ACCURACY_FIRST: {
+    label: "V6 Accuracy-First [EXPERIMENTAL — Default Disabled]",
+    status: "EXPERIMENTAL_PAPER",
+    description:
+      "Phase 05 V6: Built on C1_SELECTIVE_LIQUIDITY (strict liquidity-trap check on RANGE_SWEEP_REVERSION only) paired with 5-dimension pre-entry Signal Quality Intelligence and chronological Empirical-Bayes probability calibration. Strictly experimental and disabled by default.",
+    overrides: {
+      ...OPT_IN_PHASE4_PROFILES.C1_SELECTIVE_LIQUIDITY.overrides,
+      scalpModel: "V6_ACCURACY_FIRST",
+      marketBehaviourMode: "SHADOW",
+      liquidityTrapMode: "RANGE_ONLY_STRICT",
+      entryTimingMode: "LEGACY",
+      structuralStopMode: "LEGACY",
+      reentryControlMode: "OFF",
     },
   },
 };

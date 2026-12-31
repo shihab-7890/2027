@@ -58,10 +58,9 @@ import {
   selectInboxDossiers,
   type InboxScope,
 } from "@/lib/desk-run-utils";
-import { BacktestPanel } from "./BacktestPanel";
 import { DossierInbox } from "./DossierInbox";
 import { PriceChart, type ChartEmaSeries, type ChartSignalOutcome } from "./PriceChart";
-import { ShadowReconcilePanel } from "./ShadowReconcilePanel";
+import { SignalHistoryView } from "./SignalHistoryView";
 import { TradeThesisCard } from "./TradeThesisCard";
 
 interface JournalStats {
@@ -268,6 +267,8 @@ interface DeskScanProfileRunMeta {
   };
   portfolioSummary: PortfolioSummaryStats;
   approvedPortfolioSummary: PortfolioSummaryStats;
+  weightedApprovedSummary?: WeightedPortfolioSummaryStats;
+  effectiveConfigFingerprint?: string;
   signalOutcomes: Record<string, ChartSignalOutcome>;
   signalIds: string[];
 }
@@ -350,9 +351,9 @@ export function DeskDashboard() {
   const [days, setDays] = useState<number>(14);
   const [useCustomDates, setUseCustomDates] = useState(false);
   const [clientNowMs, setClientNowMs] = useState<number | null>(null);
+  const [mainTab, setMainTab] = useState<"ANALYSIS" | "HISTORY">("ANALYSIS");
   const [startDate, setStartDate] = useState<string>("");
   const [endDate, setEndDate] = useState<string>("");
-  const [sourceChoice, setSourceChoice] = useState<"AUTO" | "DEMO">("AUTO");
   const [forceRefresh, setForceRefresh] = useState(false);
   const [scalpVariant, setScalpVariant] = useState<ScalpModel>("V4_5_COMPOUNDER");
   const [costPreset, setCostPreset] = useState<CostPreset>("RAW_ECN");
@@ -383,14 +384,11 @@ export function DeskDashboard() {
   const analyzeAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const syncNow = () => setClientNowMs(Date.now());
-    syncNow();
+    setClientNowMs(Date.now());
     const today = todayUtcString();
     setStartDate((prev) => prev || shiftUtcDays(today, -13));
     setEndDate((prev) => prev || today);
-    const timer = window.setInterval(syncNow, 30_000);
     return () => {
-      window.clearInterval(timer);
       analyzeAbortRef.current?.abort();
     };
   }, []);
@@ -479,7 +477,6 @@ export function DeskDashboard() {
     const targetMode = overrideMode ?? mode;
     const startedAt = Date.now();
     const hasCachedLocal = (status?.cachedInstruments?.[targetInst]?.barCount ?? 0) > 0;
-    const useDemo = sourceChoice === "DEMO" || (!status?.hasFinageKey && !hasCachedLocal);
     const spanLabel = useCustomDates ? `${startDate} → ${endDate}` : `${days}D`;
     analyzeAbortRef.current?.abort();
     const abortController = new AbortController();
@@ -489,11 +486,9 @@ export function DeskDashboard() {
     setLastSuccessNotice(null);
     setAnalyzeElapsedSec(0);
     setAnalyzePhase(
-      useDemo
-        ? `Generating ${targetInst} (${spanLabel}) + warmup demo candles…`
-        : hasCachedLocal && !status?.hasFinageKey
+      hasCachedLocal && !status?.hasFinageKey
         ? `Loading cached Finage 1m bars for ${targetInst} (${spanLabel}) + warmup…`
-        : `Fetching 5-day chunks for ${targetInst} (${spanLabel}) + warmup…`
+        : `Fetching verified 5-day chunks for ${targetInst} (${spanLabel}) + warmup…`
     );
 
     const timer = window.setInterval(() => {
@@ -511,7 +506,7 @@ export function DeskDashboard() {
             mode: targetMode,
             startDate,
             endDate,
-            source: sourceChoice,
+            source: "FINAGE",
             forceRefresh,
             ...(targetMode === "SCALP"
               ? { scalpVariant, costPreset, enableMacroNewsBlackout, maxDailyTrades }
@@ -522,7 +517,7 @@ export function DeskDashboard() {
             instrument: targetInst,
             mode: targetMode,
             days,
-            source: sourceChoice,
+            source: "FINAGE",
             forceRefresh,
             ...(targetMode === "SCALP"
               ? { scalpVariant, costPreset, enableMacroNewsBlackout, maxDailyTrades }
@@ -582,7 +577,7 @@ export function DeskDashboard() {
       }));
 
       const sourceLabel =
-        json.sourceUsed === "FINAGE_REST" ? "FINAGE REST" : "DEMO SIMULATION";
+        json.sourceUsed === "FINAGE_REST" ? "FINAGE VERIFIED" : json.sourceUsed;
       const sigWord = json.signals.length === 1 ? "signal" : "signals";
       const appCount = json.signals.filter((s) => s.decision === "APPROVED").length;
       const prunedSuffix =
@@ -617,20 +612,16 @@ export function DeskDashboard() {
     setFetchError(null);
     setLastSuccessNotice(null);
     try {
-      const scanBody = useCustomDates
-        ? {
-            startDate,
-            endDate,
-            source: sourceChoice,
-            forceRefresh,
-            autoApprovePolicy,
-          }
-        : {
-            days,
-            source: sourceChoice,
-            forceRefresh,
-            autoApprovePolicy,
-          };
+      const scanBody = {
+        ...(useCustomDates ? { startDate, endDate } : { days }),
+        source: "FINAGE",
+        forceRefresh,
+        scalpVariant,
+        costPreset,
+        enableMacroNewsBlackout,
+        maxDailyTrades,
+        autoApprovePolicy,
+      };
       const res = await fetch("/api/desk-scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1036,6 +1027,40 @@ export function DeskDashboard() {
     };
   }, [currentRunMeta, dossiers, mergedOutcomes]);
 
+  const directionStats = useMemo(() => {
+    const scope = currentRunMeta
+      ? dossiers.filter((d) => currentRunMeta.signalIds.has(d.id))
+      : [];
+    let buyN = 0;
+    let buyW = 0;
+    let buyR = 0;
+    let sellN = 0;
+    let sellW = 0;
+    let sellR = 0;
+    for (const d of scope) {
+      const o = mergedOutcomes[d.id];
+      const closed = o && (o.simStatus === "WIN" || o.simStatus === "LOSS" || o.simStatus === "BREAKEVEN");
+      if (!closed) continue;
+      if (d.direction === "LONG") {
+        buyN += 1;
+        if (o.simStatus === "WIN") buyW += 1;
+        buyR += o.netR ?? 0;
+      } else {
+        sellN += 1;
+        if (o.simStatus === "WIN") sellW += 1;
+        sellR += o.netR ?? 0;
+      }
+    }
+    return {
+      buyN,
+      buyWr: buyN > 0 ? `${((buyW / buyN) * 100).toFixed(1)}%` : "N/A",
+      buyR,
+      sellN,
+      sellWr: sellN > 0 ? `${((sellW / sellN) * 100).toFixed(1)}%` : "N/A",
+      sellR,
+    };
+  }, [currentRunMeta, dossiers, mergedOutcomes]);
+
   const inboxPartition = useMemo(
     () =>
       selectInboxDossiers({
@@ -1065,6 +1090,8 @@ export function DeskDashboard() {
       P2_SESSION_BOS_RETEST: { count: 0, closed: 0, wins: 0, wr: 0 },
       M1_TREND_MICRO_PULLBACK: { count: 0, closed: 0, wins: 0, wr: 0 },
       M1_RANGE_SWEEP_RECLAIM: { count: 0, closed: 0, wins: 0, wr: 0 },
+      BREAKOUT_RETEST_CONTINUATION: { count: 0, closed: 0, wins: 0, wr: 0 },
+      BTC_STRUCTURE_MOMENTUM: { count: 0, closed: 0, wins: 0, wr: 0 },
     };
     for (const d of scopedDossiers) {
       const pb = (d.playbookId ?? d.setupArchetype) as PlaybookId | undefined;
@@ -1328,12 +1355,12 @@ export function DeskDashboard() {
             }`}
           >
             {displayedSource === "FINAGE_REST"
-              ? "FINAGE REST"
-              : displayedSource === "DEMO_SIMULATION"
-              ? "DEMO SIMULATION"
+              ? "FINAGE VERIFIED"
               : status?.hasFinageKey
               ? "READY (FINAGE KEY SET)"
-              : "READY (DEMO MODE)"}
+              : (status?.cachedInstruments?.[instrument]?.barCount ?? 0) > 0
+              ? "LOCAL SQLITE CACHE READY"
+              : "FINAGE DATA UNAVAILABLE"}
           </span>
 
           {displayedSpread !== null && (
@@ -1348,6 +1375,40 @@ export function DeskDashboard() {
           </span>
         </div>
       </header>
+
+      {/* Primary Two-Tab Navigation: Analysis & Signal History */}
+      <nav aria-label="Primary workspace tabs" className="flex items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950/75 px-3 py-2">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setMainTab("ANALYSIS")}
+            className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+              mainTab === "ANALYSIS"
+                ? "bg-emerald-600 text-white"
+                : "bg-zinc-900 text-zinc-400 hover:text-zinc-100"
+            }`}
+          >
+            Analysis
+          </button>
+          <button
+            type="button"
+            onClick={() => setMainTab("HISTORY")}
+            className={`rounded-lg px-4 py-1.5 text-xs font-semibold transition ${
+              mainTab === "HISTORY"
+                ? "bg-emerald-600 text-white"
+                : "bg-zinc-900 text-zinc-400 hover:text-zinc-100"
+            }`}
+          >
+            Signal History ({dossiers.length})
+          </button>
+        </div>
+        <div className="font-mono text-[11px] text-zinc-400">
+          Active Engine:{" "}
+          <strong className="text-zinc-100">
+            {instrument} {mode} • {mode === "SCALP" ? scalpVariant : "SWING_V1"}
+          </strong>
+        </div>
+      </nav>
 
       {fetchError && (
         <div
@@ -1392,19 +1453,27 @@ export function DeskDashboard() {
                     </code>{" "}
                     &amp; 0 cached {instrument} bars:
                   </strong>{" "}
-                  AUTO uses synthetic Demo candles for {instrument}
+                  Synthetic demo fallback is disabled in historical analysis
                   {(cachedXau?.barCount ?? 0) > 0 && (cachedBtc?.barCount ?? 0) === 0
-                    ? ` (real SQLite Finage cache is available for XAUUSD: ${cachedXau!.barCount.toLocaleString()} bars).`
+                    ? ` (verified SQLite cache is available for XAUUSD: ${cachedXau!.barCount.toLocaleString()} bars).`
                     : "."}
                 </>
               )}{" "}
               Add <code className="rounded bg-sky-950/80 px-1.5 py-0.5 font-mono text-[11px] text-sky-300">FINAGE_API_KEY</code> in{" "}
-              <strong>Settings → Secrets</strong> to pull new live bars.
+              <strong>Settings → Secrets</strong> to pull new verified bars.
             </span>
           </div>
         );
       })()}
 
+      {mainTab === "HISTORY" ? (
+        <SignalHistoryView
+          dossiers={dossiers}
+          signalOutcomes={mergedOutcomes}
+          activeEngineLabel={`${instrument} ${mode} • ${mode === "SCALP" ? scalpVariant : "SWING_V1"}`}
+        />
+      ) : (
+        <>
       {/* On-Demand Control Toolbar */}
       <section className="space-y-3 rounded-xl border border-zinc-800 bg-zinc-950/70 p-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1623,26 +1692,14 @@ export function DeskDashboard() {
               </>
             )}
 
-            {/* Source */}
-            <label className="flex items-center gap-1.5 text-xs text-zinc-400">
-              Source
-              <select
-                value={sourceChoice}
-                onChange={(e) => setSourceChoice(e.target.value as "AUTO" | "DEMO")}
-                className="rounded-lg border border-zinc-700 bg-zinc-900 px-2 py-1.5 text-xs text-zinc-200"
-              >
-                <option value="AUTO">
-                  Auto (
-                  {status?.hasFinageKey
-                    ? "Finage Live"
-                    : (status?.cachedInstruments?.[instrument]?.barCount ?? 0) > 0
-                    ? "Cached Finage / Demo"
-                    : "Demo — key unset"}
-                  )
-                </option>
-                <option value="DEMO">Demo</option>
-              </select>
-            </label>
+            {/* Data Source (Verified Real / Local SQLite Only) */}
+            <span className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 font-mono text-[11px] text-emerald-300">
+              {status?.hasFinageKey
+                ? "Source: Finage Live + Cache"
+                : (status?.cachedInstruments?.[instrument]?.barCount ?? 0) > 0
+                  ? "Source: Verified SQLite Cache"
+                  : "Source: Key/Cache Required"}
+            </span>
 
             <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900/70 px-2.5 py-1.5 text-xs text-zinc-400 hover:text-zinc-200">
               <input
@@ -1705,7 +1762,12 @@ export function DeskDashboard() {
               <span className="text-zinc-500">SCALP Engine:</span>
               {(
                 [
-                  { id: "V4_5_COMPOUNDER", label: "V4.5 Compounder (Live Candidate)" },
+                  { id: "V4_5_COMPOUNDER", label: "V4.5 Compounder (Reference)" },
+                  { id: "V6_ACCURACY_FIRST", label: "V6 Accuracy-First (P5 Exp)" },
+                  { id: "V5_MARKET_INTELLIGENCE", label: "V5 Market Intel (Exp)" },
+                  { id: "C1_SELECTIVE_LIQUIDITY", label: "C1 Selective Liq (P4 Exp)" },
+                  { id: "BREAKOUT_RETEST_CONTINUATION", label: "C2 Breakout-Retest (P4 Exp)" },
+                  { id: "BTC_STRUCTURE_MOMENTUM", label: "C3 BTC Momentum (P4 Exp)" },
                   { id: "V4_MULTI_PLAYBOOK_5M", label: "v4 Multi-Playbook 5m (Benchmark)" },
                   { id: "V4_5_PHASE1_A_PLUS_ONLY", label: "V4.5 A+ Wall 0.25" },
                   { id: "V4_5_PHASE1_ACCURACY", label: "V4.5 Wall 0.25 (All)" },
@@ -1721,7 +1783,15 @@ export function DeskDashboard() {
                   type="button"
                   onClick={() => {
                     setScalpVariant(opt.id);
-                    if (opt.id === "V4_5_COMPOUNDER" || opt.id === "V4_5_ALL_WEATHER") {
+                    if (
+                      opt.id === "V4_5_COMPOUNDER" ||
+                      opt.id === "V6_ACCURACY_FIRST" ||
+                      opt.id === "V4_5_ALL_WEATHER" ||
+                      opt.id === "V5_MARKET_INTELLIGENCE" ||
+                      opt.id === "C1_SELECTIVE_LIQUIDITY" ||
+                      opt.id === "BREAKOUT_RETEST_CONTINUATION" ||
+                      opt.id === "BTC_STRUCTURE_MOMENTUM"
+                    ) {
                       setAutoApprovePolicy("AUTO_A_PLUS_PLUS_HIGH_ATR");
                       setTf("5m");
                     } else if (opt.id === "V4_5_PHASE1_A_PLUS_ONLY") {
@@ -1817,6 +1887,18 @@ export function DeskDashboard() {
                     DST Rollover 16:30 ET
                   </span>
                 </div>
+              </div>
+            ) : scalpVariant === "V6_ACCURACY_FIRST" ? (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-lg border border-cyan-500/45 bg-cyan-500/12 px-3.5 py-2 text-xs text-cyan-100"
+              >
+                <ShieldCheck className="h-4 w-4 shrink-0 text-cyan-300" />
+                <span>
+                  <strong>V6 ACCURACY-FIRST (PHASE 05 EXPERIMENTAL)</strong> — Built on C1 Selective
+                  Liquidity with chronological expanding Empirical-Bayes probability annotation (default
+                  disabled; opt-in research profile). Unseen validation post-2026-12-30 pending.
+                </span>
               </div>
             ) : scalpVariant === "V4_5_ALL_WEATHER" ? (
               <div
@@ -2096,7 +2178,7 @@ export function DeskDashboard() {
                     : "border-amber-500/40 bg-amber-500/10 text-amber-300"
                 }`}
               >
-                {displayedSource === "FINAGE_REST" ? "FINAGE REST" : "DEMO"}
+                {displayedSource === "FINAGE_REST" ? "FINAGE VERIFIED" : displayedSource}
               </span>
               <span className="font-mono text-zinc-200">
                 {displayedFetchReport.totalChunks} chunks × 5d •{" "}
@@ -2311,7 +2393,7 @@ export function DeskDashboard() {
                         : "bg-amber-500/15 text-amber-300"
                     }`}
                   >
-                    {p.sourceUsed === "FINAGE_REST" ? "FINAGE" : "DEMO"}
+                    {p.sourceUsed === "FINAGE_REST" ? "FINAGE" : p.sourceUsed}
                   </span>
                 </div>
                 <div className="mt-1 flex items-center justify-between font-mono text-[11px] text-zinc-400">
@@ -2563,7 +2645,9 @@ export function DeskDashboard() {
                   <div>
                     <div className="text-[10px] text-zinc-500">WR%</div>
                     <div className="text-sm font-bold text-zinc-100">
-                      {liveAllSummary.winRatePct.toFixed(1)}%
+                      {liveAllSummary.closedTrades > 0
+                        ? `${liveAllSummary.winRatePct.toFixed(1)}%`
+                        : "N/A"}
                     </div>
                   </div>
                   <div>
@@ -2595,6 +2679,10 @@ export function DeskDashboard() {
                     : ""}
                   {snapshot?.psychology ? ` • PsychBlk ${snapshot.psychology.totalBlocked}` : ""}
                 </div>
+                <div className="mt-1 font-mono text-[10px] text-zinc-400">
+                  BUY: <span className="text-emerald-400">{directionStats.buyWr}</span> ({directionStats.buyN}t, {directionStats.buyR >= 0 ? "+" : ""}{directionStats.buyR.toFixed(2)}R) • SELL:{" "}
+                  <span className="text-rose-400">{directionStats.sellWr}</span> ({directionStats.sellN}t, {directionStats.sellR >= 0 ? "+" : ""}{directionStats.sellR.toFixed(2)}R)
+                </div>
                 {liveAllSummary.closedTrades > 0 && (
                   <div className="mt-1 font-mono text-[10px] text-zinc-400">
                     Wilson [{(liveAllSummary.wilson95LowPct ?? 0).toFixed(0)}–{(liveAllSummary.wilson95HighPct ?? 0).toFixed(0)}%] • MaxDD {(liveAllSummary.maxDrawdownR ?? 0).toFixed(2)}R • MedHold {liveAllSummary.medianHoldMinutes ?? 0}m
@@ -2622,7 +2710,9 @@ export function DeskDashboard() {
                   <div>
                     <div className="text-[10px] text-zinc-500">WR%</div>
                     <div className="text-sm font-bold text-emerald-300">
-                      {liveApprovedSummary.winRatePct.toFixed(1)}%
+                      {liveApprovedSummary.closedTrades > 0
+                        ? `${liveApprovedSummary.winRatePct.toFixed(1)}%`
+                        : "N/A"}
                     </div>
                   </div>
                   <div>
@@ -3024,12 +3114,8 @@ export function DeskDashboard() {
           )}
         </aside>
       </div>
-
-      {/* Live MT5 Shadow / Forward-Test Reconciliation */}
-      <ShadowReconcilePanel />
-
-      {/* Stage 1 Built-In Fast Backtester */}
-      <BacktestPanel instrument={instrument} mode={mode} />
+        </>
+      )}
 
       {/* 6-Point Institutional Trade Thesis Drawer / Bottom Sheet */}
       {thesisModel && (

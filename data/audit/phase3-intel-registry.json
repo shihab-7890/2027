@@ -1,0 +1,96 @@
+{
+  "phase": "PHASE_03_MARKET_INTELLIGENCE",
+  "registeredAt": "2026-12-30T16:25:00Z",
+  "note": "Pre-registered strictly BEFORE implementing Phase 03 variants or running any B1-B7 historical replays. Zero post-hoc threshold tuning allowed.",
+  "dataset": {
+    "path": "data/phase02b-candles.sqlite",
+    "instrument": "XAUUSD",
+    "mode": "SCALP",
+    "warmupDays": 24,
+    "windows": [
+      { "id": "2024_FULL", "startIso": "2024-01-01", "endIso": "2024-12-31", "role": "PREVIOUSLY_EXAMINED_ADVERSE_REGIME" },
+      { "id": "2025_H1", "startIso": "2025-01-01", "endIso": "2025-06-30", "role": "PREVIOUSLY_EXAMINED_MIXED_REGIME" },
+      { "id": "2026_FULL", "startIso": "2026-01-01", "endIso": "2026-12-29", "role": "PREVIOUSLY_EXAMINED_FAVORABLE_REGIME" }
+    ],
+    "note": "All three windows were previously examined in Phase 02B; none are claimed as untouched blind holdouts. Chronological expanding-window evaluation and ex-best-month diagnostics are mandatory."
+  },
+  "baselineTruthRef": {
+    "strategyId": "V4_5_COMPOUNDER",
+    "costPreset": "RAW_ECN",
+    "source": "PHASE_02B_CORRECTED_BASELINE.json",
+    "metrics2026ToDec26": { "trades": 478, "wins": 231, "losses": 246, "breakevens": 1, "wrPct": 48.3, "weightedNetR": 53.0, "pf": 1.25, "maxDdR": 18.99 },
+    "metrics2026ToDec29": { "trades": 481, "wins": 233, "losses": 247, "breakevens": 1, "wrPct": 48.4, "weightedNetR": 54.64, "pf": 1.26, "maxDdR": 18.99 },
+    "metrics2025H1": { "trades": 221, "wins": 93, "losses": 128, "breakevens": 0, "wrPct": 42.1, "weightedNetR": 8.06, "pf": 1.08, "maxDdR": 15.96 },
+    "metrics2024Full": { "trades": 453, "wins": 177, "losses": 276, "breakevens": 0, "wrPct": 39.1, "weightedNetR": -27.64, "pf": 0.89, "maxDdR": 33.35 }
+  },
+  "costPresets": ["RAW_ECN", "MODERATE_LIVE", "FINAGE_STRESS"],
+  "variants": [
+    {
+      "id": "B0",
+      "name": "FROZEN_V4_5_COMPOUNDER",
+      "hypothesis": "Corrected Phase 02B baseline control with zero Phase 03 modifications.",
+      "overrides": {}
+    },
+    {
+      "id": "B1",
+      "name": "MARKET_BEHAVIOUR_ROUTING",
+      "hypothesis": "Causal 9-state market-behaviour routing (zero new indicators) stops RANGE_SWEEP_REVERSION from fading active directional moves/chop and stops TREND_VALUE_PULLBACK from chasing mature/weakening trends.",
+      "overrides": { "marketBehaviourMode": "ROUTING" }
+    },
+    {
+      "id": "B2",
+      "name": "LIQUIDITY_TRAP_VALIDATION",
+      "hypothesis": "Causal liquidity-event lifecycle validation (FRESH/TESTED/PENETRATED/RECLAIMED_SWEEP/FAILED_BREAKOUT/ACCEPTED_BREAKOUT/CONSUMED/WEAK_REJECTION/STRONG_REJECTION) blocks weak/consumed/accepted-breakout reversion fades and opposes tight fresh walls on continuations.",
+      "overrides": { "liquidityTrapMode": "STRICT" }
+    },
+    {
+      "id": "B3",
+      "name": "CONFIRMED_ENTRY_E1",
+      "hypothesis": "Causal micro-structure confirmation (favorable close >=65%/<=35%, adverse wick <=35%, prior-bar break or 2-bar reclaim, max 1-bar causal wait) cuts low-conviction/premature entries.",
+      "overrides": { "entryTimingMode": "CONFIRMED_E1" }
+    },
+    {
+      "id": "B4",
+      "name": "RETEST_ENTRY_E2",
+      "hypothesis": "Passive structural LIMIT retest entry (trigger-bar midpoint / FVG / reclaimed boundary, 3-bar 15m expiry, original TP price never shrunk) improves entry price and cost-adjusted R while tracking unfilled missed winners.",
+      "overrides": { "entryTimingMode": "RETEST_E2" }
+    },
+    {
+      "id": "B5",
+      "name": "STRUCTURAL_STOP_S1",
+      "hypothesis": "Structural invalidation stop beyond confirmed swing pivot / sweep extreme + 0.55x ATR buffer (capped 3.0x ATR, constant monetary risk, TP price never shrunk, min 1.00 net RR) reduces the 37-45% post-stop-TP reversal rate.",
+      "overrides": { "structuralStopMode": "STRUCTURAL_S1" }
+    },
+    {
+      "id": "B6",
+      "name": "STRUCTURAL_REENTRY_CONTROL",
+      "hypothesis": "Structural opportunity ID (instrument+direction+playbook+impulseLeg+liquidityEvent+levelId) blocks duplicate signals and same failed thesis after realized SL loss while preserving genuine new opportunities and isolating pending/vetoed trades.",
+      "overrides": { "reentryControlMode": "STRUCTURAL" }
+    },
+    {
+      "id": "B7",
+      "name": "COMBINED_SUPPORTED_CANDIDATE",
+      "hypothesis": "Frozen strictly after evaluating B1-B6: retains ONLY B2 (liquidityTrapMode STRICT) plus SHADOW marketBehaviourMode (zero side effects). B1, B3, B4, B5, and B6 were NOT retained due to regime inconsistency, adverse selection, payoff compression, or negligible impact.",
+      "overrides": {
+        "marketBehaviourMode": "SHADOW",
+        "liquidityTrapMode": "STRICT"
+      }
+    }
+  ],
+  "completedAt": "2026-12-30T16:56:00Z",
+  "classification": "B. PARTIAL_IMPROVEMENT_FOUND",
+  "resultsRef": "data/audit/phase3-intel-results.json",
+  "decisionRules": {
+    "retainSingleVariantIf": "Beats B0 in net R/PF/MaxDD on >=2 of 3 year windows OR materially improves adverse 2024/ex-Dec-2026 drawdown without destroying 2026 expectancy, stays resilient across RAW_ECN/MODERATE_LIVE/FINAGE_STRESS, and keeps >=25% of B0 sample size.",
+    "zeroForcing": "If no variant robustly beats B0, retain B0 and classify C. NO_ROBUST_IMPROVEMENT.",
+    "forbidden": [
+      "No new RSI/MACD/Bollinger/Supertrend/new MAs",
+      "No ML or external AI APIs",
+      "No extra npm dependencies",
+      "No year/date/hour hardcoding",
+      "No shrinking TP or increasing monetary risk per trade",
+      "No pending/vetoed trade state contamination",
+      "No modifying V4_5_COMPOUNDER or PRODUCTION_PROFILES defaults"
+    ]
+  }
+}

@@ -3,8 +3,8 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { NextResponse } from "next/server";
 import { runFastBacktest } from "@/core/backtest-runner";
-import { getProductionProfile } from "@/core/production-profiles";
-import type { Candle, Instrument, TradingMode } from "@/core/types";
+import { resolveEffectiveDeskConfig } from "@/core/config-resolver";
+import type { Candle } from "@/core/types";
 import { generateRealisticDemoCandles } from "@/data/demo-generator";
 import { getRiskEnvConfig } from "@/lib/env";
 
@@ -13,12 +13,17 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
   let body: {
-    instrument?: Instrument;
-    mode?: TradingMode;
-    costMultiplier?: number;
-    days?: number;
-    useLocalHistory?: boolean;
-    useBaseline?: boolean;
+    instrument?: unknown;
+    mode?: unknown;
+    scalpVariant?: unknown;
+    costPreset?: unknown;
+    enableMacroNewsBlackout?: unknown;
+    maxDailyTrades?: unknown;
+    autoApprovePolicy?: unknown;
+    costMultiplier?: unknown;
+    days?: unknown;
+    useLocalHistory?: unknown;
+    useBaseline?: unknown;
   };
   try {
     body = (await request.json()) as typeof body;
@@ -29,10 +34,39 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "JSON body must be an object" }, { status: 400 });
   }
 
-  const instrument: Instrument = body.instrument === "BTCUSD" ? "BTCUSD" : "XAUUSD";
-  const mode: TradingMode = body.mode === "SWING" ? "SWING" : "SCALP";
-  const rawCost = Number(body.costMultiplier ?? 1.0);
-  const costMultiplier = Number.isFinite(rawCost) ? Math.max(0.5, Math.min(3.0, rawCost)) : 1.0;
+  const resolved = resolveEffectiveDeskConfig({
+    instrument: body.instrument,
+    mode: body.mode,
+    scalpVariant: body.scalpVariant,
+    costPreset: body.costPreset,
+    enableMacroNewsBlackout: body.enableMacroNewsBlackout,
+    maxDailyTrades: body.maxDailyTrades,
+    autoApprovePolicy: body.autoApprovePolicy,
+    costMultiplier: body.costMultiplier,
+    useBaseline: body.useBaseline,
+  });
+  if (!resolved.ok) {
+    return NextResponse.json({ error: `${resolved.field}: ${resolved.error}` }, { status: 400 });
+  }
+
+  const {
+    instrument,
+    mode,
+    scalpVariant,
+    costPreset,
+    enableMacroNewsBlackout,
+    maxDailyTrades,
+    autoApprovePolicy,
+    costMultiplier,
+    useBaseline,
+    strategyOverrides,
+    profileKey,
+    profileStatus,
+    profileLabel,
+    effectiveConfigFingerprint,
+    warnings,
+  } = resolved.config;
+
   const rawDays = Number(body.days ?? 60);
   const days = Number.isFinite(rawDays) ? Math.max(14, Math.min(180, Math.floor(rawDays))) : 60;
 
@@ -66,9 +100,6 @@ export async function POST(request: Request) {
   }
 
   const riskEnv = getRiskEnvConfig();
-  const prodProfile = getProductionProfile(instrument, mode);
-  const strategyOverrides = body.useBaseline === true ? {} : prodProfile.overrides;
-
   const result = runFastBacktest({
     instrument,
     mode,
@@ -77,15 +108,23 @@ export async function POST(request: Request) {
     riskPctOverride: mode === "SCALP" ? riskEnv.scalpRiskPct : riskEnv.swingRiskPct,
     costMultiplier,
     strategyOverrides,
+    autoApprovePolicy,
   });
 
   return NextResponse.json({
     source,
     strategyProfile: {
-      key: prodProfile.key,
-      status: prodProfile.status,
-      badgeLabel: prodProfile.badgeLabel,
-      useBaseline: body.useBaseline === true,
+      key: profileKey,
+      status: profileStatus,
+      badgeLabel: profileLabel,
+      useBaseline,
+      ...(mode === "SCALP" ? { scalpVariant } : {}),
+      costPreset,
+      enableMacroNewsBlackout,
+      maxDailyTrades,
+      autoApprovePolicy,
+      effectiveConfigFingerprint,
+      ...(warnings.length > 0 ? { configWarnings: warnings } : {}),
     },
     result,
   });

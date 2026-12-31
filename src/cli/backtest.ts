@@ -3,17 +3,18 @@
  *
  * Usage:
  *   npm run backtest:demo
- *   npx tsx src/cli/backtest.ts --instrument=XAUUSD --mode=SCALP --costMult=1.5
+ *   npx tsx src/cli/backtest.ts --instrument=XAUUSD --mode=SCALP --scalpVariant=V4_5_COMPOUNDER --costPreset=RAW_ECN --news=on --maxDailyTrades=4 --policy=AUTO_A_PLUS_PLUS_HIGH_ATR
  */
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 import { runFastBacktest } from "../core/backtest-runner";
-import type { Candle, Instrument, TradingMode } from "../core/types";
+import { resolveEffectiveDeskConfig } from "../core/config-resolver";
+import type { Candle, Instrument } from "../core/types";
 import { generateRealisticDemoCandles } from "../data/demo-generator";
 import { getRiskEnvConfig, loadLocalEnv } from "../lib/env";
 
-function parseArg(prefix: string, fallback: string): string {
+function parseArg(prefix: string, fallback = ""): string {
   const found = process.argv.find((a) => a.startsWith(prefix));
   return found ? found.slice(prefix.length) : fallback;
 }
@@ -41,7 +42,7 @@ function loadLocalHistory(instrument: Instrument): Candle[] | null {
 function main() {
   if (process.argv.includes("--help") || process.argv.includes("-h")) {
     console.log(
-      "Usage: npx tsx src/cli/backtest.ts [--instrument=XAUUSD|BTCUSD] [--mode=SCALP|SWING] [--costMult=1.0] [--days=90] [--demo]"
+      "Usage: npx tsx src/cli/backtest.ts [--instrument=XAUUSD|BTCUSD] [--mode=SCALP|SWING] [--scalpVariant=...] [--costPreset=RAW_ECN|MODERATE_LIVE|FINAGE_STRESS] [--news=on|off] [--maxDailyTrades=2|3|4] [--policy=AUTO_A_PLUS_A|AUTO_A_PLUS_ONLY|AUTO_A_PLUS_PLUS_HIGH_ATR|MANUAL_ONLY] [--costMult=1.0] [--days=90] [--baseline] [--demo]"
     );
     return;
   }
@@ -50,22 +51,45 @@ function main() {
   const riskEnv = getRiskEnvConfig();
 
   const isDemo = process.argv.includes("--demo");
-  const rawInst = parseArg("--instrument=", "XAUUSD").toUpperCase();
-  if (rawInst !== "XAUUSD" && rawInst !== "BTCUSD") {
-    console.error(`ERROR: Invalid --instrument=${rawInst}. Expected XAUUSD or BTCUSD.`);
+  const useBaseline = process.argv.includes("--baseline");
+  const rawNews = parseArg("--news=", "").toLowerCase();
+  const enableMacroNewsBlackout =
+    rawNews === "on" || rawNews === "true" || rawNews === "1"
+      ? true
+      : rawNews === "off" || rawNews === "false" || rawNews === "0"
+        ? false
+        : undefined;
+
+  const resolved = resolveEffectiveDeskConfig({
+    instrument: parseArg("--instrument=", "XAUUSD"),
+    mode: parseArg("--mode=", "SCALP"),
+    scalpVariant: parseArg("--scalpVariant=", "") || undefined,
+    costPreset: parseArg("--costPreset=", "") || undefined,
+    enableMacroNewsBlackout,
+    maxDailyTrades: parseArg("--maxDailyTrades=", "") || undefined,
+    autoApprovePolicy: parseArg("--policy=", "") || undefined,
+    costMultiplier: parseArg("--costMult=", "1.0"),
+    useBaseline,
+  });
+
+  if (!resolved.ok) {
+    console.error(`ERROR: Invalid --${resolved.field}: ${resolved.error}`);
     process.exit(1);
   }
-  const instrument: Instrument = rawInst;
 
-  const rawMode = parseArg("--mode=", "SCALP").toUpperCase();
-  if (rawMode !== "SCALP" && rawMode !== "SWING") {
-    console.error(`ERROR: Invalid --mode=${rawMode}. Expected SCALP or SWING.`);
-    process.exit(1);
-  }
-  const mode: TradingMode = rawMode;
-
-  const rawCost = Number(parseArg("--costMult=", "1.0"));
-  const costMultiplier = Number.isFinite(rawCost) ? Math.max(0.5, Math.min(3.0, rawCost)) : 1.0;
+  const {
+    instrument,
+    mode,
+    scalpVariant,
+    costPreset,
+    enableMacroNewsBlackout: resolvedNews,
+    maxDailyTrades,
+    autoApprovePolicy,
+    costMultiplier,
+    strategyOverrides,
+    effectiveConfigFingerprint,
+    warnings,
+  } = resolved.config;
 
   const rawDays = Number(parseArg("--days=", "90"));
   const demoDays = Number.isFinite(rawDays) ? Math.max(14, Math.min(365, Math.floor(rawDays))) : 90;
@@ -78,10 +102,13 @@ function main() {
   }
 
   console.log(`\n=== Finage Desk Fast Backtest ===`);
-  console.log(`Instrument : ${instrument} | Mode: ${mode} | Source: ${source}`);
+  console.log(`Instrument : ${instrument} | Mode: ${mode} | Variant: ${scalpVariant ?? "SWING"} | Source: ${source}`);
   console.log(
-    `Cost Stress: ${costMultiplier}x | Bars: ${candles.length.toLocaleString()} | News Filter: DISABLED (ATR shock guard only)`
+    `Config FP  : ${effectiveConfigFingerprint} | Cost: ${costPreset} (${costMultiplier}x) | News: ${resolvedNews ? "ON" : "OFF"} | Cap: ${maxDailyTrades} | Policy: ${autoApprovePolicy}`
   );
+  if (warnings.length > 0) {
+    console.log(`Warnings   : ${warnings.join(" | ")}`);
+  }
 
   const result = runFastBacktest({
     instrument,
@@ -90,6 +117,8 @@ function main() {
     initialEquityUsd: riskEnv.accountEquityUsd,
     riskPctOverride: mode === "SCALP" ? riskEnv.scalpRiskPct : riskEnv.swingRiskPct,
     costMultiplier,
+    strategyOverrides,
+    autoApprovePolicy,
   });
 
   console.log(

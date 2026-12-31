@@ -1,0 +1,86 @@
+{
+  "phase": "PHASE_04_INDEPENDENT_OPPORTUNITIES_BREAKOUT_BTCUSD",
+  "registeredAt": "2026-12-30T20:00:00Z",
+  "note": "Pre-registered strictly BEFORE implementing/running C1-C6 historical experiments. Zero parameter optimization or post-hoc threshold tuning allowed.",
+  "dataset": {
+    "path": "data/phase02b-candles.sqlite",
+    "xauusdWindows": [
+      { "id": "2024", "startIso": "2024-01-01", "endIso": "2024-12-31", "role": "PREVIOUSLY_EXAMINED_ADVERSE_REGIME" },
+      { "id": "2025_H1", "startIso": "2025-01-01", "endIso": "2025-06-30", "role": "PREVIOUSLY_EXAMINED_MIXED_REGIME" },
+      { "id": "2026", "startIso": "2026-01-01", "endIso": "2026-12-29", "role": "PREVIOUSLY_EXAMINED_FAVORABLE_REGIME" }
+    ],
+    "btcusdWindows": [
+      { "id": "2026", "startIso": "2026-01-01", "endIso": "2026-12-29", "role": "PREVIOUSLY_EXAMINED_BTC_REAL_2026" }
+    ],
+    "combinedPortfolioWindow": {
+      "id": "2026_OVERLAP",
+      "startIso": "2026-01-01",
+      "endIso": "2026-12-29",
+      "note": "Evaluated ONLY on verified overlapping historical interval where both XAUUSD and BTCUSD real archives exist. No extrapolation to 2024 or 2025."
+    }
+  },
+  "referenceProfiles": {
+    "B0": {
+      "name": "FROZEN_V4_5_COMPOUNDER",
+      "description": "Unchanged Phase 02B/03 XAUUSD baseline control (43.5% WR, +35.07R RAW_ECN / +0.02R MODERATE_LIVE / -31.18R FINAGE_STRESS across 2024+2025H1+2026)."
+    },
+    "B7": {
+      "name": "FROZEN_V5_MARKET_INTELLIGENCE",
+      "description": "Unchanged Phase 03 experimental candidate (marketBehaviourMode SHADOW + liquidityTrapMode STRICT; 44.0% WR, +36.99R RAW_ECN / +8.07R MODERATE_LIVE / -24.31R FINAGE_STRESS)."
+    },
+    "BTC_LAB": {
+      "name": "BTC_V4_SCALP_LAB",
+      "description": "Unchanged Phase 02B BTCUSD reference (420t, 35.7% WR, -5.81R gross, -70.73R net, PF 0.74, MaxDD 81.76R @ RAW_ECN)."
+    }
+  },
+  "costPresets": ["RAW_ECN", "MODERATE_LIVE", "FINAGE_STRESS"],
+  "experiments": [
+    {
+      "id": "C1",
+      "name": "C1_SELECTIVE_LIQUIDITY",
+      "instrument": "XAUUSD",
+      "hypothesis": "Apply Phase 03 strict liquidity-trap validation ONLY to RANGE_SWEEP_REVERSION; leave TREND_VALUE_PULLBACK identical to B0 (removing the continuation 0.50R opposing-wall veto and opposing-wick veto).",
+      "overrides": { "liquidityTrapMode": "RANGE_ONLY_STRICT", "marketBehaviourMode": "SHADOW" }
+    },
+    {
+      "id": "C2",
+      "name": "BREAKOUT_RETEST_CONTINUATION",
+      "instrument": "XAUUSD",
+      "hypothesis": "Independent causal breakout-and-retest setup family (1H context, 15m setup structure, 5m closed-bar confirmation, 1m next-open execution). Eligible boundaries: confirmed 15m swing H/L, 8-bar consolidation box, PDH/PDL, completed session H/L (ASIA/LONDON). Fixed rules: breakout close >= 0.10*setupAtr beyond boundary, bodyRatio >= 0.45, retest within next 3 completed 15m bars, retest tolerance 0.20*setupAtr, close-hold tolerance 0.05*setupAtr, breakout bar cannot be its own retest, invalidation on adverse move >= 0.25*setupAtr, runaway invalidation >= 2.0*setupAtr before retest, expiry after 3 setup bars, SL behind retest extreme & boundary + 0.35*setupAtr, nearest structural target or 1.50R fallback rejecting netRR < 1.05."
+    },
+    {
+      "id": "C3",
+      "name": "BTC_STRUCTURE_MOMENTUM",
+      "instrument": "BTCUSD",
+      "hypothesis": "Independent 24/7 BTCUSD structural momentum engine (4H context, 1H confirmed structure, 15m compression or controlled pullback, 5m directional acceptance, 1m next-open execution). Explicitly enforces percentage transaction costs, min order/notional ($10, 0.0001 BTC step), SPOT (no shorts) vs PERP (shorts allowed + modeled 8h funding 0.01% stressed at 0x/1x/2x), and honest stop feasibility diagnosis (minStopDist = max(0.75*trigAtr, 3.5*cost) vs maxStopDist = 2.4*trigAtr) without blindly widening stops or excluding historical losing UTC hours."
+    },
+    {
+      "id": "C4",
+      "name": "PORTFOLIO_B0_PLUS_C2",
+      "instruments": ["XAUUSD"],
+      "hypothesis": "Chronological shared-risk arbitration combining frozen B0 + standalone C2 (maxDailyTrades=4, maxOpenPositions=1)."
+    },
+    {
+      "id": "C5",
+      "name": "PORTFOLIO_C1_PLUS_C2",
+      "instruments": ["XAUUSD"],
+      "hypothesis": "Chronological shared-risk arbitration combining C1 + standalone C2 (maxDailyTrades=4, maxOpenPositions=1)."
+    },
+    {
+      "id": "C6",
+      "name": "PORTFOLIO_C5_PLUS_C3",
+      "instruments": ["XAUUSD", "BTCUSD"],
+      "hypothesis": "Chronological shared-risk arbitration combining C5 (XAUUSD) + C3 (BTCUSD PERP) ONLY on overlapping real 2026 dates (maxDailyTrades=4 production cap preserved, maxOpenPositionsPerInstrument=1, maxTotalOpenPositions=2)."
+    }
+  ],
+  "forbidden": [
+    "No repeating rejected Phase 03 experiments (broad B1 routing, B3 E1 generic confirm, B4 E2 passive limit retest, B5 S1 wider stop, B6 reentry restriction)",
+    "No shrinking TP to inflate WR",
+    "No increasing monetary risk per trade",
+    "No blindly widening BTCUSD max stop to admit uneconomic trades",
+    "No arbitrary losing-hour exclusions on BTCUSD",
+    "No automatic promotion of any experimental profile to production default",
+    "No modification of B0 or B7 behaviour",
+    "No parameter optimization or exhaustive sweeps"
+  ]
+}

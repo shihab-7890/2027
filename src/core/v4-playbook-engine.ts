@@ -12,10 +12,17 @@ import {
   type DeskPsychologyTracker,
 } from "./psychology-guard";
 import { evaluateLbmaFixGuard } from "./lbma-guard";
+import { evaluateLiquidityTrap } from "./liquidity-trap";
 import { evaluateMacroNewsBlackout } from "./macro-calendar";
+import {
+  classifyMarketBehaviour,
+  extractConfirmedSwings,
+  isPlaybookCompatibleWithBehaviour,
+} from "./market-behaviour";
 import { isXauMarketClosedUtc } from "./regime-gate";
+import type { StructuralOpportunityKey } from "./reentry-control";
 import { isBarQualityAcceptable } from "./ring-buffer";
-import { isUsMacro0830EtWindowIntl } from "./sim-helpers";
+import { getLatestConfirmedSwingStop, isUsMacro0830EtWindowIntl } from "./sim-helpers";
 import {
   resolveCostModelForPreset,
   TF_MS,
@@ -26,10 +33,14 @@ import {
   type Direction,
   type ExecutionRegime,
   type Instrument,
+  type LiquidityTrapAssessment,
   type MagnetLevel,
+  type MarketBehaviourReport,
   type MarketBias,
   type ModeProfile,
+  type Phase3DecisionExplanation,
   type PlaybookId,
+  type ReentryClassification,
   type RegimeStatus,
   type SessionTag,
   type StrategyExperimentConfig,
@@ -79,8 +90,86 @@ export function isV4MultiPlaybookModel(scalpModel?: StrategyExperimentConfig["sc
     scalpModel === "V4_5_PHASE1_ACCURACY" ||
     scalpModel === "V4_5_PHASE1_A_PLUS_ONLY" ||
     scalpModel === "V4_5_COMPOUNDER" ||
-    scalpModel === "V4_5_ALL_WEATHER"
+    scalpModel === "V4_5_ALL_WEATHER" ||
+    scalpModel === "V5_MARKET_INTELLIGENCE" ||
+    scalpModel === "C1_SELECTIVE_LIQUIDITY" ||
+    scalpModel === "V6_ACCURACY_FIRST"
   );
+}
+
+/**
+ * Pure causal micro-structure entry confirmation check (B3 / E1).
+ * Requires favorable close inside outer 65% of trigger bar, adverse wick <= 35%,
+ * and either a break of prior trigger bar extreme OR a decisive 2-bar reclaim.
+ */
+export function checkConfirmedEntryE1(
+  bar: Candle,
+  prev: Candle,
+  direction: Direction
+): { confirmed: boolean; reason: string } {
+  const geom = getCandleGeometry(bar);
+  if (geom.range <= 0) {
+    return { confirmed: false, reason: "Zero-range trigger bar" };
+  }
+  const closePos = (bar.close - bar.low) / geom.range;
+  const upperWickRatio = (bar.high - Math.max(bar.open, bar.close)) / geom.range;
+  const lowerWickRatio = (Math.min(bar.open, bar.close) - bar.low) / geom.range;
+
+  if (direction === "LONG") {
+    if (bar.close <= bar.open) {
+      return { confirmed: false, reason: "E1 LONG requires bullish close" };
+    }
+    if (closePos < 0.65) {
+      return { confirmed: false, reason: `E1 LONG closePos ${(closePos * 100).toFixed(0)}% < 65%` };
+    }
+    if (upperWickRatio > 0.35) {
+      return {
+        confirmed: false,
+        reason: `E1 LONG upper wick ${(upperWickRatio * 100).toFixed(0)}% > 35%`,
+      };
+    }
+    const brokePrevHigh = bar.close > prev.high;
+    const prevMid = (prev.open + prev.close) / 2;
+    const twoBarReclaim =
+      prev.close > prev.open && bar.close > prevMid && geom.bodyRatio >= 0.45;
+    if (!brokePrevHigh && !twoBarReclaim) {
+      return {
+        confirmed: false,
+        reason: "E1 LONG missing prior-high break or 2-bar reclaim",
+      };
+    }
+    return {
+      confirmed: true,
+      reason: brokePrevHigh ? "E1_CONFIRMED_PREV_HIGH_BREAK" : "E1_CONFIRMED_2BAR_RECLAIM",
+    };
+  }
+
+  if (bar.close >= bar.open) {
+    return { confirmed: false, reason: "E1 SHORT requires bearish close" };
+  }
+  if (closePos > 0.35) {
+    return { confirmed: false, reason: `E1 SHORT closePos ${(closePos * 100).toFixed(0)}% > 35%` };
+  }
+  if (lowerWickRatio > 0.35) {
+    return {
+      confirmed: false,
+      reason: `E1 SHORT lower wick ${(lowerWickRatio * 100).toFixed(0)}% > 35%`,
+    };
+  }
+  const brokePrevLow = bar.close < prev.low;
+  const prevMid = (prev.open + prev.close) / 2;
+  const twoBarReclaim =
+    prev.close < prev.open && bar.close < prevMid && geom.bodyRatio >= 0.45;
+  if (!brokePrevLow && !twoBarReclaim) {
+    return {
+      confirmed: false,
+      reason: "E1 SHORT missing prior-low break or 2-bar reclaim",
+    };
+  }
+  return {
+    confirmed: true,
+    reason: brokePrevLow ? "E1_CONFIRMED_PREV_LOW_BREAK" : "E1_CONFIRMED_2BAR_RECLAIM",
+  };
 }
 
 export function getV4PsychologyConfig(
@@ -1017,6 +1106,25 @@ export function evaluateV4MultiPlaybookSetup(params: {
   getDailyLevelSweepCount?: (magnetPrice: number, atr15m: number) => number;
   /** Optional causal per-UTC-day consecutive loss streak lookup per magnetKind */
   getMagnetConsecutiveLosses?: (magnetKind: string) => number;
+  /** Optional Phase 03 structural reentry ledger check (strictly pure lookup; never mutates here) */
+  checkStructuralReentry?: (
+    key: StructuralOpportunityKey,
+    contextAtr: number
+  ) => {
+    allowed: boolean;
+    classification: ReentryClassification;
+    opportunityId: string;
+    reason: string;
+  };
+  /** Optional flag indicating this bar is the causal 1-bar delayed confirmation retry for E1 */
+  isDelayedE1Retry?: boolean;
+  /** Optional callback to arm a strictly causal 1-bar E1 confirmation wait in engine.ts */
+  onAwaitE1Confirmation?: (waitState: {
+    playbookId: PlaybookId;
+    direction: Direction;
+    sweepExtreme: number;
+    armedBarTime: number;
+  }) => void;
 }): V4PlaybookEvalResult {
   const {
     instrument,
@@ -1040,6 +1148,9 @@ export function evaluateV4MultiPlaybookSetup(params: {
     usdImpulseOpposing,
     getDailyLevelSweepCount,
     getMagnetConsecutiveLosses,
+    checkStructuralReentry,
+    isDelayedE1Retry,
+    onAwaitE1Confirmation,
   } = params;
 
   if (!classification.regime.allowed || classification.executionRegime === "UNTRADEABLE_NOISE") {
@@ -1153,12 +1264,81 @@ export function evaluateV4MultiPlaybookSetup(params: {
     direction,
     magnetKind,
     magnetAnchorPrice,
-    rawStopLoss,
-    maxStopAtrMult,
+    rawStopLoss: draftRawStopLoss,
+    maxStopAtrMult: draftMaxStopAtrMult,
     sweepExtreme,
     shiftLevel,
     reclaimedPriorBoundary,
   } = draft;
+
+  const p3MbMode = strategyOverrides?.marketBehaviourMode ?? "OFF";
+  const p3LtMode = strategyOverrides?.liquidityTrapMode ?? "OFF";
+  const p3EntryMode = strategyOverrides?.entryTimingMode ?? "LEGACY";
+  const p3StopMode = strategyOverrides?.structuralStopMode ?? "LEGACY";
+  const p3ReentryMode = strategyOverrides?.reentryControlMode ?? "OFF";
+  const p3Active =
+    p3MbMode !== "OFF" ||
+    p3LtMode !== "OFF" ||
+    p3EntryMode !== "LEGACY" ||
+    p3StopMode !== "LEGACY" ||
+    p3ReentryMode !== "OFF";
+
+  // Pre-compute Phase 03 Market Behaviour report ONLY when opted in
+  let p3Behaviour: MarketBehaviourReport | null = null;
+  if (p3Active && contextCandles && contextCandles.length >= 20) {
+    p3Behaviour = classifyMarketBehaviour({
+      contextCandles,
+      triggerCandles,
+      atrRatio: classification.regime.atrRatio,
+      executionRegime: classification.executionRegime,
+    });
+  }
+
+  // B5: Structural invalidation stop placement (never blindly widens; never shrinks TP)
+  let rawStopLoss = draftRawStopLoss;
+  let maxStopAtrMult = draftMaxStopAtrMult;
+  let p3LegacyStopDistForTp: number | null = null;
+  let p3StopNote = "LEGACY_STOP";
+  if (p3StopMode === "STRUCTURAL_S1") {
+    const legacyDist =
+      direction === "LONG" ? bar.close - draftRawStopLoss : draftRawStopLoss - bar.close;
+    p3LegacyStopDistForTp = legacyDist > 0 ? legacyDist : null;
+    const confirmedSwing = getLatestConfirmedSwingStop({
+      candles: triggerCandles.slice(-14),
+      direction,
+      atr: trigAtr,
+      leftBars: 2,
+      rightBars: 2,
+      bufferAtrMult: 0.25,
+      tickSize: costs.tickSize,
+    });
+    const sweepBuffered = roundToTick(
+      direction === "LONG" ? sweepExtreme - 0.55 * trigAtr : sweepExtreme + 0.55 * trigAtr,
+      costs.tickSize
+    );
+    const maxS1Dist = 3.0 * trigAtr;
+    let chosenStop = draftRawStopLoss;
+    let chosenNote = "S1_KEPT_LEGACY";
+    const candidates: { px: number; label: string }[] = [
+      { px: sweepBuffered, label: "S1_SWEEP_0_55ATR" },
+    ];
+    if (confirmedSwing !== null) {
+      candidates.push({ px: confirmedSwing, label: "S1_CONFIRMED_SWING_0_25ATR" });
+    }
+    for (const cand of candidates) {
+      const dist = direction === "LONG" ? bar.close - cand.px : cand.px - bar.close;
+      if (dist <= 0 || dist > maxS1Dist) continue;
+      const isWiderThanCurrent =
+        direction === "LONG" ? cand.px < chosenStop : cand.px > chosenStop;
+      if (isWiderThanCurrent) {
+        chosenStop = cand.px;
+        chosenNote = cand.label;
+      }
+    }
+    rawStopLoss = roundToTick(chosenStop, costs.tickSize);
+    maxStopAtrMult = 3.0;
+    p3StopNote = chosenNote;
+  }
 
   const geom = getCandleGeometry(bar);
   const barRangeAtr = geom.range / trigAtr;
@@ -1171,6 +1351,8 @@ export function evaluateV4MultiPlaybookSetup(params: {
   let wideBarHybridLimitApplied = false;
   let wideStopRecovered = false;
   let entryPullbackNote = "35% pullback";
+  let p3EntryNote = p3EntryMode === "CONFIRMED_E1" ? "E1_PENDING_CHECK" : p3EntryMode === "RETEST_E2" ? "E2_RETEST_LIMIT" : "LEGACY_MARKET";
+  let p3RetestOriginalTpPrice: number | null = null;
 
   const wideBarLimitRetracePct = strategyOverrides?.wideBarLimitRetracePct;
   if (
@@ -1248,6 +1430,87 @@ export function evaluateV4MultiPlaybookSetup(params: {
         entry = tightPullback;
         entryType = "LIMIT";
       }
+    }
+  }
+
+  // B4: Passive structural retest LIMIT entry (E2) — never shrinks TP price!
+  if (p3EntryMode === "RETEST_E2") {
+    const midPx = roundToTick((bar.open + bar.close) / 2, costs.tickSize);
+    let candidateLimit = midPx;
+    if (playbookId === "RANGE_SWEEP_REVERSION") {
+      const distToBound =
+        direction === "LONG"
+          ? bar.close - magnetAnchorPrice
+          : magnetAnchorPrice - bar.close;
+      if (distToBound >= 0.1 * trigAtr && distToBound <= 0.55 * geom.range) {
+        candidateLimit = roundToTick(magnetAnchorPrice, costs.tickSize);
+        entryPullbackNote = "E2 boundary retest";
+      } else {
+        entryPullbackNote = "E2 bar midpoint retest";
+      }
+    } else {
+      const distToAnchor =
+        direction === "LONG"
+          ? bar.close - magnetAnchorPrice
+          : magnetAnchorPrice - bar.close;
+      const distToMid = Math.abs(bar.close - midPx);
+      if (
+        distToAnchor >= 0.15 * trigAtr &&
+        distToAnchor < distToMid &&
+        distToAnchor <= 0.7 * geom.range
+      ) {
+        candidateLimit = roundToTick(magnetAnchorPrice, costs.tickSize);
+        entryPullbackNote = "E2 FVG/EMA20 retest";
+      } else {
+        entryPullbackNote = "E2 bar midpoint retest";
+      }
+    }
+    const minFromStop =
+      direction === "LONG"
+        ? candidateLimit - rawStopLoss
+        : rawStopLoss - candidateLimit;
+    const betterThanClose =
+      direction === "LONG"
+        ? candidateLimit < bar.close - 0.05 * trigAtr
+        : candidateLimit > bar.close + 0.05 * trigAtr;
+    if (betterThanClose && minFromStop >= 0.35 * trigAtr) {
+      // Anchor minimum TP price to the original bar.close entry distance so TP never shrinks
+      const origRisk = Math.max(
+        0.01,
+        direction === "LONG" ? bar.close - rawStopLoss : rawStopLoss - bar.close
+      );
+      const origRefPreset = strategyOverrides?.signalGateReferenceCostPreset;
+      const origGateCost = origRefPreset
+        ? estimateRoundTripCost(
+            instrument,
+            bar.close,
+            resolveCostModelForPreset(instrument, origRefPreset),
+            undefined,
+            "MARKET"
+          ).roundTripCost
+        : estimateRoundTripCost(instrument, bar.close, costs, liveSpread, "MARKET").roundTripCost;
+      const origTargetR =
+        strategyOverrides?.targetNetRR !== undefined
+          ? playbookId === "RANGE_SWEEP_REVERSION"
+            ? Math.min(strategyOverrides.targetNetRR, profile.mode === "SCALP" ? 1.4 : 1.75)
+            : strategyOverrides.targetNetRR
+          : profile.mode === "SCALP"
+            ? playbookId === "RANGE_SWEEP_REVERSION"
+              ? 1.25
+              : 1.35
+            : playbookId === "RANGE_SWEEP_REVERSION"
+              ? 1.5
+              : 1.6;
+      const origRew = (origRisk + origGateCost) * origTargetR + origGateCost;
+      p3RetestOriginalTpPrice = roundToTick(
+        direction === "LONG" ? bar.close + origRew : bar.close - origRew,
+        costs.tickSize
+      );
+      entry = candidateLimit;
+      entryType = "LIMIT";
+      p3EntryNote = entryPullbackNote;
+    } else {
+      p3EntryNote = "E2_NO_VALID_RETEST_MARKET";
     }
   }
 
@@ -1343,10 +1606,13 @@ export function evaluateV4MultiPlaybookSetup(params: {
         liveSpread,
         "LIMIT"
       );
+      const recGateCost = gateCostModel
+        ? estimateRoundTripCost(instrument, recoveredEntry, gateCostModel, undefined, "LIMIT")
+        : recCost;
       const recMinStop =
         profile.mode === "SCALP"
-          ? Math.max(0.75 * trigAtr, 3.5 * recCost.roundTripCost)
-          : Math.max(0.7 * trigAtr, 4.0 * recCost.roundTripCost);
+          ? Math.max(0.75 * trigAtr, 3.5 * recGateCost.roundTripCost)
+          : Math.max(0.7 * trigAtr, 4.0 * recGateCost.roundTripCost);
       const recRisk =
         direction === "LONG" ? recoveredEntry - rawStopLoss : rawStopLoss - recoveredEntry;
       if (recRisk >= recMinStop * 0.98 && recRisk <= maxStopDist) {
@@ -1356,9 +1622,7 @@ export function evaluateV4MultiPlaybookSetup(params: {
         grossRisk = recRisk;
         spread = recCost.spread;
         effectiveRoundTripCost = recCost.roundTripCost;
-        gateRoundTripCost = gateCostModel
-          ? estimateRoundTripCost(instrument, recoveredEntry, gateCostModel, undefined, "LIMIT").roundTripCost
-          : effectiveRoundTripCost;
+        gateRoundTripCost = recGateCost.roundTripCost;
         minStopDist = recMinStop;
         wideStopRecovered = true;
         entryPullbackNote = `wide-stop ${(frac * 100).toFixed(0)}% recovery`;
@@ -1628,12 +1892,24 @@ export function evaluateV4MultiPlaybookSetup(params: {
       : defaultTargetR;
   const targetR = splitTp2R ?? baseTargetR;
 
+  const baseRiskForTarget =
+    p3StopMode === "STRUCTURAL_S1" && p3LegacyStopDistForTp !== null
+      ? Math.min(grossRisk, p3LegacyStopDistForTp)
+      : grossRisk;
   const rewardForTarget =
-    (grossRisk + gateRoundTripCost) * targetR + gateRoundTripCost;
+    (baseRiskForTarget + gateRoundTripCost) * targetR + gateRoundTripCost;
   let chosenTarget = roundToTick(
     direction === "LONG" ? entry + rewardForTarget : entry - rewardForTarget,
     costs.tickSize
   );
+  // E2 Retest guarantee: never shrink TP below the original signal-close TP price
+  if (p3RetestOriginalTpPrice !== null) {
+    if (direction === "LONG" && p3RetestOriginalTpPrice > chosenTarget) {
+      chosenTarget = p3RetestOriginalTpPrice;
+    } else if (direction === "SHORT" && p3RetestOriginalTpPrice < chosenTarget) {
+      chosenTarget = p3RetestOriginalTpPrice;
+    }
+  }
   let tp1Price: number | undefined;
   let tp1Fraction: number | undefined;
   let runnerBeOffsetR: number | undefined;
@@ -1814,11 +2090,14 @@ export function evaluateV4MultiPlaybookSetup(params: {
             (grossRisk + gateRoundTripCost)
         )
       : null;
-  const minAcceptedNetRR = wideStopRecovered
-    ? Math.max(minFrontRunR, 1.25)
-    : wideBarHybridLimitApplied
-      ? Math.max(minFrontRunR, 1.15)
-      : minFrontRunR;
+  const minAcceptedNetRR =
+    p3StopMode === "STRUCTURAL_S1"
+      ? 1.0
+      : wideStopRecovered
+        ? Math.max(minFrontRunR, 1.25)
+        : wideBarHybridLimitApplied
+          ? Math.max(minFrontRunR, 1.15)
+          : minFrontRunR;
 
   if (netRR < minAcceptedNetRR) {
     return {
@@ -2026,8 +2305,145 @@ export function evaluateV4MultiPlaybookSetup(params: {
     }
   }
 
-  const limitExpiryBars = strategyOverrides?.limitExpiryTriggerBars ?? 2;
+  const limitExpiryBars =
+    p3EntryMode === "RETEST_E2"
+      ? 3
+      : strategyOverrides?.limitExpiryTriggerBars ?? 2;
   const limitExpiryMinutes = limitExpiryBars * (TF_MS[profile.triggerTf] / 60_000);
+
+  // --- Phase 03 Opt-In Market Intelligence Gates (strictly skipped when OFF/LEGACY) ---
+  let p3Trap: LiquidityTrapAssessment | null = null;
+  let p3ReentryClass: ReentryClassification = "GENUINE_NEW_OPPORTUNITY";
+  let p3OpportunityId: string | undefined;
+
+  const mkP3Explain = (
+    outcome: "APPROVED" | "REJECTED",
+    reason: string
+  ): Phase3DecisionExplanation | undefined => {
+    if (!p3Active) return undefined;
+    return {
+      marketBehaviour: p3Behaviour?.state ?? "TRANSITIONAL_CONFLICT",
+      marketBehaviourReason: p3Behaviour?.reason ?? "N/A",
+      playbook: playbookId,
+      liquidityEvent: magnetKind,
+      liquidityState: p3Trap?.levelState ?? "FRESH_LEVEL",
+      rejectionQuality: p3Trap?.rejectionQuality ?? "NEUTRAL",
+      entryConfirmation: p3EntryNote,
+      structuralInvalidation: p3StopNote,
+      targetJustification: targetLabel,
+      opposingWallDistNetR:
+        opposingWallDistNetR !== null ? Number(opposingWallDistNetR.toFixed(3)) : null,
+      executionCostUsd: Number(effectiveRoundTripCost.toFixed(4)),
+      netRR: Number(netRR.toFixed(2)),
+      reentryClassification: p3ReentryClass,
+      ...(p3OpportunityId ? { opportunityId: p3OpportunityId } : {}),
+      outcome,
+      reason,
+    };
+  };
+
+  if (p3Active) {
+    // B1: Market Behaviour Routing
+    if (p3MbMode === "ROUTING" && p3Behaviour) {
+      const compat = isPlaybookCompatibleWithBehaviour(playbookId, p3Behaviour.state);
+      if (!compat.allowed) {
+        const rej = mkCandidate(
+          "REJECTED_SETUP_QUALITY_GATE",
+          `[P3_B1] ${compat.reason} (${p3Behaviour.reason})`,
+          Number(netRR.toFixed(2)),
+          opposingMagnets.length
+        );
+        rej.phase3Decision = mkP3Explain("REJECTED", compat.reason);
+        return { status: "REJECTED", candidate: rej };
+      }
+    }
+
+    // B2: Liquidity Trap Validation (STRICT = all playbooks, RANGE_ONLY_STRICT = C1 RANGE_SWEEP_REVERSION only)
+    const shouldRunLt =
+      p3LtMode === "SHADOW" ||
+      p3LtMode === "STRICT" ||
+      (p3LtMode === "RANGE_ONLY_STRICT" && playbookId === "RANGE_SWEEP_REVERSION");
+    if (shouldRunLt) {
+      p3Trap = evaluateLiquidityTrap({
+        playbookId,
+        direction,
+        levelLabel: magnetKind,
+        levelPrice: magnetAnchorPrice,
+        triggerCandles,
+        trigAtr,
+        opposingWallDistNetR,
+      });
+      const enforceLtBlock =
+        p3LtMode === "STRICT" ||
+        (p3LtMode === "RANGE_ONLY_STRICT" && playbookId === "RANGE_SWEEP_REVERSION");
+      if (enforceLtBlock && !p3Trap.allowed) {
+        const rej = mkCandidate(
+          "REJECTED_SETUP_QUALITY_GATE",
+          `[${p3LtMode === "RANGE_ONLY_STRICT" ? "P4_C1" : "P3_B2"}] ${p3Trap.reason}`,
+          Number(netRR.toFixed(2)),
+          opposingMagnets.length
+        );
+        rej.phase3Decision = mkP3Explain("REJECTED", p3Trap.reason);
+        return { status: "REJECTED", candidate: rej };
+      }
+    }
+
+    // B3: Confirmed Entry (E1) — causal micro confirmation + optional 1-bar delayed wait
+    if (p3EntryMode === "CONFIRMED_E1") {
+      const conf = checkConfirmedEntryE1(bar, prevBar, direction);
+      p3EntryNote = conf.reason;
+      if (!conf.confirmed) {
+        if (!isDelayedE1Retry && onAwaitE1Confirmation) {
+          onAwaitE1Confirmation({
+            playbookId,
+            direction,
+            sweepExtreme,
+            armedBarTime: bar.time,
+          });
+        }
+        const rej = mkCandidate(
+          "REJECTED_SETUP_QUALITY_GATE",
+          `[P3_B3] ${conf.reason}${!isDelayedE1Retry ? " (awaiting 1-bar confirm)" : " (expired)"}`,
+          Number(netRR.toFixed(2)),
+          opposingMagnets.length
+        );
+        rej.phase3Decision = mkP3Explain("REJECTED", conf.reason);
+        return { status: "REJECTED", candidate: rej };
+      }
+    }
+
+    // B6: Structural Repeated-Entry Control (pure lookup; ledger mutates ONLY on actual fills/closes!)
+    if (p3ReentryMode === "STRUCTURAL" && checkStructuralReentry) {
+      const ctxPivots = contextCandles ? extractConfirmedSwings(contextCandles, 2, 2, 36) : [];
+      const latestPivotTime =
+        ctxPivots.length > 0 ? ctxPivots[ctxPivots.length - 1].time : Math.floor(bar.time / (4 * 3_600_000));
+      const dayKey = Math.floor(bar.time / 86_400_000);
+      const priceBucket = trigAtr > 0 ? Math.round(magnetAnchorPrice / (0.5 * trigAtr)) : Math.round(magnetAnchorPrice);
+      const oppKey: StructuralOpportunityKey = {
+        instrument,
+        direction,
+        playbookId,
+        impulseLegId: `LEG_${latestPivotTime}`,
+        liquidityEventId: `EVT_${dayKey}_${magnetKind}_${priceBucket}`,
+        levelId: magnetKind,
+        levelPrice: magnetAnchorPrice,
+        barTimeMs: bar.time,
+      };
+      const reentry = checkStructuralReentry(oppKey, classification.contextAtr ?? trigAtr);
+      p3ReentryClass = reentry.classification;
+      p3OpportunityId = reentry.opportunityId;
+      if (!reentry.allowed) {
+        const rej = mkCandidate(
+          "REJECTED_SETUP_QUALITY_GATE",
+          `[P3_B6] ${reentry.reason}`,
+          Number(netRR.toFixed(2)),
+          opposingMagnets.length
+        );
+        rej.phase3Decision = mkP3Explain("REJECTED", reentry.reason);
+        return { status: "REJECTED", candidate: rej };
+      }
+    }
+  }
 
   // Decouple Pillar 5 Target Realism for SPLIT_* exits so exitModel ablations never flip conviction grades
   const convictionNetRR = splitTp1R !== undefined ? baseTargetR : netRR;
@@ -2214,17 +2630,30 @@ export function evaluateV4MultiPlaybookSetup(params: {
     ...(missing1mLast60m !== undefined ? { missing1mLast60m } : {}),
     ...(wideStopRecovered ? { wideStopRecovered: true } : {}),
     psychologyContext: psychResult.context,
+    ...(p3Active
+      ? {
+          phase3Decision: mkP3Explain(
+            "APPROVED",
+            `Confirmed ${direction} ${playbookId} (${p3Behaviour?.state ?? "N/A"}, ${p3EntryNote}, ${p3StopNote})`
+          ),
+        }
+      : {}),
   };
+
+  const outCandidate = mkCandidate(
+    "CONFIRMED_SIGNAL",
+    `Confirmed ${direction} ${playbookId} targeting ${targetLabel} (Net 1:${netRR.toFixed(2)}, Grade ${setupGrade})`,
+    Number(netRR.toFixed(2)),
+    opposingMagnets.length,
+    dossierId
+  );
+  if (p3Active && dossier.phase3Decision) {
+    outCandidate.phase3Decision = dossier.phase3Decision;
+  }
 
   return {
     status: "SIGNAL",
     dossier,
-    candidate: mkCandidate(
-      "CONFIRMED_SIGNAL",
-      `Confirmed ${direction} ${playbookId} targeting ${targetLabel} (Net 1:${netRR.toFixed(2)}, Grade ${setupGrade})`,
-      Number(netRR.toFixed(2)),
-      opposingMagnets.length,
-      dossierId
-    ),
+    candidate: outCandidate,
   };
 }

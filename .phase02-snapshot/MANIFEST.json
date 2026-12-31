@@ -1,0 +1,77 @@
+{
+  "createdAt": "2026-12-30T14:45:44.386Z",
+  "files": {
+    "package.json": {
+      "sha256": "a97abe581467d63abb70004548cb2ecb6482afe0126c7dee3734e833efb51aea",
+      "size": 2419
+    },
+    "src/core/range-analyzer.ts": {
+      "sha256": "c72bc477f1eb00f650550e4329ddd4ea366dc62dacbeaaa4aa307e2b834dc5e0",
+      "size": 47251
+    },
+    "src/core/v4-playbook-engine.ts": {
+      "sha256": "fcfc12366736aabfe0d882c2ad113b6ae8ba8d48f3198c788dba2cfe80e0323a",
+      "size": 76248
+    },
+    "src/core/backtest-runner.ts": {
+      "sha256": "972cc20444aa152026f11e127167c83d125498d415603087e2f703a025637e78",
+      "size": 20031
+    },
+    "src/core/portfolio-risk.ts": {
+      "sha256": "89ce3096e75286233f4e1d270dd75bbcd2ae12e1ae9eb90fe7bb7b75c64487df",
+      "size": 9223
+    },
+    "src/core/phase4-reconciliation.ts": {
+      "sha256": "ed585d67ce6601516ed2e691aa7ce9de6f72b4251c5289d6ea25adbcf2611535",
+      "size": 23929
+    },
+    "src/core/report-builder.ts": {
+      "sha256": "ed649cc405c6c6a6d519ea143a5926ca9d85da8d87b68f281ce87855e1594325",
+      "size": 53254
+    },
+    "src/core/types.ts": {
+      "sha256": "b7c1026a66139406e6efde1509940968359b712e95b76e2a7cea5f512e067389",
+      "size": 28296
+    },
+    "src/server/runtime.ts": {
+      "sha256": "cd54e62c056a257471623a9599d718ef2f7fe16c1a65e10d63e7057b758a88c6",
+      "size": 43589
+    },
+    "src/db/store.ts": {
+      "sha256": "12f3d76719ce5c7f4ca4462246a5033702bf04484b96fb7a855a65fbca162552",
+      "size": 39310
+    },
+    "src/cli/backtest.ts": {
+      "sha256": "a9f391c7d78cd77d9a5346e793aad43fa27f5ddf34a96b8328cd6512387ae465",
+      "size": 4033
+    },
+    "src/cli/ablate-phase3.ts": {
+      "sha256": "f19b64990e867b0a2e3a894b575d1c66b2ea6b93f7529639bf1248da393f2362",
+      "size": 40975
+    },
+    "src/app/api/analyze/route.ts": {
+      "sha256": "0b32b329f13486da22a5a7f5183f583e26f1df47f618982461a790e3e995ad5a",
+      "size": 7373
+    },
+    "src/app/api/desk-scan/route.ts": {
+      "sha256": "aca934edd905964eec58d5abc48bba63f120be616d2e1a4370d3d18412970142",
+      "size": 3719
+    },
+    "src/app/api/backtest/route.ts": {
+      "sha256": "a5f22c6e4e8b4e0456288fce6aa9bbefb66cc8c400f2540e3dfc71d52f478be1",
+      "size": 3152
+    },
+    "src/app/api/reconcile/fills/route.ts": {
+      "sha256": "cd6f15ca1c654b8afef71ce264229b0c4e39439a582f0e6484cc72410ed2f5f5",
+      "size": 7567
+    },
+    "src/components/DeskDashboard.tsx": {
+      "sha256": "ecbfd3efd6cf47db5d81f057ac28d3e180920123c01c5037cc1675797055d45f",
+      "size": 133878
+    },
+    "src/components/BacktestPanel.tsx": {
+      "sha256": "36c6d72f0006a24d40ea55fe378520bd10f697ab52def5f81f2e856b09bc5e29",
+      "size": 15025
+    }
+  }
+}

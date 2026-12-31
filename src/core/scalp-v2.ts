@@ -68,7 +68,10 @@ export function resolveEffectiveMinNetRR(
     overrides?.scalpModel === "V4_5_PHASE1_ACCURACY" ||
     overrides?.scalpModel === "V4_5_PHASE1_A_PLUS_ONLY" ||
     overrides?.scalpModel === "V4_5_COMPOUNDER" ||
-    overrides?.scalpModel === "V4_5_ALL_WEATHER"
+    overrides?.scalpModel === "V4_5_ALL_WEATHER" ||
+    overrides?.scalpModel === "V5_MARKET_INTELLIGENCE" ||
+    overrides?.scalpModel === "C1_SELECTIVE_LIQUIDITY" ||
+    overrides?.scalpModel === "V6_ACCURACY_FIRST"
   ) {
     return 0.95;
   }

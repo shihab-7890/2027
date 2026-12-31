@@ -5,6 +5,7 @@ import { resolveEffectiveMinNetRR } from "./scalp-v2";
 import {
   CausalPortfolioRiskManager,
   classifyTradeRiskTier,
+  isDossierAdmittedByPolicy,
 } from "./portfolio-risk";
 import {
   checkForcedFlatExit,
@@ -21,6 +22,7 @@ import {
   MODE_PROFILES,
   resolveCostModelForPreset,
   TF_MS,
+  type AutoApprovePolicy,
   type BacktestResult,
   type Candle,
   type CostModel,
@@ -133,6 +135,7 @@ export function runFastBacktest(params: {
   costMultiplier?: number;
   regimeConfig?: Partial<RegimeGateConfig>;
   strategyOverrides?: StrategyExperimentConfig;
+  autoApprovePolicy?: AutoApprovePolicy;
 }): BacktestResult {
   const startClock = Date.now();
   const { instrument, mode, candles1m } = params;
@@ -465,6 +468,13 @@ export function runFastBacktest(params: {
     const dossier = engine.onClosed1mCandle(bar);
     if (dossier) {
       dossiersGenerated += 1;
+      const effectivePolicy = params.autoApprovePolicy;
+      if (effectivePolicy) {
+        if (dossier.deskRecommendation === "AUTO_VETO" || !isDossierAdmittedByPolicy(dossier, effectivePolicy)) {
+          // Unapproved PENDING / AUTO_VETO signal never enters pendingOrder or mutates state/cooldowns/overlap
+          continue;
+        }
+      }
       const inPostCloseCooldown =
         useTrendCooldown &&
         lastTradeExitTime !== null &&

@@ -456,6 +456,12 @@ export function reconcileLiveFills(
           ? Number(fill.brokerSlippageUsd.toFixed(3))
           : null;
 
+    // Half-spread overlap note: matched.entryPrice already embeds ~0.5 * matched.spread on simulated fills.
+    const estimatedSpreadOverlapUsd =
+      isFilled && fill.brokerFillPrice !== null && matched && fill.brokerSpreadUsd > matched.spread
+        ? Number((0.5 * (fill.brokerSpreadUsd - matched.spread)).toFixed(3))
+        : 0;
+
     const allInCostUsdPerOz = isFilled
       ? Number(
           (
@@ -466,6 +472,11 @@ export function reconcileLiveFills(
           ).toFixed(3)
         )
       : null;
+
+    const adjustedAllInCostUsdPerOz =
+      isFilled && allInCostUsdPerOz !== null
+        ? Number(Math.max(0, allInCostUsdPerOz - estimatedSpreadOverlapUsd).toFixed(3))
+        : null;
 
     const netRDelta =
       isFilled && matched && fill.brokerNetR !== null && matched.netR !== null
@@ -478,8 +489,9 @@ export function reconcileLiveFills(
       matchType,
       entrySlippageUsd,
       allInCostUsdPerOz,
+      ...(estimatedSpreadOverlapUsd > 0 ? { estimatedSpreadOverlapUsd, adjustedAllInCostUsdPerOz } : {}),
       netRDelta,
-    });
+    } as LiveReconcileRow);
   }
 
   const filledRows = rows.filter((r) => r.fill.status === "FILLED");

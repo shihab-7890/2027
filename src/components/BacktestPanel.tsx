@@ -1,7 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import type { BacktestResult, Instrument, TradingMode } from "@/core/types";
+import type {
+  AutoApprovePolicy,
+  BacktestResult,
+  CostPreset,
+  Instrument,
+  ScalpModel,
+  TradingMode,
+} from "@/core/types";
 import { AlertTriangle, ChevronDown, ChevronUp, Database, Loader2, Play } from "lucide-react";
 
 interface LocalArchiveInfo {
@@ -16,6 +23,11 @@ interface LocalArchiveInfo {
 interface BacktestPanelProps {
   instrument: Instrument;
   mode: TradingMode;
+  scalpVariant?: ScalpModel;
+  costPreset?: CostPreset;
+  enableMacroNewsBlackout?: boolean;
+  maxDailyTrades?: number;
+  autoApprovePolicy?: AutoApprovePolicy;
 }
 
 function EquitySparkline({ points }: { points: { time: number; equity: number }[] }) {
@@ -57,13 +69,32 @@ function EquitySparkline({ points }: { points: { time: number; equity: number }[
   );
 }
 
-export function BacktestPanel({ instrument, mode }: BacktestPanelProps) {
+export function BacktestPanel({
+  instrument,
+  mode,
+  scalpVariant,
+  costPreset,
+  enableMacroNewsBlackout,
+  maxDailyTrades,
+  autoApprovePolicy,
+}: BacktestPanelProps) {
   const [costMult, setCostMult] = useState(1.0);
   const [days, setDays] = useState(60);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showTrades, setShowTrades] = useState(false);
-  const [data, setData] = useState<{ source: string; result: BacktestResult } | null>(null);
+  const [data, setData] = useState<{
+    source: string;
+    strategyProfile?: {
+      scalpVariant?: string;
+      costPreset?: string;
+      enableMacroNewsBlackout?: boolean;
+      maxDailyTrades?: number;
+      autoApprovePolicy?: string;
+      effectiveConfigFingerprint?: string;
+    };
+    result: BacktestResult;
+  } | null>(null);
   const [archives, setArchives] = useState<Record<Instrument, LocalArchiveInfo> | null>(null);
 
   useEffect(() => {
@@ -92,13 +123,34 @@ export function BacktestPanel({ instrument, mode }: BacktestPanelProps) {
       const res = await fetch("/api/backtest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ instrument, mode, costMultiplier: costMult, days }),
+        body: JSON.stringify({
+          instrument,
+          mode,
+          costMultiplier: costMult,
+          days,
+          ...(mode === "SCALP" && scalpVariant ? { scalpVariant } : {}),
+          ...(costPreset ? { costPreset } : {}),
+          ...(enableMacroNewsBlackout !== undefined ? { enableMacroNewsBlackout } : {}),
+          ...(maxDailyTrades !== undefined ? { maxDailyTrades } : {}),
+          ...(autoApprovePolicy ? { autoApprovePolicy } : {}),
+        }),
       });
       if (!res.ok) {
         const errBody = (await res.json().catch(() => ({}))) as { error?: string };
         throw new Error(errBody.error || `Backtest failed (HTTP ${res.status})`);
       }
-      const json = (await res.json()) as { source: string; result: BacktestResult };
+      const json = (await res.json()) as {
+        source: string;
+        strategyProfile?: {
+          scalpVariant?: string;
+          costPreset?: string;
+          enableMacroNewsBlackout?: boolean;
+          maxDailyTrades?: number;
+          autoApprovePolicy?: string;
+          effectiveConfigFingerprint?: string;
+        };
+        result: BacktestResult;
+      };
       setData(json);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unexpected backtest error");
@@ -116,6 +168,11 @@ export function BacktestPanel({ instrument, mode }: BacktestPanelProps) {
           </h2>
           <p className="text-xs text-zinc-500">
             Uses your local Finage .jsonl.gz archive if downloaded, otherwise runs synthetic demo candles. Next-open fills, ATR shock guard, and SL-before-TP tie-breaking.
+            {data?.strategyProfile?.effectiveConfigFingerprint && (
+              <span className="ml-2 font-mono text-zinc-400">
+                [{data.strategyProfile.costPreset ?? "FINAGE_STRESS"} • {data.strategyProfile.effectiveConfigFingerprint}]
+              </span>
+            )}
           </p>
           {currentArchive && (
             <div className="mt-1.5 inline-flex items-center gap-1.5 rounded border border-zinc-800 bg-zinc-900/70 px-2 py-0.5 text-[11px] font-mono">

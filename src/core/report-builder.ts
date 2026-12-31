@@ -890,11 +890,15 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
     `- **Window:** Eval \`${meta.window.analysisStartIso}\` → \`${meta.window.analysisEndIso}\` (Warmup from \`${meta.window.warmupStartIso}\`)`
   );
   const macroEnabled = Boolean(meta.strategyProfile?.overrides?.enableMacroNewsBlackout);
+  const effectiveCostPreset = meta.strategyProfile?.overrides?.costPreset ?? "FINAGE_STRESS";
+  const configFp = (
+    meta.strategyProfile as { effectiveConfigFingerprint?: string } | undefined
+  )?.effectiveConfigFingerprint;
   const macroCoverageLabel = macroEnabled
     ? `ARMED (${meta.newsCalendarCoverage} • ${MACRO_CALENDAR_COUNT_2026} 2026 + ${MACRO_CALENDAR_COUNT_2027} Jan 2027 events)`
     : meta.newsCalendarCoverage;
   lines.push(
-    `- **Historical Cost Basis:** Deterministic \`DEFAULT_COSTS[${meta.instrument}]\` (${spreadLabel}) • News Calendar Coverage: \`${macroCoverageLabel}\``
+    `- **Historical Cost Basis:** \`${effectiveCostPreset}\` (${meta.instrument} • ${spreadLabel})${configFp ? ` • Config FP \`${configFp}\`` : ""} • News Calendar Coverage: \`${macroCoverageLabel}\``
   );
   lines.push(
     `- **Chunks:** ${fetchReport.totalChunks} planned (${fetchReport.chunksFetchedFromApi} API / ${fetchReport.chunksReusedFromCache} Cache / ${fetchReport.failedChunks.length} Failed)`
@@ -905,6 +909,12 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
   lines.push(
     `- **Merged 1m Bars:** ${fetchReport.totalMerged1mBars.toLocaleString()} (${analysisStats.warmupBarsProcessed.toLocaleString()} warmup + ${analysisStats.evaluationBarsProcessed.toLocaleString()} eval)`
   );
+  const pc = analysisStats.pipelineCounts;
+  if (pc) {
+    lines.push(
+      `- **Pipeline Denominators:** Detected ${pc.detectedCandidates} → Emitted ${pc.emittedSignals} → Approved ${pc.approvedSignals} (Manual ${pc.manualApprovedSignals}) / Pending ${pc.pendingReviewSignals} / AutoVeto ${pc.autoVetoedSignals} / BurstSuppressed ${pc.burstSuppressedSignals} / OverlapSkipped ${pc.overlapSkippedSignals} / Unfilled ${pc.unfilledSignals} / Filled ${pc.filledTrades} (Closed ${pc.closedTrades} / OpenAtEnd ${pc.openAtEndTrades})`
+    );
+  }
   lines.push(
     `- **Signals Emitted:** ${report.signals.length} (${portfolioSummary.signalsPerDay.toFixed(2)} Signals/Day • ${portfolioSummary.filledTradesPerDay.toFixed(2)} Filled/Day • Fill Rate ${portfolioSummary.fillRatePct.toFixed(1)}%) — ${analysisStats.longSignals} LONG / ${analysisStats.shortSignals} SHORT — Veto: ${humanVetoSummary.pending} Pending / ${humanVetoSummary.approved} Approved / ${humanVetoSummary.vetoed} Vetoed / ${humanVetoSummary.overlapInfo} OverlapInfo / ${humanVetoSummary.suppressed} Suppressed`
   );
@@ -931,7 +941,7 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
   );
   if (meta.strategyProfile) {
     lines.push(
-      `- **Strategy Profile:** \`${meta.strategyProfile.key}\` • **${meta.strategyProfile.badgeLabel}** (\`${meta.strategyProfile.status}\`)${meta.strategyProfile.scalpVariant ? ` • Engine \`${meta.strategyProfile.scalpVariant}\`` : ""}${meta.strategyProfile.autoApprovePolicy ? ` • Desk Policy \`${meta.strategyProfile.autoApprovePolicy}\`` : ""}`
+      `- **Strategy Profile:** \`${meta.strategyProfile.key}\` • **${meta.strategyProfile.badgeLabel}** (\`${meta.strategyProfile.status}\`)${meta.strategyProfile.scalpVariant ? ` • Engine \`${meta.strategyProfile.scalpVariant}\`` : ""}${meta.strategyProfile.autoApprovePolicy ? ` • Desk Policy \`${meta.strategyProfile.autoApprovePolicy}\`` : ""}${configFp ? ` • FP \`${configFp}\`` : ""}`
     );
     lines.push(`- **Config Overrides:** \`${JSON.stringify(meta.strategyProfile.overrides)}\``);
   }

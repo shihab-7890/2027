@@ -1,0 +1,108 @@
+{
+  "phase": "PHASE_09_RISK_AND_TRADE_MANAGEMENT",
+  "frozenAtIso": "2026-12-31T09:56:00.000Z",
+  "candidateId": "C1_MANAGED_EXIT",
+  "primaryReference": "C1_SELECTIVE_LIQUIDITY (C1)",
+  "secondaryReference": "V4_5_COMPOUNDER (B0)",
+  "instrument": "XAUUSD",
+  "tradingMode": "SCALP",
+  "status": "RESEARCH_ONLY_DISABLED",
+  "defaultEnabled": false,
+  "productionMutationsAllowed": false,
+  "singleFixedExperiment": true,
+  "noParameterSweeps": true,
+  "noAdditionalVariants": true,
+  "noNewEntryStrategies": true,
+  "noAdditionalFilters": true,
+  "dataset": {
+    "path": "data/phase02b-candles.sqlite",
+    "table": "candles_cache",
+    "sizeBytes": 68579328,
+    "candleCount": 939369,
+    "eligibleUtcDays": 647,
+    "canonicalSha256": "ffad092fb3977f9550c53d9445c628220d6c5cced093584da285101438cc574c",
+    "windows": [
+      { "id": "2024", "startIso": "2024-01-01", "endIso": "2024-12-31", "warmupDays": 24 },
+      { "id": "2025_H1", "startIso": "2025-01-01", "endIso": "2025-06-30", "warmupDays": 24 },
+      { "id": "2026", "startIso": "2026-01-01", "endIso": "2026-12-29", "warmupDays": 24 }
+    ],
+    "forwardReserveUntouched": "Strictly after 2026-12-30 (reserved for Phase 10)"
+  },
+  "expectedFrozenReferencesModerateLive": {
+    "B0": { "trades": 1156, "wrPct": 43.4, "netR": 0.47 },
+    "C1": { "trades": 1077, "wins": 474, "losses": 602, "be": 1, "wrPct": 44.0, "netR": 14.44, "pf": 1.02, "maxDdEquityPct": 15.34 }
+  },
+  "costPresets": {
+    "RAW_ECN": { "roundTripUsd": 0.25, "role": "SECONDARY_BEST_CASE" },
+    "MODERATE_LIVE": { "roundTripUsd": 0.40, "role": "PRIMARY" },
+    "FINAGE_STRESS": { "roundTripUsd": 0.57, "role": "STRESS_TEST" }
+  },
+  "managedExitRule": {
+    "name": "C1_MANAGED_EXIT",
+    "description": "Single predefined causal partial-exit rule on existing C1 entries, preserving exact entry, initial SL, and initial risk.",
+    "eligibilityCriteriaAtEntry": {
+      "liquiditySource": "MarketContextShadowTracker causal snapshot strictly at confirmation/entry decision time (zero future candles)",
+      "correctedOpposingSpaceCalculation": "computeCorrectedOpposingTarget excluding trigger level by id/price within 0.20*atr15m, excluding INVALIDATED/CONSUMED, respecting direction & role; UNMAPPED is NOT eligible",
+      "minOpposingNetSpaceR": 1.50,
+      "opposingNetSpaceFormula": "(abs(correctedTarget.price - entryPrice) - roundTripCost) / (abs(entryPrice - initialStopLoss) + roundTripCost)",
+      "origTargetNetRRRangeInclusive": [1.00, 1.50],
+      "origTargetNetRRFormula": "(abs(origTakeProfit - entryPrice) - roundTripCost) / (abs(entryPrice - initialStopLoss) + roundTripCost)"
+    },
+    "whenEligible": {
+      "leg1Fraction": 0.50,
+      "leg1TargetNetR": 1.00,
+      "leg1PriceFormula": "LONG: fillPrice + 1.00 * (stopDist + rtCost) + rtCost ; SHORT: fillPrice - 1.00 * (stopDist + rtCost) - rtCost",
+      "breakevenMoveTiming": "Strictly from the NEXT 1m candle after TP1 fills (never same-bar TP1+BE)",
+      "breakevenStopFormula": "Cost-adjusted breakeven: LONG: fillPrice + rtCost ; SHORT: fillPrice - rtCost (rounded to tickSize)",
+      "leg2Fraction": 0.50,
+      "leg2TargetNetR": 1.50,
+      "leg2PriceFormula": "LONG: fillPrice + 1.50 * (stopDist + rtCost) + rtCost ; SHORT: fillPrice - 1.50 * (stopDist + rtCost) - rtCost",
+      "costAccounting": "Each 50% leg pays exactly 0.5 * roundTripCost (never double-charged). Combined netR = 0.5 * leg1NetR + 0.5 * leg2NetR measured against original full-position risk (stopDist + rtCost).",
+      "tradeCounting": "Both partial exits count as ONE trade.",
+      "outcomeClassification": "WIN if combined netR > 0.02; LOSS if combined netR < -0.02; BREAKEVEN otherwise. TP1 alone NEVER auto-classifies as a win."
+    },
+    "whenNotEligible": "Retain exact original C1 management (100% exit at original TP, SL, or forced exit).",
+    "executionPhysics": {
+      "sameBarConflict": "Conservative SL-before-TP (and SL-before-TP1) on every 1m bar",
+      "adverseGap": "If bar open gaps beyond active stop (initial SL or post-TP1 BE stop), exit strictly at bar open",
+      "favorableGap": "If bar open gaps past TP/TP1/TP2, fill conservatively at target price (no windfall)",
+      "forcedExits": "Exact C1 DST rollover/weekend flat rules preserved"
+    }
+  },
+  "comparisons": [
+    "A_MATCHED_ENTRY: Replay the exact 1,077 original C1 entries under MODERATE_LIVE (and corresponding C1 entries under RAW_ECN / FINAGE_STRESS) to isolate pure exit-management effect.",
+    "B_CHRONOLOGICAL_PORTFOLIO: Full sequential 1m chronological portfolio replay recalculating position occupancy, 4-trade daily cap, -1.5R daily loss lock, 3 consecutive loss lock, and 20m post-loss / 10m post-win cooldowns directly from actual realized managed-exit outcomes (NEVER merging completed records)."
+  ],
+  "statisticalProtocol": {
+    "winRateDenominator": "wins / (wins + losses + breakevens)",
+    "ciMethod": "Wilson 95%",
+    "pairedBootstrap": "UTC day-block paired bootstrap difference (C1_MANAGED_EXIT minus C1) with 2,000 resamples, deterministic seed 4209",
+    "exDec2026Sensitivity": true
+  },
+  "acceptanceCriteria": {
+    "requirePositiveExpectancyAllThreeCosts": true,
+    "requirePositiveLowerBoundCiNetRDiff": true,
+    "rejectIf": [
+      "Existing strategy behavior changes",
+      "Entry-signal generation decreases",
+      "Primary executed trade frequency decreases",
+      "Primary accuracy decreases",
+      "Net expectancy or Profit Factor deteriorates",
+      "Drawdown increases",
+      "Improvement depends on lookahead or unrealistic fills"
+    ],
+    "evaluationTargets": {
+      "minWinRatePct": 60.0,
+      "preferredWinRatePct": 65.0,
+      "dailyQualityOpportunitiesRange": [3, 5],
+      "minProfitFactor": 1.50,
+      "maxEquityDrawdownPct": 10.0
+    },
+    "finalClassifications": [
+      "TARGETS_MET_PENDING_UNSEEN_VALIDATION",
+      "RELIABLE_IMPROVEMENT_TARGETS_NOT_MET",
+      "NO_RELIABLE_IMPROVEMENT",
+      "INCONCLUSIVE"
+    ]
+  }
+}

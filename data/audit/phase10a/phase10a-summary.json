@@ -1,0 +1,294 @@
+{
+  "generatedAtIso": "2026-12-31T15:08:54.628Z",
+  "dataSource": {
+    "rawCsvUsed": "data/audit/eight-month-diagnosis/02_RAW_1M_CANDLES.csv",
+    "rawCsvSha256": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+    "rawBarsLoaded": 332703,
+    "fullSqlitePresent": false,
+    "unverifiedNonTargetMonthsCount": 22
+  },
+  "eightMonthTotals": {
+    "months": 8,
+    "tradingDays": 204,
+    "signals": 536,
+    "approved": 400,
+    "executed": 336,
+    "wins": 166,
+    "losses": 169,
+    "flats": 1,
+    "wrPct": 49.4,
+    "ci95Low": 44.1,
+    "ci95High": 54.73,
+    "netR": 36.84,
+    "expR": 0.1096,
+    "pf": 1.22,
+    "avgDailySignals": 2.63,
+    "avgDailyApproved": 1.96
+  },
+  "tradeParity8m": {
+    "origWinsPreserved": 166,
+    "origWinsRemoved": 0,
+    "origLossesRemoved": 0,
+    "newWinsAdded": 0,
+    "newLossesAdded": 0,
+    "changedEntries": 0,
+    "changedStops": 0,
+    "changedTargets": 0,
+    "changedStructCount": 184
+  },
+  "classificationChanges8m": {
+    "total": 336,
+    "anyChanged": 210,
+    "m5": 0,
+    "m15": 59,
+    "h1": 78,
+    "h4": 82,
+    "d1": 81,
+    "h1State": 47,
+    "h1BosChoch": 40,
+    "m15State": 28,
+    "h4State": 52,
+    "d1State": 39,
+    "m5LeakedBar": 0,
+    "m15LeakedBar": 229,
+    "h1LeakedBar": 311,
+    "h4LeakedBar": 328,
+    "d1LeakedBar": 335,
+    "availGapLeaked": 0,
+    "vsOldCsv_anyChanged": 184,
+    "vsOldCsv_m5": 0,
+    "vsOldCsv_m15": 59,
+    "vsOldCsv_h1": 78,
+    "vsOldCsv_h4": 52,
+    "vsOldCsv_d1": 43
+  },
+  "prefixInvariance": {
+    "positiveTestCount": 21,
+    "allPositivePassed": true,
+    "negativeControlDetectedLeak": true
+  },
+  "mandatoryTrade": {
+    "tradeId": "DOS_XAUUSD_SCALP_SHORT_1771416600000",
+    "decisionTimeIso": "2026-02-18T12:15:00.000Z",
+    "fillTimeIso": "2026-02-18T12:15:00.000Z",
+    "exitTimeIso": "2026-02-18T12:17:00.000Z",
+    "fillPrice": 4921.87,
+    "stopLoss": 4927.8,
+    "takeProfit": 4914.37,
+    "exitReason": "SL",
+    "netR": -1,
+    "engineHtfBias": "NEUTRAL_RANGE",
+    "engineExecutionRegime": "CLEAN_RANGE",
+    "engineConvictionScore": 91,
+    "engineMcH1Direction": null,
+    "prevH1SwingHighFromCausal": 4941.8245,
+    "prevH1SwingHighConfirmedAtIso": "2026-02-18T10:00:00.000Z",
+    "leakedH1Bar": {
+      "openIso": "2026-02-18T12:00:00.000Z",
+      "closeIso": "2026-02-18T13:00:00.000Z",
+      "availableAtIso": "2026-02-18T13:00:00.000Z",
+      "open": 4912.98677,
+      "high": 4946.81308,
+      "low": 4912.35897,
+      "close": 4942.32821
+    },
+    "causalLastH1Bar": {
+      "openIso": "2026-02-18T11:00:00.000Z",
+      "closeIso": "2026-02-18T12:00:00.000Z",
+      "availableAtIso": "2026-02-18T12:00:00.000Z",
+      "open": 4914.5511,
+      "high": 4917.55693,
+      "low": 4906.5881,
+      "close": 4912.89855
+    },
+    "raw1mFirstHighAboveSwing": {
+      "iso": "2026-02-18T12:58:00.000Z",
+      "high": 4941.94534,
+      "close": 4941.38876
+    },
+    "raw1mFirstCloseAboveSwing": {
+      "iso": "2026-02-18T12:59:00.000Z",
+      "high": 4946.81308,
+      "close": 4942.32821
+    },
+    "oldSnapshot": {
+      "m15": {
+        "state": "BEAR",
+        "bos": "NONE",
+        "choch": "BULL_CHOCH",
+        "lastHigh": 4917.55693,
+        "lastHighConfirmedAt": 1771416000000,
+        "lastLow": 4910.04813,
+        "lastLowConfirmedAt": 1771413300000,
+        "lastBarOpenIso": "2026-02-18T12:00:00.000Z",
+        "lastBarCloseIso": "2026-02-18T12:15:00.000Z",
+        "lastBarAvailableAtIso": "2026-02-18T12:15:00.000Z"
+      },
+      "h1": {
+        "state": "BULL",
+        "bos": "BULL_BOS",
+        "choch": "NONE",
+        "lastHigh": 4941.8245,
+        "lastHighConfirmedAt": 1771408800000,
+        "lastLow": 4854.59427,
+        "lastLowConfirmedAt": 1771380000000,
+        "lastBarOpenIso": "2026-02-18T12:00:00.000Z",
+        "lastBarCloseIso": "2026-02-18T13:00:00.000Z",
+        "lastBarAvailableAtIso": "2026-02-18T13:00:00.000Z"
+      },
+      "h4": {
+        "state": "BEAR",
+        "bos": "NONE",
+        "choch": "NONE",
+        "lastHigh": 5046.07586,
+        "lastHighConfirmedAt": 1771228800000,
+        "lastLow": 4842.62967,
+        "lastLowConfirmedAt": 1771372800000,
+        "lastBarOpenIso": "2026-02-18T12:00:00.000Z",
+        "lastBarCloseIso": "2026-02-18T16:00:00.000Z",
+        "lastBarAvailableAtIso": "2026-02-18T16:00:00.000Z"
+      },
+      "d1": {
+        "state": "BULL",
+        "bos": "NONE",
+        "choch": "NONE",
+        "lastHigh": 5118.3904,
+        "lastHighConfirmedAt": 1771027200000,
+        "lastLow": 4880.07354,
+        "lastLowConfirmedAt": 1771200000000,
+        "lastBarOpenIso": "2026-02-18T00:00:00.000Z",
+        "lastBarCloseIso": "2026-02-19T00:00:00.000Z",
+        "lastBarAvailableAtIso": "2026-02-19T00:00:00.000Z"
+      }
+    },
+    "newSnapshot": {
+      "m15": {
+        "state": "BEAR",
+        "bos": "NONE",
+        "choch": "BULL_CHOCH",
+        "lastHigh": 4917.55693,
+        "lastHighConfirmedAt": 1771416000000,
+        "lastLow": 4910.04813,
+        "lastLowConfirmedAt": 1771413300000,
+        "lastBarOpenIso": "2026-02-18T12:00:00.000Z",
+        "lastBarCloseIso": "2026-02-18T12:15:00.000Z",
+        "lastBarAvailableAtIso": "2026-02-18T12:15:00.000Z"
+      },
+      "h1": {
+        "state": "BULL",
+        "bos": "NONE",
+        "choch": "NONE",
+        "lastHigh": 4941.8245,
+        "lastHighConfirmedAt": 1771408800000,
+        "lastLow": 4854.59427,
+        "lastLowConfirmedAt": 1771380000000,
+        "lastBarOpenIso": "2026-02-18T11:00:00.000Z",
+        "lastBarCloseIso": "2026-02-18T12:00:00.000Z",
+        "lastBarAvailableAtIso": "2026-02-18T12:00:00.000Z"
+      },
+      "h4": {
+        "state": "BEAR",
+        "bos": "NONE",
+        "choch": "NONE",
+        "lastHigh": 5046.07586,
+        "lastHighConfirmedAt": 1771228800000,
+        "lastLow": 4842.62967,
+        "lastLowConfirmedAt": 1771372800000,
+        "lastBarOpenIso": "2026-02-18T08:00:00.000Z",
+        "lastBarCloseIso": "2026-02-18T12:00:00.000Z",
+        "lastBarAvailableAtIso": "2026-02-18T12:00:00.000Z"
+      },
+      "d1": {
+        "state": "BULL",
+        "bos": "NONE",
+        "choch": "BEAR_CHOCH",
+        "lastHigh": 5118.3904,
+        "lastHighConfirmedAt": 1771027200000,
+        "lastLow": 4880.07354,
+        "lastLowConfirmedAt": 1771200000000,
+        "lastBarOpenIso": "2026-02-17T00:00:00.000Z",
+        "lastBarCloseIso": "2026-02-18T00:00:00.000Z",
+        "lastBarAvailableAtIso": "2026-02-18T00:00:00.000Z"
+      }
+    },
+    "raw1mEvidence": [
+      {
+        "iso": "2026-02-18T12:14:00.000Z",
+        "open": 4921.9596,
+        "high": 4923.75343,
+        "low": 4921.64298,
+        "close": 4921.82899
+      },
+      {
+        "iso": "2026-02-18T12:15:00.000Z",
+        "open": 4921.86699,
+        "high": 4923.86524,
+        "low": 4921.86699,
+        "close": 4922.57755
+      },
+      {
+        "iso": "2026-02-18T12:16:00.000Z",
+        "open": 4922.54628,
+        "high": 4923.82857,
+        "low": 4922.54628,
+        "close": 4923.38928
+      },
+      {
+        "iso": "2026-02-18T12:17:00.000Z",
+        "open": 4923.89714,
+        "high": 4927.95649,
+        "low": 4923.89714,
+        "close": 4927.95649
+      },
+      {
+        "iso": "2026-02-18T12:18:00.000Z",
+        "open": 4928.02074,
+        "high": 4929.21743,
+        "low": 4926.96206,
+        "close": 4928.59361
+      },
+      {
+        "iso": "2026-02-18T12:56:00.000Z",
+        "open": 4936.20795,
+        "high": 4938.1641,
+        "low": 4936.20795,
+        "close": 4938.16186
+      },
+      {
+        "iso": "2026-02-18T12:57:00.000Z",
+        "open": 4938.22343,
+        "high": 4939.06006,
+        "low": 4936.37291,
+        "close": 4939.06006
+      },
+      {
+        "iso": "2026-02-18T12:58:00.000Z",
+        "open": 4939.19253,
+        "high": 4941.94534,
+        "low": 4938.5997,
+        "close": 4941.38876
+      },
+      {
+        "iso": "2026-02-18T12:59:00.000Z",
+        "open": 4941.31688,
+        "high": 4946.81308,
+        "low": 4940.80946,
+        "close": 4942.32821
+      },
+      {
+        "iso": "2026-02-18T13:00:00.000Z",
+        "open": 4942.71161,
+        "high": 4949.35901,
+        "low": 4942.71161,
+        "close": 4949.11684
+      },
+      {
+        "iso": "2026-02-18T13:01:00.000Z",
+        "open": 4949.21092,
+        "high": 4954.80399,
+        "low": 4949.21092,
+        "close": 4951.60765
+      }
+    ]
+  }
+}

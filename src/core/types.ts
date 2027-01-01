@@ -154,7 +154,10 @@ export type PlaybookId =
   | "M1_TREND_MICRO_PULLBACK"
   | "M1_RANGE_SWEEP_RECLAIM"
   | "BREAKOUT_RETEST_CONTINUATION"
-  | "BTC_STRUCTURE_MOMENTUM";
+  | "BTC_STRUCTURE_MOMENTUM"
+  | "V7_TESTED_PULLBACK"
+  | "V7_LIQUIDITY_SWEEP"
+  | "V7_BREAKOUT_RETEST";
 
 export type ExecutionRegime =
   | "TREND_BULL"
@@ -305,6 +308,225 @@ export interface TradeDossier {
     qualityIndex: number;
     note: string;
   };
+  /** --- Phase 07 Shadow Market Context & Trading Location Intelligence (strictly informational) --- */
+  marketContext?: TradeMarketContextAssessment;
+  /** --- Phase 08 Experimental V7 Price Action Precision metadata (strictly optional) --- */
+  v7Metadata?: V7SignalMetadata;
+}
+
+export type V7SetupId = "S1" | "S2" | "S3";
+
+export interface V7SignalMetadata {
+  experimentalStatus: "EXPERIMENTAL_PAPER";
+  setupId: V7SetupId;
+  setupName: string;
+  direction: Direction;
+  structuralLevelKind: MarketContextLevelKind;
+  structuralLevelPrice: number;
+  structuralLevelLifecycle: MarketContextLevelLifecycle;
+  priorIndependentTests: number;
+  entryReason: string;
+  confirmationReason: string;
+  invalidationPrice: number;
+  invalidationReason: string;
+  h4Alignment: "ALIGNED" | "CONFLICTING" | "NEUTRAL" | "INSUFFICIENT_DATA";
+  h1Direction: MarketContextHtfDirection;
+  m15Condition: MarketContextCondition;
+  correctedNearestTargetKind: MarketContextLevelKind | null;
+  correctedNearestTargetPrice: number | null;
+  correctedAvailableSpaceR: number | null;
+  correctedSpaceStatus: "MAPPED" | "UNMAPPED";
+  sweepOrBreakoutBarTimeMs: number | null;
+  retestOrReclaimBarTimeMs: number | null;
+}
+
+export type MarketContextLevelKind =
+  | "PDH"
+  | "PDL"
+  | "PWH"
+  | "PWL"
+  | "H4_SWING_HIGH"
+  | "H4_SWING_LOW"
+  | "H1_SWING_HIGH"
+  | "H1_SWING_LOW"
+  | "ASIA_HIGH"
+  | "ASIA_LOW"
+  | "LONDON_HIGH"
+  | "LONDON_LOW"
+  | "EQH"
+  | "EQL"
+  | "CONSOL_HIGH"
+  | "CONSOL_LOW"
+  | "BROKEN_RES_AS_SUP"
+  | "BROKEN_SUP_AS_RES";
+
+export type MarketContextLevelLifecycle =
+  | "FRESH"
+  | "TESTED"
+  | "SWEPT"
+  | "RECLAIMED"
+  | "BROKEN"
+  | "RETESTED"
+  | "CONSUMED"
+  | "INVALIDATED";
+
+export type MarketContextCondition =
+  | "STRONG_BULLISH_TREND"
+  | "STRONG_BEARISH_TREND"
+  | "HEALTHY_PULLBACK"
+  | "WEAKENING_TREND"
+  | "CLEAN_RANGE"
+  | "VOLATILITY_COMPRESSION"
+  | "DIRECTIONAL_EXPANSION"
+  | "POTENTIAL_REVERSAL"
+  | "TRANSITIONAL_CONFLICT"
+  | "INSUFFICIENT_DATA";
+
+export type MarketContextLiquidityState =
+  | "FRESH_LIQUIDITY"
+  | "BUY_SIDE_LIQUIDITY"
+  | "SELL_SIDE_LIQUIDITY"
+  | "LIQUIDITY_SWEEP"
+  | "SWEEP_RECLAIMED"
+  | "FAILED_BREAKOUT"
+  | "ACCEPTED_BREAKOUT"
+  | "BREAKOUT_RETEST"
+  | "FAILED_RETEST"
+  | "CONSUMED_LIQUIDITY"
+  | "UNCONFIRMED";
+
+export type MarketContextLocationTag =
+  | "NEAR_MAJOR_SUPPORT"
+  | "NEAR_MAJOR_RESISTANCE"
+  | "PREMIUM"
+  | "DISCOUNT"
+  | "EQUILIBRIUM"
+  | "RANGE_BOUNDARY"
+  | "TREND_PULLBACK"
+  | "BREAKOUT_RETEST"
+  | "LIQUIDITY_SWEEP_ZONE"
+  | "OVEREXTENDED"
+  | "MIDDLE_OF_RANGE"
+  | "INSUFFICIENT_CONTEXT";
+
+export type MarketContextWarningCode =
+  | "CONFLICTING_HTF_STRUCTURE"
+  | "UNCLEAR_DIRECTION"
+  | "MIDDLE_OF_RANGE_ENTRY"
+  | "LATE_OVEREXTENDED_ENTRY"
+  | "INSUFFICIENT_ROOM_TO_OPPOSING"
+  | "WEAK_REJECTION"
+  | "UNCONFIRMED_BREAKOUT"
+  | "CONSUMED_LIQUIDITY"
+  | "EXCESSIVE_COST_TO_RISK"
+  | "INSUFFICIENT_HISTORY";
+
+export type MarketContextHtfDirection = "BULLISH" | "BEARISH" | "RANGE" | "UNCLEAR";
+
+export interface StructuralLevelSummary {
+  id: string;
+  kind: MarketContextLevelKind;
+  side: "SUPPORT" | "RESISTANCE";
+  price: number;
+  zoneLow: number;
+  zoneHigh: number;
+  originTf: Timeframe | "1w";
+  lifecycle: MarketContextLevelLifecycle;
+  createdAt: number;
+  confirmedAt: number;
+  independentTests: number;
+  previousReactions: ("REJECTED" | "PENETRATED" | "CLOSED_BEYOND")[];
+  distancePrice: number;
+  distanceAtr: number | null;
+  distanceR: number | null;
+  actionable: boolean;
+}
+
+export interface MarketContextSnapshot {
+  experimentalLabel: "SHADOW_EXPERIMENTAL_ONLY";
+  asOfTimeMs: number;
+  currentPrice: number | null;
+  d1Context: {
+    previousDayHigh: number | null;
+    previousDayLow: number | null;
+    previousDayRange: number | null;
+    previousWeekHigh: number | null;
+    previousWeekLow: number | null;
+    direction: MarketContextHtfDirection;
+    confirmedLevelsCount: number;
+  };
+  h4Structure: {
+    direction: MarketContextHtfDirection;
+    pattern: "HH_HL" | "LH_LL" | "MIXED" | "FLAT" | "INSUFFICIENT";
+    lastConfirmedHigh: number | null;
+    lastConfirmedLow: number | null;
+    protectedLevel: number | null;
+    invalidationLevel: number | null;
+  };
+  h1Structure: {
+    direction: MarketContextHtfDirection;
+    pattern: "HH_HL" | "LH_LL" | "MIXED" | "FLAT" | "INSUFFICIENT";
+    event: "BOS_BULL" | "BOS_BEAR" | "CHOCH_BULL" | "CHOCH_BEAR" | "NONE";
+    impulseOrCorrection: "IMPULSE" | "CORRECTION" | "RANGE" | "UNCLEAR";
+    lastConfirmedHigh: number | null;
+    lastConfirmedLow: number | null;
+  };
+  m15Context: {
+    condition: MarketContextCondition;
+    pullbackDepthRatio: number | null;
+    consolidationHigh: number | null;
+    consolidationLow: number | null;
+    breakoutState: "NONE" | "UNCONFIRMED" | "FAILED_BREAKOUT" | "ACCEPTED_BREAKOUT" | "BREAKOUT_RETEST" | "FAILED_RETEST";
+  };
+  m5Reaction: {
+    reactionStrength: "STRONG_REJECTION" | "NEUTRAL" | "WEAK_REJECTION" | "NO_DATA";
+    displacementAtr: number | null;
+    sweepAndReclaim: boolean;
+    closingLocation: number | null;
+    summary: string;
+  };
+  activeLevels: StructuralLevelSummary[];
+  nearestSupport: StructuralLevelSummary | null;
+  nearestResistance: StructuralLevelSummary | null;
+}
+
+export interface TradeMarketContextAssessment {
+  experimentalLabel: "SHADOW_EXPERIMENTAL_ONLY";
+  asOfTimeMs: number;
+  marketDirection: MarketContextHtfDirection;
+  htfAlignment: "ALIGNED" | "CONFLICTING" | "NEUTRAL" | "INSUFFICIENT_DATA";
+  htfStructure: MarketContextSnapshot["h4Structure"];
+  h1Structure: MarketContextSnapshot["h1Structure"];
+  d1Context: MarketContextSnapshot["d1Context"];
+  marketCondition: MarketContextCondition;
+  m15Context: MarketContextSnapshot["m15Context"];
+  m5Reaction: MarketContextSnapshot["m5Reaction"];
+  keyTradingLevel: StructuralLevelSummary | null;
+  nearestSupport: StructuralLevelSummary | null;
+  nearestResistance: StructuralLevelSummary | null;
+  liquidityStatus: MarketContextLiquidityState;
+  penetrationDepthAtr: number;
+  closingLocation: number | null;
+  reclaimStrength: "STRONG" | "MODERATE" | "WEAK" | "NONE";
+  followThroughAvailable: "AVAILABLE_FAVORABLE" | "AVAILABLE_ADVERSE" | "UNCONFIRMED";
+  entryLocation: MarketContextLocationTag;
+  secondaryLocationTags: MarketContextLocationTag[];
+  structuralInvalidation: number | null;
+  distanceToInvalidationAtr: number | null;
+  nearestRealisticTarget: StructuralLevelSummary | null;
+  availableTradingSpaceR: number | null;
+  availableRewardToRiskNet: number | null;
+  /** Phase 08 corrected opposing target space (preserves original Phase 07 fields above untouched) */
+  correctedNearestTarget?: StructuralLevelSummary | null;
+  correctedAvailableSpaceR?: number | null;
+  correctedSpaceStatus?: "MAPPED" | "UNMAPPED";
+  costToRiskRatio: number;
+  chasingMove: boolean;
+  warnings: MarketContextWarningCode[];
+  supportingEvidence: string[];
+  contradictingEvidence: string[];
+  missingInformation: string[];
+  explanation: string;
 }
 
 export interface ModeProfile {
@@ -345,7 +567,8 @@ export type ScalpModel =
   | "C1_SELECTIVE_LIQUIDITY"
   | "BREAKOUT_RETEST_CONTINUATION"
   | "BTC_STRUCTURE_MOMENTUM"
-  | "V6_ACCURACY_FIRST";
+  | "V6_ACCURACY_FIRST"
+  | "V7_PRICE_ACTION_PRECISION";
 
 export type HtfTideMode = "OFF" | "ASYMMETRIC_BEAR_ONLY" | "SYMMETRIC";
 export type HtfTideDirection = "BULL_TIDE" | "BEAR_TIDE" | "NEUTRAL_TIDE";

@@ -1,0 +1,20 @@
+indicator,timeframe,sourceFile,status,role,winCount,lossCount,winMean,lossMean,winMedian,lossMedian
+EMA(20) Distance (ATR signed),5m,src/core/indicators.ts + v4-playbook-engine.ts,ACTIVE_DEFAULT,Value zone & P2 score,619,678,-0.148,-0.225,0.231,0.142
+|EMA(20) Distance| (ATR abs),5m,src/core/indicators.ts + v4-playbook-engine.ts,ACTIVE_DEFAULT,Extension check,619,678,0.981,0.981,0.92,0.884
+ATR Ratio (fast/slow),15m/5m,src/core/indicators.ts + regime-gate.ts,ACTIVE_DEFAULT,Volatility gate & P6 score,619,678,1.098,1.108,1.05,1.05
+ADR(10) Used %,1d,src/core/indicators.ts + psychology-guard.ts,ACTIVE_DEFAULT,ADR exhaustion gate (85%) & P6,619,678,40.749,39.11,41.5,37.8
+Trigger Body Ratio,5m,src/core/indicators.ts + conviction.ts,ACTIVE_DEFAULT,Candle confirmation & P4 score,619,678,0.59,0.602,0.599,0.599
+Trigger Bar Range (ATR),5m,src/core/indicators.ts + psychology-guard.ts,ACTIVE_DEFAULT,Climax gate (2.6 ATR),619,678,1.122,1.103,1.091,1.077
+Dealing Range Position (20-bar),5m,src/core/psychology-guard.ts + conviction.ts,ACTIVE_DEFAULT,Premium/Discount & P2 score,619,678,0.506,0.536,0.512,0.565
+"Opposing Wall Space (Net R, engine)",HTF Magnets,src/core/v4-playbook-engine.ts,ACTIVE_DEFAULT,Hard wall 0.25R & soft -8 penalty,536,586,3.246,3.169,2.561,2.592
+"Corrected Opposing Space (R, shadow)",Market Context,src/core/market-context.ts,RESEARCH_SHADOW,Diagnostic room to opposing structure,587,637,3.64,3.666,2.52,2.43
+Conviction Score (6-pillar),Decision,src/core/conviction.ts,ACTIVE_DEFAULT,Auto-approval (>=80 A+),619,678,88.698,88.761,88,88
+Pillar 1: MTF Alignment (constant on P1),1h/15m,src/core/conviction.ts,ACTIVE_DEFAULT,30pt weight (0 variance on P1),619,678,28.307,28.189,30,30
+Pillar 2: Value Zone,5m,src/core/conviction.ts,ACTIVE_DEFAULT,0-20pt weight,619,678,16.976,16.944,20,20
+Pillar 3: Trap/Inducement (constant),5m,src/core/conviction.ts,ACTIVE_DEFAULT,15pt weight (0 variance),619,678,15,15,15,15
+Pillar 4: Candle Body & Entry,5m,src/core/conviction.ts,ACTIVE_DEFAULT,0-15pt weight,619,678,10.974,11.193,10,10
+Pillar 5: Target Realism (constant),5m,src/core/conviction.ts,ACTIVE_DEFAULT,10pt weight (1.25R always <=1.85R),619,678,10,10,10,10
+Pillar 6: Psych & Regime,5m/1d,src/core/conviction.ts,ACTIVE_DEFAULT,0-10pt weight,619,678,8.617,8.662,8,8
+Conviction Penalty (Soft Wall),HTF Magnets,src/core/v4-playbook-engine.ts,ACTIVE_DEFAULT,-8pt when magnet blocks path,619,678,-1.176,-1.227,0,0
+Market Behaviour (P3 Shadow),15m/5m,src/core/v4-playbook-engine.ts,INACTIVE_IN_B0,Disabled in V4_5_COMPOUNDER,0,0,,,,
+Liquidity Trap Strict (C1/B7),5m,src/core/v4-playbook-engine.ts,RESEARCH_ONLY_NOT_B0,Disabled in V4_5_COMPOUNDER,0,0,,,,

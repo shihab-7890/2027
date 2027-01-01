@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Compass,
   Loader2,
   ShieldAlert,
   Trash2,
@@ -75,6 +76,7 @@ export function DossierInbox({
   const [filter, setFilter] = useState<FilterTab>("ALL");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedPsych, setExpandedPsych] = useState<Record<string, boolean>>({});
+  const [expandedContext, setExpandedContext] = useState<Record<string, boolean>>({});
 
   const pendingCount = dossiers.filter(
     (d) =>
@@ -647,6 +649,118 @@ export function DossierInbox({
                         )}
                       </div>
                     )}
+                  </div>
+                )}
+
+                {d.marketContext && (
+                  <div className="mt-2 rounded-lg border border-sky-500/25 bg-sky-950/15 px-2.5 py-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setExpandedContext((prev) => ({ ...prev, [d.id]: !prev[d.id] }));
+                      }}
+                      className="flex w-full items-center justify-between gap-2 text-left text-sky-200 hover:text-sky-100"
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5 font-mono text-[10px]">
+                        <Compass className="h-3 w-3 shrink-0 text-sky-400" />
+                        <span className="truncate">
+                          Market Context (Exp) • 4H {d.marketContext.htfStructure.direction} / 1H{" "}
+                          {d.marketContext.h1Structure.direction} •{" "}
+                          {d.marketContext.entryLocation.replace(/_/g, " ")}
+                          {d.marketContext.warnings.length > 0
+                            ? ` • ${d.marketContext.warnings.length} warn`
+                            : ""}
+                        </span>
+                      </span>
+                      {expandedContext[d.id] ? (
+                        <ChevronUp className="h-3.5 w-3.5 shrink-0 text-sky-400/70" />
+                      ) : (
+                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-sky-400/70" />
+                      )}
+                    </button>
+                    {expandedContext[d.id] && (
+                      <div className="mt-1.5 space-y-1 border-t border-sky-500/20 pt-1.5 text-[10px] text-zinc-300">
+                        <div className="text-[9px] uppercase tracking-wider text-sky-400/90">
+                          Experimental Shadow Analysis — Informational Only (Does Not Filter Trades)
+                        </div>
+                        <p className="leading-relaxed text-zinc-300">
+                          {d.marketContext.explanation}
+                        </p>
+                        <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 font-mono text-[10px] text-zinc-400">
+                          <span>15M: {d.marketContext.marketCondition.replace(/_/g, " ")}</span>
+                          <span>5M: {d.marketContext.m5Reaction.reactionStrength.replace(/_/g, " ")}</span>
+                          <span>Liquidity: {d.marketContext.liquidityStatus.replace(/_/g, " ")}</span>
+                          <span>Cost/Risk: {(d.marketContext.costToRiskRatio * 100).toFixed(1)}%</span>
+                          <span>
+                            Support: {d.marketContext.nearestSupport ? `${d.marketContext.nearestSupport.kind} ${d.marketContext.nearestSupport.price.toFixed(2)}` : "—"}
+                          </span>
+                          <span>
+                            Resist: {d.marketContext.nearestResistance ? `${d.marketContext.nearestResistance.kind} ${d.marketContext.nearestResistance.price.toFixed(2)}` : "—"}
+                          </span>
+                          <span>
+                            Invalidation: {d.marketContext.structuralInvalidation !== null ? d.marketContext.structuralInvalidation.toFixed(2) : "—"}
+                          </span>
+                          <span>
+                            Opposing Room: {d.marketContext.availableTradingSpaceR !== null ? `${d.marketContext.availableTradingSpaceR.toFixed(2)}R` : "—"}
+                          </span>
+                          {d.marketContext.correctedSpaceStatus && (
+                            <span className="col-span-2 text-sky-300/90">
+                              Corrected Target Space:{" "}
+                              {d.marketContext.correctedSpaceStatus === "MAPPED" &&
+                              typeof d.marketContext.correctedAvailableSpaceR === "number"
+                                ? `${d.marketContext.correctedAvailableSpaceR.toFixed(2)}R (${d.marketContext.correctedNearestTarget?.kind ?? "LEVEL"} ${d.marketContext.correctedNearestTarget?.price.toFixed(2) ?? ""})`
+                                : "UNMAPPED"}
+                            </span>
+                          )}
+                        </div>
+                        {d.marketContext.warnings.length > 0 && (
+                          <div className="font-mono text-[10px] text-amber-300/90">
+                            Warnings: {d.marketContext.warnings.map((w) => w.replace(/_/g, " ")).join(" • ")}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {d.v7Metadata && (
+                  <div className="mt-2 rounded-lg border border-violet-500/30 bg-violet-950/20 px-2.5 py-1.5 text-[10px] text-zinc-300">
+                    <div className="flex items-center justify-between gap-2 font-mono text-[10px] text-violet-300">
+                      <span>
+                        V7 {d.v7Metadata.setupId}: {d.v7Metadata.setupName} • {d.v7Metadata.direction}
+                      </span>
+                      <span className="rounded bg-violet-500/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-violet-200">
+                        {d.v7Metadata.experimentalStatus}
+                      </span>
+                    </div>
+                    <div className="mt-1 space-y-0.5 leading-relaxed text-zinc-300">
+                      <div>
+                        <span className="text-zinc-500">Level:</span>{" "}
+                        <span className="font-mono">
+                          {d.v7Metadata.structuralLevelKind} {d.v7Metadata.structuralLevelPrice.toFixed(2)} ({d.v7Metadata.structuralLevelLifecycle}, {d.v7Metadata.priorIndependentTests} prior tests)
+                        </span>
+                      </div>
+                      <div>
+                        <span className="text-zinc-500">Entry:</span> {d.v7Metadata.entryReason}
+                      </div>
+                      <div>
+                        <span className="text-zinc-500">Confirm:</span> {d.v7Metadata.confirmationReason}
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 font-mono text-zinc-400">
+                        <span>Invalidation: {d.v7Metadata.invalidationPrice.toFixed(2)}</span>
+                        <span>
+                          Corrected Space:{" "}
+                          {d.v7Metadata.correctedSpaceStatus === "MAPPED" &&
+                          d.v7Metadata.correctedAvailableSpaceR !== null
+                            ? `${d.v7Metadata.correctedAvailableSpaceR.toFixed(2)}R (${d.v7Metadata.correctedNearestTargetKind ?? "LVL"})`
+                            : "UNMAPPED"}
+                        </span>
+                        <span>
+                          4H: {d.v7Metadata.h4Alignment} / 1H: {d.v7Metadata.h1Direction} / 15M: {d.v7Metadata.m15Condition.replace(/_/g, " ")}
+                        </span>
+                      </div>
+                    </div>
                   </div>
                 )}
 

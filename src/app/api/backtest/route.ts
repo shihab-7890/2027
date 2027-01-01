@@ -63,6 +63,8 @@ export async function POST(request: Request) {
     profileKey,
     profileStatus,
     profileLabel,
+    executedStrategyId,
+    signalGateReferenceCostPreset,
     effectiveConfigFingerprint,
     warnings,
   } = resolved.config;
@@ -119,7 +121,9 @@ export async function POST(request: Request) {
       badgeLabel: profileLabel,
       useBaseline,
       ...(mode === "SCALP" ? { scalpVariant } : {}),
+      executedStrategyId,
       costPreset,
+      ...(signalGateReferenceCostPreset ? { signalGateReferenceCostPreset } : {}),
       enableMacroNewsBlackout,
       maxDailyTrades,
       autoApprovePolicy,

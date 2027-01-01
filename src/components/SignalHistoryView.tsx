@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { Fragment, useMemo, useState } from "react";
 import type { ChartSignalOutcome } from "./PriceChart";
 import type { TradeDossier } from "@/core/types";
 
@@ -20,6 +20,7 @@ export function SignalHistoryView({
   signalOutcomes,
   activeEngineLabel,
 }: SignalHistoryViewProps) {
+  const [expandedCtxId, setExpandedCtxId] = useState<string | null>(null);
   const rows = useMemo(() => {
     return [...dossiers].sort((a, b) => b.triggerCandleTime - a.triggerCandleTime);
   }, [dossiers]);
@@ -158,6 +159,7 @@ export function SignalHistoryView({
               <th className="px-3 py-2.5">Conviction</th>
               <th className="px-3 py-2.5">Calibrated Prob</th>
               <th className="px-3 py-2.5">Explanation</th>
+              <th className="px-3 py-2.5">Context (Exp)</th>
               <th className="px-3 py-2.5">Result</th>
               <th className="px-3 py-2.5 text-right">Net R</th>
             </tr>
@@ -165,7 +167,7 @@ export function SignalHistoryView({
           <tbody className="divide-y divide-zinc-800/70 font-mono tabular-nums">
             {rows.length === 0 ? (
               <tr>
-                <td colSpan={11} className="px-4 py-8 text-center font-sans text-zinc-500">
+                <td colSpan={12} className="px-4 py-8 text-center font-sans text-zinc-500">
                   No stored signals yet. Run Fetch &amp; Analyze on the Analysis tab to populate real historical signal records.
                 </td>
               </tr>
@@ -187,65 +189,131 @@ export function SignalHistoryView({
                 const resStatus = o?.simStatus ?? "PENDING";
                 const netR = o?.netR;
 
+                const mc = d.marketContext;
+                const isCtxOpen = expandedCtxId === d.id;
+
                 return (
-                  <tr key={d.id} className="hover:bg-zinc-900/40">
-                    <td className="px-3 py-2 font-semibold">
-                      <span
-                        className={
-                          d.direction === "LONG" ? "text-emerald-400" : "text-rose-400"
-                        }
+                  <Fragment key={d.id}>
+                    <tr className="hover:bg-zinc-900/40">
+                      <td className="px-3 py-2 font-semibold">
+                        <span
+                          className={
+                            d.direction === "LONG" ? "text-emerald-400" : "text-rose-400"
+                          }
+                        >
+                          {sideLabel}
+                        </span>
+                      </td>
+                      <td className="px-3 py-2 text-zinc-300">
+                        {new Date(d.triggerCandleTime).toISOString().slice(0, 16).replace("T", " ")}Z
+                      </td>
+                      <td className="px-3 py-2 text-zinc-200">{d.intendedEntry.toFixed(2)}</td>
+                      <td className="px-3 py-2 text-rose-300">{d.stopLoss.toFixed(2)}</td>
+                      <td className="px-3 py-2 text-emerald-300">{d.takeProfit.toFixed(2)}</td>
+                      <td className="px-3 py-2 font-sans text-[11px] text-zinc-300">
+                        {d.playbookId ?? d.setupArchetype ?? d.mode}
+                      </td>
+                      <td className="px-3 py-2 text-zinc-300">
+                        {d.setupGrade ?? "—"}
+                        {d.convictionScore !== undefined && d.convictionScore !== null
+                          ? ` (${d.convictionScore})`
+                          : ""}
+                      </td>
+                      <td className="px-3 py-2 font-sans text-[11px] text-cyan-300">
+                        {probText}
+                      </td>
+                      <td className="max-w-[240px] truncate px-3 py-2 font-sans text-[11px] text-zinc-400" title={expl}>
+                        {expl}
+                      </td>
+                      <td className="px-3 py-2 font-sans text-[11px]">
+                        {mc ? (
+                          <button
+                            type="button"
+                            onClick={() => setExpandedCtxId(isCtxOpen ? null : d.id)}
+                            className="rounded border border-sky-500/35 bg-sky-500/10 px-1.5 py-0.5 font-mono text-[10px] text-sky-200 hover:bg-sky-500/20"
+                          >
+                            {isCtxOpen ? "Hide" : mc.entryLocation.replace(/_/g, " ").slice(0, 14)}
+                          </button>
+                        ) : (
+                          <span className="text-zinc-600">—</span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2">
+                        <span
+                          className={
+                            resStatus === "WIN"
+                              ? "text-emerald-400"
+                              : resStatus === "LOSS"
+                                ? "text-rose-400"
+                                : "text-zinc-400"
+                          }
+                        >
+                          {resStatus}
+                        </span>
+                      </td>
+                      <td
+                        className={`px-3 py-2 text-right font-semibold ${
+                          netR === null || netR === undefined
+                            ? "text-zinc-500"
+                            : netR >= 0
+                              ? "text-emerald-400"
+                              : "text-rose-400"
+                        }`}
                       >
-                        {sideLabel}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2 text-zinc-300">
-                      {new Date(d.triggerCandleTime).toISOString().slice(0, 16).replace("T", " ")}Z
-                    </td>
-                    <td className="px-3 py-2 text-zinc-200">{d.intendedEntry.toFixed(2)}</td>
-                    <td className="px-3 py-2 text-rose-300">{d.stopLoss.toFixed(2)}</td>
-                    <td className="px-3 py-2 text-emerald-300">{d.takeProfit.toFixed(2)}</td>
-                    <td className="px-3 py-2 font-sans text-[11px] text-zinc-300">
-                      {d.playbookId ?? d.setupArchetype ?? d.mode}
-                    </td>
-                    <td className="px-3 py-2 text-zinc-300">
-                      {d.setupGrade ?? "—"}
-                      {d.convictionScore !== undefined && d.convictionScore !== null
-                        ? ` (${d.convictionScore})`
-                        : ""}
-                    </td>
-                    <td className="px-3 py-2 font-sans text-[11px] text-cyan-300">
-                      {probText}
-                    </td>
-                    <td className="max-w-[260px] truncate px-3 py-2 font-sans text-[11px] text-zinc-400" title={expl}>
-                      {expl}
-                    </td>
-                    <td className="px-3 py-2">
-                      <span
-                        className={
-                          resStatus === "WIN"
-                            ? "text-emerald-400"
-                            : resStatus === "LOSS"
-                              ? "text-rose-400"
-                              : "text-zinc-400"
-                        }
-                      >
-                        {resStatus}
-                      </span>
-                    </td>
-                    <td
-                      className={`px-3 py-2 text-right font-semibold ${
-                        netR === null || netR === undefined
-                          ? "text-zinc-500"
-                          : netR >= 0
-                            ? "text-emerald-400"
-                            : "text-rose-400"
-                      }`}
-                    >
-                      {netR === null || netR === undefined
-                        ? "—"
-                        : `${netR >= 0 ? "+" : ""}${netR.toFixed(2)}R`}
-                    </td>
-                  </tr>
+                        {netR === null || netR === undefined
+                          ? "—"
+                          : `${netR >= 0 ? "+" : ""}${netR.toFixed(2)}R`}
+                      </td>
+                    </tr>
+                    {mc && isCtxOpen && (
+                      <tr className="bg-sky-950/15">
+                        <td colSpan={12} className="px-4 py-2.5 font-sans text-[11px] text-zinc-300">
+                          <div className="mb-1 text-[10px] font-semibold uppercase tracking-wide text-sky-400">
+                            Experimental Shadow Market Context — Informational Only
+                          </div>
+                          <p className="mb-1.5 text-zinc-200">{mc.explanation}</p>
+                          <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[10px] text-zinc-400">
+                            <span>4H: {mc.htfStructure.direction}</span>
+                            <span>1H: {mc.h1Structure.direction}</span>
+                            <span>15M: {mc.marketCondition.replace(/_/g, " ")}</span>
+                            <span>5M: {mc.m5Reaction.reactionStrength.replace(/_/g, " ")}</span>
+                            <span>Liquidity: {mc.liquidityStatus.replace(/_/g, " ")}</span>
+                            <span>
+                              Invalidation: {mc.structuralInvalidation !== null ? mc.structuralInvalidation.toFixed(2) : "—"}
+                            </span>
+                            <span>
+                              Opposing: {mc.availableTradingSpaceR !== null ? `${mc.availableTradingSpaceR.toFixed(2)}R` : "—"}
+                            </span>
+                            {mc.correctedSpaceStatus && (
+                              <span className="text-sky-300">
+                                Corrected Space:{" "}
+                                {mc.correctedSpaceStatus === "MAPPED" &&
+                                typeof mc.correctedAvailableSpaceR === "number"
+                                  ? `${mc.correctedAvailableSpaceR.toFixed(2)}R (${mc.correctedNearestTarget?.kind ?? "LVL"})`
+                                  : "UNMAPPED"}
+                              </span>
+                            )}
+                            <span>Cost/R: {(mc.costToRiskRatio * 100).toFixed(1)}%</span>
+                          </div>
+                          {mc.warnings.length > 0 && (
+                            <div className="mt-1 font-mono text-[10px] text-amber-300">
+                              Shadow Warnings: {mc.warnings.map((w) => w.replace(/_/g, " ")).join(" • ")}
+                            </div>
+                          )}
+                          {d.v7Metadata && (
+                            <div className="mt-2 border-t border-violet-500/25 pt-1.5 text-[10px] text-violet-200">
+                              <span className="font-semibold uppercase">
+                                {d.v7Metadata.experimentalStatus} • V7 {d.v7Metadata.setupId} ({d.v7Metadata.setupName})
+                              </span>
+                              <div className="mt-0.5 text-zinc-300">
+                                Level: {d.v7Metadata.structuralLevelKind} {d.v7Metadata.structuralLevelPrice.toFixed(2)} ({d.v7Metadata.structuralLevelLifecycle}) • Entry: {d.v7Metadata.entryReason} • Confirm: {d.v7Metadata.confirmationReason} • Invalidation: {d.v7Metadata.invalidationPrice.toFixed(2)}
+                              </div>
+                            </div>
+                          )}
+                        </td>
+                      </tr>
+                    )}
+                  </Fragment>
                 );
               })
             )}

@@ -1,0 +1,180 @@
+{
+  "phase": "PHASE_08_PRICE_ACTION_STRATEGY_AND_ENTRY_PRECISION",
+  "frozenAtIso": "2026-12-31T09:28:00.000Z",
+  "strategyId": "V7_PRICE_ACTION_PRECISION",
+  "instrument": "XAUUSD",
+  "tradingMode": "SCALP",
+  "status": "EXPERIMENTAL_PAPER",
+  "defaultEnabled": false,
+  "productionMutationsAllowed": false,
+  "singleCycleAntiLoop": true,
+  "noParameterSweeps": true,
+  "noSlTpBeTrailingOptimization": true,
+  "noNewIndicators": true,
+  "costFilter11PctActivated": false,
+  "dataset": {
+    "path": "data/phase02b-candles.sqlite",
+    "table": "candles_cache",
+    "sizeBytes": 68579328,
+    "instrument": "XAUUSD",
+    "candleCount": 939369,
+    "minTimeMs": 1701907200000,
+    "minTimeIso": "2023-12-07T00:00:00.000Z",
+    "maxTimeMs": 1798588740000,
+    "maxTimeIso": "2026-12-29T23:59:00.000Z",
+    "monthCount": 32,
+    "canonicalSha256": "ffad092fb3977f9550c53d9445c628220d6c5cced093584da285101438cc574c",
+    "note": "Identical frozen archive from Phase 07. Differs from Phase 06 in 4 months (2024-10, 2025-01, 2025-02, 2026-10); fresh same-dataset BEFORE baselines are run in Phase 08 for B0, C1, and C2."
+  },
+  "windows": [
+    {
+      "id": "2024",
+      "startIso": "2024-01-01T00:00:00.000Z",
+      "endIso": "2024-12-31T23:59:59.999Z",
+      "warmupDays": 24,
+      "previouslyInspected": true
+    },
+    {
+      "id": "2025_H1",
+      "startIso": "2025-01-01T00:00:00.000Z",
+      "endIso": "2025-06-30T23:59:59.999Z",
+      "warmupDays": 24,
+      "previouslyInspected": true
+    },
+    {
+      "id": "2026",
+      "startIso": "2026-01-01T00:00:00.000Z",
+      "endIso": "2026-12-29T23:59:59.999Z",
+      "warmupDays": 24,
+      "previouslyInspected": true
+    }
+  ],
+  "freshForwardReserve": "Strictly after 2026-12-30T00:00:00.000Z (reserved for Phase 10; NOT accessed)",
+  "costPresets": {
+    "RAW_ECN": { "roundTripUsd": 0.25, "role": "SECONDARY_BEST_CASE" },
+    "MODERATE_LIVE": { "roundTripUsd": 0.40, "role": "PRIMARY" },
+    "FINAGE_STRESS": { "roundTripUsd": 0.57, "role": "STRESS_TEST" }
+  },
+  "riskAndExecutionPreserved": {
+    "entryExecution": "MARKET_NEXT_OPEN",
+    "riskPctPerTrade": 0.25,
+    "maxDailyTrades": 4,
+    "dailyMaxLossR": -1.5,
+    "maxConsecutiveLosses": 3,
+    "postLossCooldownMinutes": 20,
+    "postWinCooldownMinutes": 10,
+    "slBeforeTpSameBar": true,
+    "adverseGapExecution": true,
+    "dstRolloverFlatEt": "16:30 ET daily / 15:30 ET Friday",
+    "sessionGate": "XAUUSD active UTC hours 06:30-17:30 UTC (excluding CME/weekend closed, DST-exact 08:25-08:45 ET macro guard, Friday cutoff 15:30 ET / rollover 16:30 ET)",
+    "targetRMultipleComparable": 1.25,
+    "minNetRR": 1.05,
+    "stopBounds": {
+      "minStopAtr15m": 0.35,
+      "maxStopAtr15m": 2.40,
+      "slBufferAtr5m": 0.15
+    }
+  },
+  "researchObjectives": {
+    "minDesiredWinRatePct": 60.0,
+    "preferredWinRatePct": 65.0,
+    "dailyQualityOpportunitiesRange": [3, 5],
+    "minProfitFactor": 1.50,
+    "positiveNetExpectancy": true,
+    "maxEquityDrawdownPct": 10.0,
+    "riskPerTradePct": 0.25,
+    "note": "Targets are evaluation criteria only; never manufactured or forced."
+  },
+  "correctedOpposingTargetSpace": {
+    "preserveOriginalPhase07Field": true,
+    "enforceRejectionInPhase08": false,
+    "dedupToleranceAtr15m": 0.20,
+    "exclusions": [
+      "Trigger level by exact id",
+      "Any level within dedupTolerance (0.20 * atr15m) of trigger level price",
+      "Any level whose lifecycle is INVALIDATED or CONSUMED",
+      "Same-side duplicate representations of the same zone",
+      "Levels behind or at entry (LONG requires price > entry + dedupTol; SHORT requires price < entry - dedupTol)"
+    ],
+    "roleMatching": {
+      "LONG": "Valid opposing RESISTANCE or unfilled high-side levels (PWH/PDH/H4_SWING_HIGH/H1_SWING_HIGH/LONDON_HIGH/ASIA_HIGH/EQH/CONSOL_HIGH/BROKEN_SUP_AS_RES) strictly above entry + dedupTol",
+      "SHORT": "Valid opposing SUPPORT or unfilled low-side levels (PWL/PDL/H4_SWING_LOW/H1_SWING_LOW/LONDON_LOW/ASIA_LOW/EQL/CONSOL_LOW/BROKEN_RES_AS_SUP) strictly below entry - dedupTol"
+    },
+    "unmappedBehavior": "Return correctedNearestTarget: null, correctedAvailableSpaceR: null, correctedSpaceStatus: 'UNMAPPED' (no fallback to legacy magnet distance)"
+  },
+  "setups": {
+    "S1_TESTED_LEVEL_TREND_PULLBACK": {
+      "includedInV7": true,
+      "playbookId": "V7_TESTED_PULLBACK",
+      "anchor": "Pre-existing confirmed S/R or broken S/R flip level from MarketContextShadowTracker snapped BEFORE ingesting the trigger 1m bar",
+      "allowedLevelKinds": ["PWH", "PWL", "PDH", "PDL", "H4_SWING_HIGH", "H4_SWING_LOW", "H1_SWING_HIGH", "H1_SWING_LOW", "LONDON_HIGH", "LONDON_LOW", "ASIA_HIGH", "ASIA_LOW", "EQH", "EQL", "BROKEN_RES_AS_SUP", "BROKEN_SUP_AS_RES"],
+      "priorInteractionRule": "independentTests >= 1 AND lifecycle === 'TESTED' (or 'RETESTED' for flip levels) recorded strictly BEFORE the current pullback/trigger bar close; trigger candle NEVER self-qualifies TESTED status",
+      "htfDirectionRule": "Closed 1H swing structure direction must be BULLISH for LONG or BEARISH for SHORT (4H alignment/conflict recorded independently as metadata, not hard-blocked)",
+      "impulseRule": "1H latest alternating swing move must confirm directional structure (HH+HL for LONG, LH+LL for SHORT); NOT EMA20 alone and NOT Phase 07 HEALTHY_PULLBACK label",
+      "pullbackRule": "At least one closed 15M bar in the last 6 bars entered the level zone (touch within 0.35 * atr15m of level price) without closing decisively beyond invalidation (0.35 * atr15m past level); controlled pullback depth <= 0.85 of latest 1H impulse leg when available",
+      "trigger5mRule": "Closed 5M bar touches/retests zone (within 0.35 * atr15m), closes back on trend side of level price, exhibits rejection wick >= 0.25 of range OR directional body >= 0.45 of range, closes in favorable 45%+ of bar range (LONG >= 0.55, SHORT <= 0.45), AND recovers local 5M structural trigger (LONG: close > prior 5M high or prior 5M body high; SHORT: close < prior 5M low or prior 5M body low)",
+      "invalidationRule": "Cancelled if closed 5M breaks beyond level by > 0.35 * atr15m or 1H direction flips against setup before trigger",
+      "stopLossRule": "Structural invalidation extreme (min of trigger/prior 5M low and level zoneLow for LONG; max for SHORT) +/- 0.15 * atr5m buffer, validated against existing [0.35, 2.40] * atr15m bounds",
+      "targetRule": "Fixed comparable 1.25R Net-equivalent gross target (same reference as B0/C1 fixed 1.25R target; NO TP/SL optimization)",
+      "maxSetupLifetimeBars5m": 12,
+      "reentryRule": "Max 1 active/filled trade per (levelId, direction) per 6 closed 5M bars (30m) cooldown; no duplicate signal while same structural test sequence is active"
+    },
+    "S2_LIQUIDITY_SWEEP_FAILED_BREAKOUT": {
+      "includedInV7": true,
+      "playbookId": "V7_LIQUIDITY_SWEEP",
+      "anchor": "Pre-existing confirmed structural liquidity boundary snapped BEFORE ingesting the trigger 1m bar",
+      "allowedLevelKinds": ["PWH", "PWL", "PDH", "PDL", "H4_SWING_HIGH", "H4_SWING_LOW", "H1_SWING_HIGH", "H1_SWING_LOW", "LONDON_HIGH", "LONDON_LOW", "ASIA_HIGH", "ASIA_LOW", "EQH", "EQL", "CONSOL_HIGH", "CONSOL_LOW"],
+      "distinctionRules": {
+        "wickPenetrationOnly": "high > level + 0.05*atr5m (or low < level - 0.05*atr5m) while level not consumed; arms sweep candidate but NEVER triggers entry alone",
+        "acceptedBreakout": "2+ consecutive closed 5M bars beyond level +/- 0.10*atr5m — REJECTED as failed-breakout reversal",
+        "consumedLiquidity": "lifecycle === 'CONSUMED' (3 consecutive or 5 total closes beyond) — REJECTED",
+        "genuineReclaim": "Closed 5M bar closes strictly back inside level after penetration within max 4 closed 5M bars (20m) from initial sweep bar"
+      },
+      "trigger5mRule": "Closed reclaim bar (or next bar within 4-bar reclaim window) must close strictly back inside level, show rejection wick >= 0.30 of range (on sweep or reclaim bar) and favorable close location (LONG >= 0.55, SHORT <= 0.45), AND recover local 5M micro-structure (LONG: close > prior 5M midpoint/open recovery + bullish body; SHORT: close < prior 5M midpoint/open recovery + bearish body). Reject if accepted breakout occurred since sweep.",
+      "invalidationRule": "Invalidated if 2 consecutive 5M closes occur beyond level + 0.10*atr5m, or price exceeds sweep extreme by > 0.25*atr5m before reclaim, or 4-bar reclaim window expires",
+      "stopLossRule": "Beyond recorded sweepExtreme +/- 0.15 * atr5m buffer, validated against existing [0.35, 2.40] * atr15m bounds",
+      "targetRule": "Fixed comparable 1.25R target (same reference as B0/C1; NO TP/SL optimization)",
+      "maxSetupLifetimeBars5m": 4,
+      "reentryRule": "1 entry per (levelId, sweepBarTime) liquidity event; subsequent event requires new independent sweep separated by >= 6 closed 5M bars (30m) and level still unconsumed"
+    },
+    "S3_CONFIRMED_BREAKOUT_RETEST": {
+      "includedInV7": false,
+      "role": "RESEARCH_ONLY_SEPARATE_STREAM",
+      "playbookId": "V7_BREAKOUT_RETEST",
+      "anchor": "Pre-existing confirmed consolidation or major boundary snapped BEFORE ingesting the trigger 1m bar",
+      "allowedLevelKinds": ["PWH", "PWL", "PDH", "PDL", "H4_SWING_HIGH", "H4_SWING_LOW", "H1_SWING_HIGH", "H1_SWING_LOW", "LONDON_HIGH", "LONDON_LOW", "ASIA_HIGH", "ASIA_LOW", "CONSOL_HIGH", "CONSOL_LOW"],
+      "acceptedBreakoutRule": "Frozen Phase 07 definition: 2 consecutive closed 5M bars strictly beyond boundary +/- 0.10*atr5m (LONG above resistance, SHORT below support); breakout confirmation recorded at close of 2nd bar",
+      "retestSeparationRule": "Retest bar MUST satisfy retestBarTime > breakoutBarTime (breakout candle can NEVER retest itself); max 12 closed 5M bars (60m) post-breakout before setup expires",
+      "runawayRejectionRule": "If price moves > 2.20 * atr15m beyond boundary before retest arrives, mark expired as runaway move",
+      "retestAndHoldRule": "Closed 5M retest bar touches within 0.30 * atr5m of broken boundary (allowing wick penetration up to 0.25 * atr5m back inside), closes strictly on breakout side of boundary, and shows directional confirmation (LONG: bullish close >= 0.55 of range & close > prior 5M close; SHORT: bearish close <= 0.45 of range & close < prior 5M close)",
+      "invalidationRule": "Invalidated on 2 consecutive closes back inside former range beyond 0.10*atr5m or single close back inside beyond 0.35*atr5m",
+      "stopLossRule": "Beyond retest extreme / broken boundary invalidation +/- 0.15 * atr5m buffer, validated against existing [0.35, 2.40] * atr15m bounds",
+      "targetRule": "Fixed comparable 1.25R target (same reference as B0/C1; NO TP/SL optimization)",
+      "maxSetupLifetimeBars5m": 12,
+      "reentryRule": "1 entry per (levelId, direction, breakoutBarTime) breakout event; no duplicate retests on same breakout"
+    }
+  },
+  "v7CombinedArbitration": {
+    "components": ["S1_TESTED_LEVEL_TREND_PULLBACK", "S2_LIQUIDITY_SWEEP_FAILED_BREAKOUT"],
+    "excludedFromV7": ["S3_CONFIRMED_BREAKOUT_RETEST"],
+    "simultaneousPriority": "S2 > S1 when both fire on the same closed 5M bar (liquidity sweep reclaim has tighter structural invalidation and explicit event timestamp); deduplicate same-bar opposite directions by rejecting both if conflicted",
+    "portfolioOverlayWithC1": "C1 + V7 independent paper portfolio: chronological arbitration preserving existing 1 open position at a time, 0.25% risk per trade, max 4 daily trades, daily max loss -1.5R, 3-consecutive-loss tilt lock, and post-win/loss cooldowns. Same-bar tie-breaker: C1 > V7 (incumbent priority)."
+  },
+  "fixedEightWayComparison": [
+    "B0_V4_5_COMPOUNDER (fresh same-dataset BEFORE)",
+    "C1_SELECTIVE_LIQUIDITY (fresh same-dataset BEFORE)",
+    "S1_TESTED_LEVEL_TREND_PULLBACK",
+    "S2_LIQUIDITY_SWEEP_FAILED_BREAKOUT",
+    "S3_CONFIRMED_BREAKOUT_RETEST (research-only)",
+    "V7_PRICE_ACTION_PRECISION (S1 + S2)",
+    "C1_PLUS_V7_PAPER_PORTFOLIO",
+    "C2_BREAKOUT_RETEST_CONTINUATION (existing reference for S3)"
+  ],
+  "statisticalProtocol": {
+    "winRateDenominator": "wins / (wins + losses + breakevens) — BE included in denominator",
+    "ciMethod": "Wilson 95%",
+    "pairedComparison": "UTC day-block paired difference (netR/day and wins/day) vs C1 with bootstrap 95% CI (2000 resamples, deterministic seed 4208)",
+    "exDec2026Sensitivity": true,
+    "multipleTrialDisclosure": "Previously inspected 2024/2025_H1/2026 archive across Phases 01-07; Phase 08 evaluates 3 new fixed setups + 1 combination without tuning. Historical results are exploratory until validated on post-2026-12-30 forward data (Phase 10)."
+  }
+}

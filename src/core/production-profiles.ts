@@ -426,7 +426,29 @@ export function resolveScalpProfile(
     };
   }
 
+  if (scalpVariant === "V4_2_PRO_DESK") {
+    return {
+      key: `${instrument}:SCALP`,
+      instrument,
+      mode: "SCALP",
+      status: "EXPERIMENTAL_PAPER",
+      badgeLabel: "V4.2 PRO (EXP)",
+      holdoutVerified: false,
+      summary:
+        "V4.2 Pro Desk (Frozen C3b_GATES_DR88 preset): surgical setup gates + rollover/weekend safety + data-gap shield. Experimental paper profile; production default unchanged.",
+      overrides: {
+        ...OPT_IN_V44_PROFILES.C3B_GATES_DR88.overrides,
+        scalpModel: "V4_2_PRO_DESK",
+      },
+    };
+  }
+
   if (scalpVariant === "BTC_STRUCTURE_MOMENTUM") {
+    if (instrument !== "BTCUSD") {
+      throw new Error(
+        `Unsupported strategy/instrument combination: BTC_STRUCTURE_MOMENTUM is only supported for BTCUSD (received ${instrument}).`
+      );
+    }
     return {
       key: "BTCUSD:SCALP",
       instrument: "BTCUSD",
@@ -454,6 +476,27 @@ export function resolveScalpProfile(
       overrides: {
         ...OPT_IN_PHASE5_PROFILES.V6_ACCURACY_FIRST.overrides,
         scalpModel: "V6_ACCURACY_FIRST",
+      },
+    };
+  }
+
+  if (scalpVariant === "V7_PRICE_ACTION_PRECISION") {
+    if (instrument !== "XAUUSD") {
+      throw new Error(
+        `Unsupported strategy/instrument combination: V7_PRICE_ACTION_PRECISION is only supported for XAUUSD (received ${instrument}).`
+      );
+    }
+    return {
+      key: "XAUUSD:SCALP",
+      instrument: "XAUUSD",
+      mode: "SCALP",
+      status: "EXPERIMENTAL_PAPER",
+      badgeLabel: "V7 PRICE ACTION (EXP)",
+      holdoutVerified: false,
+      summary: OPT_IN_PHASE8_PROFILES.V7_PRICE_ACTION_PRECISION.description,
+      overrides: {
+        ...OPT_IN_PHASE8_PROFILES.V7_PRICE_ACTION_PRECISION.overrides,
+        scalpModel: "V7_PRICE_ACTION_PRECISION",
       },
     };
   }
@@ -494,7 +537,11 @@ export function resolveScalpProfile(
     return PRODUCTION_PROFILES[`${instrument}:SWING`];
   }
 
-  return PRODUCTION_PROFILES[`${instrument}:SCALP`];
+  if (scalpVariant === "V4_MULTI_PLAYBOOK_5M") {
+    return PRODUCTION_PROFILES[`${instrument}:SCALP`];
+  }
+
+  throw new Error(`Unsupported scalpVariant: ${String(scalpVariant)}`);
 }
 
 export function resolveActiveProfile(
@@ -839,6 +886,36 @@ export const OPT_IN_PHASE5_PROFILES: Record<
       entryTimingMode: "LEGACY",
       structuralStopMode: "LEGACY",
       reentryControlMode: "OFF",
+    },
+  },
+};
+
+/**
+ * Strictly opt-in Phase 08 independent experimental strategy profile (default DISABLED).
+ * Existing production & experimental profiles (B0, B7, C1, C2, C3, V6) remain completely untouched.
+ */
+export const OPT_IN_PHASE8_PROFILES: Record<
+  "V7_PRICE_ACTION_PRECISION",
+  {
+    label: string;
+    status: ProductionProfileStatus;
+    description: string;
+    overrides: StrategyExperimentConfig;
+  }
+> = {
+  V7_PRICE_ACTION_PRECISION: {
+    label: "V7 Price Action Precision [EXPERIMENTAL — Default Disabled]",
+    status: "EXPERIMENTAL_PAPER",
+    description:
+      "Phase 08 independent causal price-action strategy (XAUUSD SCALP only). Combines S1 (Tested-Level Trend Pullback) and S2 (Liquidity Sweep / Failed Breakout); S3 (Confirmed Breakout & Retest) is research-only and excluded. Strictly experimental and disabled by default.",
+    overrides: {
+      scalpModel: "V7_PRICE_ACTION_PRECISION",
+      enabledPlaybooks: ["V7_TESTED_PULLBACK", "V7_LIQUIDITY_SWEEP"],
+      entryModel: "MARKET_NEXT_OPEN",
+      minBarCompleteness: 0.75,
+      enablePsychologyGuards: true,
+      dstRolloverFlatEt: true,
+      maxDailyTrades: 4,
     },
   },
 };

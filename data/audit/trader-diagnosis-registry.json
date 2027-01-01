@@ -1,0 +1,84 @@
+{
+  "study": "TRADER_DIAGNOSIS_ZERO_COST_AND_EARLY_P1_TIMING",
+  "frozenAtIso": "2026-12-31T10:42:00.000Z",
+  "instrument": "XAUUSD",
+  "tradingMode": "SCALP",
+  "productionMutationsAllowed": false,
+  "actualDefaultsFound": {
+    "browserDefault": "V4_5_COMPOUNDER (B0) via src/components/DeskDashboard.tsx:358",
+    "apiDefaultWhenOmitted": "V4_MULTI_PLAYBOOK_5M via src/core/production-profiles.ts:557 (called from src/app/api/analyze/route.ts)"
+  },
+  "researchRoles": {
+    "primaryReference": "C1_SELECTIVE_LIQUIDITY (C1)",
+    "diagnosticControl": "V4_5_COMPOUNDER (B0)"
+  },
+  "dataset": {
+    "path": "data/phase02b-candles.sqlite",
+    "canonicalSha256": "ffad092fb3977f9550c53d9445c628220d6c5cced093584da285101438cc574c",
+    "eligibleUtcDays": 647,
+    "windows": [
+      { "id": "2024", "startIso": "2024-01-01", "endIso": "2024-12-31", "warmupDays": 24 },
+      { "id": "2025_H1", "startIso": "2025-01-01", "endIso": "2025-06-30", "warmupDays": 24 },
+      { "id": "2026", "startIso": "2026-01-01", "endIso": "2026-12-29", "warmupDays": 24 }
+    ],
+    "forwardReserveUntouched": "Strictly after 2026-12-30"
+  },
+  "zeroCostModel": {
+    "spread": 0,
+    "commissionPerUnit": 0,
+    "slippagePerSide": 0,
+    "feePctPerSide": 0,
+    "makerFeePctPerSide": 0,
+    "slippagePctPerSide": 0,
+    "tickSize": 0.01,
+    "costPreset": null,
+    "signalGateReferenceCostPreset": null,
+    "assertZeroEverywhere": true
+  },
+  "preservedExecutionRules": {
+    "targetNetRR": 1.25,
+    "structuralStopFormula": "P1: swing3Extreme +/- 0.40 * trigAtr; minStopDist = 0.75 * trigAtr; maxStopDist = 2.40 * trigAtr",
+    "entryExecution": "Next eligible 1m bar open strictly after trigger close",
+    "conflictResolution": "SL-before-TP on same 1m bar; adverse gaps fill at bar open; favorable gaps fill at TP",
+    "forcedExits": "DST-exact 16:30 ET daily rollover / Friday 15:30 ET weekend flat",
+    "sessionAndMacroGuard": "06:30-17:30 UTC; DST-exact 08:25-08:45 ET macro guard",
+    "portfolioLimits": {
+      "maxOpenPositions": 1,
+      "maxDailyTrades": 4,
+      "dailyLossLockR": -1.5,
+      "consecLossTiltLock": 3,
+      "postLossCooldownMinutes": 20,
+      "postWinCooldownMinutes": 10
+    }
+  },
+  "arms": {
+    "A_C1_ZERO_COST": "Unchanged C1_SELECTIVE_LIQUIDITY under strict zero-cost OHLC.",
+    "B_C1_EARLY_P1_1M": {
+      "description": "Identical to Arm A except ONLY P1 (TREND_VALUE_PULLBACK) entry timing may trigger early inside each 5m bucket from closed 1m rejection + confirmation.",
+      "anchorSource": "Completed 5m/15m bars strictly BEFORE the 5m bucket opens (trigEma20, trigEma50, trigAtr, executionRegime TREND_BULL/TREND_BEAR).",
+      "buyRule": "First pair (i < j) of closed 1m bars inside the 5m bucket where bar[i].low <= anchor && bar[i].close > anchor, and bar[j].close > bar[i].high.",
+      "sellRule": "Mirror: first pair (i < j) where bar[i].high >= anchor && bar[i].close < anchor, and bar[j].close < bar[i].low.",
+      "entryPrice": "Next available eligible 1m bar open strictly after bar[j] closes (within 15m stale window).",
+      "stopLoss": "Existing P1 structural formula using known extremes from last 2 completed pre-bucket 5m bars and closed 1m bars [bucketStart..j], padded by 0.40 * trigAtr, enforcing [0.75, 2.40] * trigAtr.",
+      "target": "Unchanged 1.25R zero-cost target rule (with existing front-run/hard-wall logic).",
+      "deduplication": "If early P1 fires and is approved/submitted in a 5m bucket, suppress normal 5m-close P1 for that same 5m bucket. Early trades remain even if no later 5m confirmation occurs.",
+      "fallthrough": "If no early P1 fills/approves in the bucket, keep normal 5m-close C1 unchanged.",
+      "noNewFilters": true,
+      "noParameterSweeps": true
+    }
+  },
+  "statisticalProtocol": {
+    "winRateDefinition": "positive gross trades (netR > 0) / all closed trades including flats",
+    "fullTpRateDefinition": "trades closed with exitReason === 'TP' / all closed trades",
+    "pairedBootstrap": "UTC day-block paired bootstrap (Arm B minus Arm A), 2,000 resamples, seed 4211",
+    "targets": {
+      "winRatePct": 60.0,
+      "dailyQualityOpportunities": [3, 5]
+    },
+    "decisionRules": {
+      "rejectIfAnyDeclines": ["uniqueApprovals", "fills", "winRate", "fullTpRate"],
+      "reliableImprovementRequires": "Both winRate diff and fullTpRate diff have strictly positive 95% lower CI bounds",
+      "otherwise": "INCONCLUSIVE or NO_IMPROVEMENT"
+    }
+  }
+}

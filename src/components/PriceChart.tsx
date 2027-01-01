@@ -54,6 +54,7 @@ interface PriceChartProps {
   candles: Candle[];
   emaSeries?: ChartEmaSeries | null;
   showEmas?: boolean;
+  showStructureOverlay?: boolean;
   timeframe: Timeframe;
   resetKey: string;
   magnets: MagnetLevel[];
@@ -273,6 +274,7 @@ export function PriceChart({
   candles,
   emaSeries,
   showEmas = true,
+  showStructureOverlay = false,
   timeframe,
   resetKey,
   magnets,
@@ -569,6 +571,45 @@ export function PriceChart({
           title: `TARGET (${selectedDossier.netRR}R)`,
         })
       );
+      if (showStructureOverlay && selectedDossier.marketContext) {
+        const mc = selectedDossier.marketContext;
+        if (mc.nearestSupport) {
+          priceLinesRef.current.push(
+            series.createPriceLine({
+              price: mc.nearestSupport.price,
+              color: "#22d3ee",
+              lineWidth: 1,
+              lineStyle: LineStyle.SparseDotted,
+              axisLabelVisible: true,
+              title: `SUP ${mc.nearestSupport.kind} (${mc.nearestSupport.lifecycle})`,
+            })
+          );
+        }
+        if (mc.nearestResistance) {
+          priceLinesRef.current.push(
+            series.createPriceLine({
+              price: mc.nearestResistance.price,
+              color: "#f472b6",
+              lineWidth: 1,
+              lineStyle: LineStyle.SparseDotted,
+              axisLabelVisible: true,
+              title: `RES ${mc.nearestResistance.kind} (${mc.nearestResistance.lifecycle})`,
+            })
+          );
+        }
+        if (mc.structuralInvalidation !== null) {
+          priceLinesRef.current.push(
+            series.createPriceLine({
+              price: mc.structuralInvalidation,
+              color: "#a78bfa",
+              lineWidth: 1,
+              lineStyle: LineStyle.LargeDashed,
+              axisLabelVisible: true,
+              title: "HTF INVAL (EXP)",
+            })
+          );
+        }
+      }
     }
 
     latestPropsRef.current = {
@@ -623,6 +664,7 @@ export function PriceChart({
     candles,
     emaSeries,
     showEmas,
+    showStructureOverlay,
     timeframe,
     resetKey,
     magnets,

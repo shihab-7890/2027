@@ -81,6 +81,12 @@ export function resolveEffectiveMinNetRR(
   if (overrides?.scalpModel === "V4_MULTI_PLAYBOOK_15M") {
     return 1.05;
   }
+  if (overrides?.scalpModel === "BREAKOUT_RETEST_CONTINUATION") {
+    return 1.05;
+  }
+  if (overrides?.scalpModel === "BTC_STRUCTURE_MOMENTUM") {
+    return 1.15;
+  }
   if (mode === "SCALP") {
     if (overrides?.scalpModel === "REVERSAL_TIGHT_15R") {
       return 1.4;

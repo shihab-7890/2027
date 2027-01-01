@@ -50,6 +50,9 @@ import {
 import type { CausalRegimeClassification } from "./regime";
 import { evaluateNewsBlackoutWindow } from "./news-blackout";
 import { SessionVwapTracker, type SessionVwapSnapshot } from "./vwap";
+import { BreakoutRetestEngine, type BreakoutSignalCandidate } from "./breakout-retest";
+import { BtcStructureMomentumEngine, type BtcSignalCandidate } from "./btc-structure-momentum";
+import { V7PriceActionEngine } from "./v7-price-action";
 import {
   DEFAULT_COSTS,
   MODE_PROFILES,
@@ -62,11 +65,21 @@ import {
   type MarketBias,
   type PendingSweep,
   type RegimeStatus,
+  type ScalpModel,
   type StrategyExperimentConfig,
   type Timeframe,
   type TradeDossier,
   type TradingMode,
 } from "./types";
+
+const KNOWN_LEGACY_SCALP_MODELS = new Set<string>([
+  "EXTERNAL_SWEEP_V1",
+  "HIGH_WR_15M_PULLBACK",
+  "HIGH_WR_15M_DUAL",
+  "HYBRID_DUAL_SCALP",
+  "TREND_PULLBACK_FVG",
+  "REVERSAL_TIGHT_15R",
+]);
 
 export interface EngineOptions {
   instrument: Instrument;
@@ -112,6 +125,16 @@ export class StrategyEngine {
   private readonly vwapTracker = new SessionVwapTracker(0);
   private lastVwapSnap: SessionVwapSnapshot | null = null;
   private readonly v5PoiTracker = new V5PoiTracker();
+  private readonly isV4Engine: boolean;
+  private readonly isV41Engine: boolean;
+  private readonly isV5Engine: boolean;
+  private readonly isC2Engine: boolean;
+  private readonly isC3Engine: boolean;
+  private readonly isV7Engine: boolean;
+  private readonly executedStrategyId: string;
+  private readonly breakoutRetestEngine: BreakoutRetestEngine | null;
+  private readonly btcMomentumEngine: BtcStructureMomentumEngine | null;
+  private readonly v7Engine: V7PriceActionEngine | null;
   private currentDayKey: number | null = null;
   private currentDayHigh: number | null = null;
   private currentDayLow: number | null = null;
@@ -153,6 +176,46 @@ export class StrategyEngine {
     const isV4 = isV4MultiPlaybookModel(scalpModel);
     const isV41 = isV41Model(scalpModel);
     const isV5 = isV5MicroModel(scalpModel);
+    const isC2 = scalpModel === "BREAKOUT_RETEST_CONTINUATION";
+    const isC3 = scalpModel === "BTC_STRUCTURE_MOMENTUM";
+    const isV7 = scalpModel === "V7_PRICE_ACTION_PRECISION";
+
+    if (
+      scalpModel !== undefined &&
+      !isV4 &&
+      !isV41 &&
+      !isV5 &&
+      !isC2 &&
+      !isC3 &&
+      !isV7 &&
+      !KNOWN_LEGACY_SCALP_MODELS.has(scalpModel)
+    ) {
+      throw new Error(`Unsupported scalpModel: ${String(scalpModel)}`);
+    }
+    if (isC3 && options.instrument !== "BTCUSD") {
+      throw new Error(
+        `Unsupported strategy/instrument combination: BTC_STRUCTURE_MOMENTUM is only supported for BTCUSD (received ${options.instrument}).`
+      );
+    }
+    if (isV7 && options.instrument !== "XAUUSD") {
+      throw new Error(
+        `Unsupported strategy/instrument combination: V7_PRICE_ACTION_PRECISION is only supported for XAUUSD (received ${options.instrument}).`
+      );
+    }
+
+    this.isV4Engine = isV4;
+    this.isV41Engine = isV41;
+    this.isV5Engine = isV5;
+    this.isC2Engine = isC2;
+    this.isC3Engine = isC3;
+    this.isV7Engine = isV7;
+    this.executedStrategyId =
+      options.mode === "SCALP"
+        ? scalpModel ?? "EXTERNAL_SWEEP_V1"
+        : isV4
+          ? scalpModel!
+          : "EXTERNAL_SWEEP_V1";
+
     this.psychTracker = new DeskPsychologyTracker(
       isV5
         ? getV5PsychologyConfig(options.strategyOverrides?.psychologyConfig, options.strategyOverrides)
@@ -183,6 +246,117 @@ export class StrategyEngine {
     this.riskPctOverride = options.riskPctOverride;
     this.onCandidateResolved = options.onCandidateResolved;
     this.usdImpulseLookup = options.usdImpulseLookup;
+
+    const gateCostPreset =
+      options.strategyOverrides?.signalGateReferenceCostPreset ??
+      options.strategyOverrides?.costPreset;
+    this.breakoutRetestEngine = isC2
+      ? new BreakoutRetestEngine({
+          instrument: options.instrument,
+          costModel: this.costs,
+          gateCostPreset,
+          minBarCompleteness: options.strategyOverrides?.minBarCompleteness,
+        })
+      : null;
+    this.btcMomentumEngine = isC3
+      ? new BtcStructureMomentumEngine({
+          costModel: this.costs,
+          gateCostPreset,
+          venue: "PERP",
+          minBarCompleteness: options.strategyOverrides?.minBarCompleteness,
+        })
+      : null;
+    this.v7Engine = isV7
+      ? new V7PriceActionEngine({
+          costModel: this.costs,
+          gateCostPreset,
+          minBarCompleteness: options.strategyOverrides?.minBarCompleteness,
+        })
+      : null;
+  }
+
+  getExecutedStrategyId(): string {
+    return this.executedStrategyId;
+  }
+
+  private buildC2Dossier(sig: BreakoutSignalCandidate): TradeDossier {
+    const profile = MODE_PROFILES[this.mode];
+    const riskPct = this.riskPctOverride ?? profile.riskPct;
+    return {
+      id: sig.id,
+      createdAt: sig.signalTimeMs,
+      instrument: sig.instrument,
+      mode: this.mode,
+      direction: sig.direction,
+      setupTimeframe: "15m",
+      triggerTimeframe: "5m",
+      magnetSwept: sig.boundaryKind,
+      magnetPrice: sig.boundaryPrice,
+      htfBias: sig.direction === "LONG" ? "BULLISH_DRAW" : "BEARISH_DRAW",
+      session: sig.session,
+      atrRatio: 1,
+      intendedEntry: sig.intendedEntry,
+      stopLoss: sig.stopLoss,
+      takeProfit: sig.takeProfit,
+      targetLabel: sig.targetLabel,
+      liveSpread: this.costs.spread,
+      estimatedRoundTripCost: sig.estimatedRoundTripCost,
+      grossRR: sig.grossRR,
+      netRR: sig.netRR,
+      riskPct,
+      triggerCandleTime: sig.signalTimeMs,
+      notes: [sig.breakoutEvidence, sig.retestEvidence],
+      decision: "PENDING",
+      outcome: "OPEN",
+      entryType: "MARKET",
+      setupArchetype: "BREAKOUT_RETEST_CONTINUATION",
+      playbookId: "BREAKOUT_RETEST_CONTINUATION",
+      executionRegime: sig.direction === "LONG" ? "TREND_BULL" : "TREND_BEAR",
+      setupGrade: "A",
+      convictionScore: 76,
+      deskRecommendation: "HUMAN_REVIEW",
+      phase4Explanation: sig.phase4Explanation,
+    };
+  }
+
+  private buildC3Dossier(sig: BtcSignalCandidate): TradeDossier {
+    const profile = MODE_PROFILES[this.mode];
+    const riskPct = this.riskPctOverride ?? profile.riskPct;
+    return {
+      id: sig.id,
+      createdAt: sig.signalTimeMs,
+      instrument: "BTCUSD",
+      mode: this.mode,
+      direction: sig.direction,
+      setupTimeframe: "15m",
+      triggerTimeframe: "5m",
+      magnetSwept: sig.m15Setup,
+      magnetPrice: sig.m15KeyLevel,
+      htfBias: sig.direction === "LONG" ? "BULLISH_DRAW" : "BEARISH_DRAW",
+      session: sig.isWeekendUtc ? "OFF_HOURS" : "NY_OPEN_OVERLAP",
+      atrRatio: 1,
+      intendedEntry: sig.intendedEntry,
+      stopLoss: sig.stopLoss,
+      takeProfit: sig.takeProfit,
+      targetLabel: sig.targetLabel,
+      liveSpread: this.costs.spread,
+      estimatedRoundTripCost: sig.estimatedRoundTripCost,
+      grossRR: sig.grossRR,
+      netRR: sig.netRR,
+      riskPct,
+      triggerCandleTime: sig.signalTimeMs,
+      notes: [sig.phase4Explanation.breakoutOrMomentumEvidence],
+      decision: "PENDING",
+      outcome: "OPEN",
+      entryType: "MARKET",
+      setupArchetype: "BTC_STRUCTURE_MOMENTUM",
+      playbookId: "BTC_STRUCTURE_MOMENTUM",
+      executionRegime: sig.direction === "LONG" ? "TREND_BULL" : "TREND_BEAR",
+      setupGrade: "A",
+      convictionScore: 76,
+      deskRecommendation: "HUMAN_REVIEW",
+      phase4Explanation: sig.phase4Explanation,
+    };
   }
 
   getCandles(tf: Timeframe): readonly Candle[] {
@@ -342,7 +516,10 @@ export class StrategyEngine {
     }
 
     const { closed } = this.aggregator.ingest1m(bar);
-    this.lastVwapSnap = this.vwapTracker.ingest1m(bar);
+    // Safe simplification: lastVwapSnap is exclusively consumed by V4.1 and V5 1m engines.
+    if (this.isV41Engine || this.isV5Engine) {
+      this.lastVwapSnap = this.vwapTracker.ingest1m(bar);
+    }
     const baseProfile = MODE_PROFILES[this.mode];
     const profile =
       this.riskPctOverride !== undefined
@@ -360,13 +537,147 @@ export class StrategyEngine {
       this.magnets.onDailyClose(closed["1d"]);
     }
 
+    // Experimental V7: Price Action Precision (S1 + S2; strictly isolated)
+    if (this.isV7Engine && this.v7Engine) {
+      const res = this.v7Engine.ingest1m(bar);
+      if (res.v7) {
+        const sig = res.v7;
+        const dossier = this.v7Engine.toTradeDossier(sig, profile.riskPct);
+        this.lastBias = dossier.htfBias;
+        this.lastRegime = {
+          allowed: true,
+          reason: `V7_${sig.setupId}_ACTIVE`,
+          session: sig.session,
+          atr: sig.atr15m,
+          atrRatio: 1,
+          inNewsBlackout: false,
+        };
+        this.onCandidateResolved?.({
+          id: sig.id,
+          instrument: "XAUUSD",
+          mode: this.mode,
+          direction: sig.direction,
+          magnetKind: sig.structuralLevelKind,
+          magnetPrice: sig.structuralLevelPrice,
+          sweepExtreme: sig.invalidationPrice,
+          shiftLevel: sig.structuralLevelPrice,
+          armedAt: sig.sweepOrBreakoutBarTimeMs ?? sig.signalTimeMs,
+          resolvedAt: sig.signalTimeMs,
+          status: "CONFIRMED_SIGNAL",
+          reasonDetail: `${sig.entryReason} | ${sig.confirmationReason}`,
+          session: sig.session,
+          htfBias: dossier.htfBias,
+          atrRatio: 1,
+          slotsElapsed: 0,
+          playbookId: sig.playbookId,
+          dossierId: dossier.id,
+        });
+        return dossier;
+      }
+      return null;
+    }
+
+    // Experimental C2: Breakout & Retest Continuation (direct parity with BreakoutRetestEngine)
+    if (this.isC2Engine && this.breakoutRetestEngine) {
+      if (closed["15m"]) {
+        this.breakoutRetestEngine.onClosed15m(
+          this.aggregator.getCandles("15m"),
+          this.aggregator.getCandles("1h")
+        );
+      }
+      if (closed["5m"]) {
+        const sig = this.breakoutRetestEngine.onClosed5m(
+          this.aggregator.getCandles("5m"),
+          this.aggregator.getCandles("15m")
+        );
+        if (sig) {
+          const dossier = this.buildC2Dossier(sig);
+          this.lastBias = dossier.htfBias;
+          this.lastRegime = {
+            allowed: true,
+            reason: "C2_BREAKOUT_RETEST_ACTIVE",
+            session: sig.session,
+            atr: sig.frozenSetupAtr,
+            atrRatio: 1,
+            inNewsBlackout: false,
+          };
+          this.onCandidateResolved?.({
+            id: sig.id,
+            instrument: sig.instrument,
+            mode: this.mode,
+            direction: sig.direction,
+            magnetKind: sig.boundaryKind,
+            magnetPrice: sig.boundaryPrice,
+            sweepExtreme: sig.retestExtreme,
+            shiftLevel: sig.boundaryPrice,
+            armedAt: sig.breakoutBarTime,
+            resolvedAt: sig.signalTimeMs,
+            status: "CONFIRMED_SIGNAL",
+            reasonDetail: `${sig.breakoutEvidence} | ${sig.retestEvidence}`,
+            session: sig.session,
+            htfBias: dossier.htfBias,
+            atrRatio: 1,
+            slotsElapsed: 0,
+            dossierId: dossier.id,
+          });
+          return dossier;
+        }
+      }
+      return null;
+    }
+
+    // Experimental C3: BTC Structure Momentum (direct parity with BtcStructureMomentumEngine)
+    if (this.isC3Engine && this.btcMomentumEngine) {
+      if (closed["5m"]) {
+        const sig = this.btcMomentumEngine.evaluateOnClosed5m({
+          h4Candles: this.aggregator.getCandles("4h"),
+          h1Candles: this.aggregator.getCandles("1h"),
+          m15Candles: this.aggregator.getCandles("15m"),
+          m5Candles: this.aggregator.getCandles("5m"),
+        });
+        if (sig) {
+          const dossier = this.buildC3Dossier(sig);
+          this.lastBias = dossier.htfBias;
+          this.lastRegime = {
+            allowed: true,
+            reason: "C3_BTC_MOMENTUM_ACTIVE",
+            session: dossier.session,
+            atr: null,
+            atrRatio: 1,
+            inNewsBlackout: false,
+          };
+          this.onCandidateResolved?.({
+            id: sig.id,
+            instrument: "BTCUSD",
+            mode: this.mode,
+            direction: sig.direction,
+            magnetKind: sig.m15Setup,
+            magnetPrice: sig.m15KeyLevel,
+            sweepExtreme: sig.m15KeyLevel,
+            shiftLevel: sig.m15KeyLevel,
+            armedAt: sig.signalTimeMs,
+            resolvedAt: sig.signalTimeMs,
+            status: "CONFIRMED_SIGNAL",
+            reasonDetail: sig.phase4Explanation.breakoutOrMomentumEvidence,
+            session: dossier.session,
+            htfBias: dossier.htfBias,
+            atrRatio: 1,
+            slotsElapsed: 0,
+            dossierId: dossier.id,
+          });
+          return dossier;
+        }
+      }
+      return null;
+    }
+
     const rawScalpModel = this.strategyOverrides?.scalpModel;
-    const isV4 = isV4MultiPlaybookModel(rawScalpModel);
-    const isV41 = isV41Model(rawScalpModel);
-    const isV5 = isV5MicroModel(rawScalpModel);
+    const isV4 = this.isV4Engine;
+    const isV41 = this.isV41Engine;
+    const isV5 = this.isV5Engine;
     const scalpModel =
       this.mode === "SCALP"
-        ? rawScalpModel ?? "EXTERNAL_SWEEP_V1"
+        ? (rawScalpModel as ScalpModel | undefined) ?? "EXTERNAL_SWEEP_V1"
         : isV4
           ? rawScalpModel!
           : "EXTERNAL_SWEEP_V1";

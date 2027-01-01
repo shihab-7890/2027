@@ -1,0 +1,280 @@
+{
+  "generatedAtIso": "2026-12-31T12:58:08.782Z",
+  "strategyConfig": {
+    "browserDefault": "V4_5_COMPOUNDER (DeskDashboard.tsx:358)",
+    "apiDefaultWhenOmitted": "V4_MULTI_PLAYBOOK_5M (production-profiles.ts:557)",
+    "primaryResearchStrategy": "V4_5_COMPOUNDER (zero-cost canonical)",
+    "overridesUsed": {
+      "scalpModel": "V4_5_COMPOUNDER",
+      "enabledPlaybooks": [
+        "TREND_VALUE_PULLBACK",
+        "RANGE_SWEEP_REVERSION"
+      ],
+      "entryModel": "MARKET_NEXT_OPEN",
+      "targetNetRR": 1.25,
+      "minBarCompleteness": 0.8,
+      "softOpposingMagnetHandling": true,
+      "enablePsychologyGuards": true,
+      "allowMagnetFrontRun": true,
+      "fridayCutoffUtcHour": 17,
+      "hardOpposingWallDistNetR": 0.25,
+      "autoApprovePolicy": "AUTO_A_PLUS_PLUS_HIGH_ATR",
+      "dstRolloverFlatEt": true,
+      "useEntryDayKeyRisk": true,
+      "mtdSoftLadder": true,
+      "allowHighAtrExpansion": true,
+      "highVolAtrRiskMult": 0.75
+    },
+    "browserEnableMacroNewsBlackoutNote": "DeskDashboard UI sends enableMacroNewsBlackout=true; canonical V4_5_COMPOUNDER profile leaves it undefined (false). Delta logged in newsDeltaByWindow.",
+    "newsDeltaByWindow": {
+      "2024": {
+        "canonExec": 551,
+        "canonNetR": 15.78,
+        "newsOnExec": 551,
+        "newsOnNetR": 15.78
+      },
+      "2026": {
+        "canonExec": 501,
+        "canonNetR": 62.96,
+        "newsOnExec": 499,
+        "newsOnNetR": 62.67
+      },
+      "2025_H1": {
+        "canonExec": 246,
+        "canonNetR": 5.6,
+        "newsOnExec": 246,
+        "newsOnNetR": 5.6
+      }
+    }
+  },
+  "zeroCostVerification": {
+    "costModel": {
+      "spread": 0,
+      "commissionPerUnit": 0,
+      "slippagePerSide": 0,
+      "feePctPerSide": 0,
+      "makerFeePctPerSide": 0,
+      "slippagePctPerSide": 0,
+      "tickSize": 0.01,
+      "minStep": 0.01
+    },
+    "costPresetRemoved": true,
+    "signalGateReferenceCostPresetRemoved": true,
+    "runtimeAsserted": true
+  },
+  "dataset": {
+    "path": "data/phase02b-candles.sqlite",
+    "table": "candles_cache",
+    "sha256": "49b787a19c7b02f65094c747a423dd4fc3fca742c7a8a5656c9e95c304b477b5",
+    "forwardCutoffGuardIso": "2026-12-30T00:00:00.000Z",
+    "rowsFromDec30": 0,
+    "exported1mCandlesFor8MonthsPlusWarmup": 332703,
+    "duplicateTimestampsInExport": 0
+  },
+  "timeframes": [
+    "1m (raw)",
+    "5m (canonical MtfRingAggregator)",
+    "15m (canonical MtfRingAggregator)",
+    "1h (canonical MtfRingAggregator)",
+    "4h (canonical MtfRingAggregator)",
+    "1d (canonical MtfRingAggregator)"
+  ],
+  "selectedMonths": [
+    {
+      "month": "2025-01",
+      "label": "MONTH_01_JAN_2025",
+      "startIso": "2025-01-01",
+      "endIso": "2025-01-31",
+      "warmupIso": "2024-12-08",
+      "prevWrPct": 36.11,
+      "prevWins": 13,
+      "prevTrades": 36,
+      "purpose": "Low-accuracy market investigation"
+    },
+    {
+      "month": "2025-02",
+      "label": "MONTH_02_FEB_2025",
+      "startIso": "2025-02-01",
+      "endIso": "2025-02-28",
+      "warmupIso": "2025-01-08",
+      "prevWrPct": 25.81,
+      "prevWins": 8,
+      "prevTrades": 31,
+      "purpose": "Worst observed performance investigation"
+    },
+    {
+      "month": "2026-01",
+      "label": "MONTH_03_JAN_2026",
+      "startIso": "2026-01-01",
+      "endIso": "2026-01-31",
+      "warmupIso": "2025-12-08",
+      "prevWrPct": 51.28,
+      "prevWins": 20,
+      "prevTrades": 39,
+      "purpose": "Compare against January 2025"
+    },
+    {
+      "month": "2026-02",
+      "label": "MONTH_04_FEB_2026",
+      "startIso": "2026-02-01",
+      "endIso": "2026-02-28",
+      "warmupIso": "2026-01-08",
+      "prevWrPct": 47.83,
+      "prevWins": 22,
+      "prevTrades": 46,
+      "purpose": "Compare against February 2025"
+    },
+    {
+      "month": "2026-03",
+      "label": "MONTH_05_MAR_2026",
+      "startIso": "2026-03-01",
+      "endIso": "2026-03-31",
+      "warmupIso": "2026-02-05",
+      "prevWrPct": 45.71,
+      "prevWins": 16,
+      "prevTrades": 35,
+      "purpose": "Pre-April market conditions"
+    },
+    {
+      "month": "2026-04",
+      "label": "MONTH_06_APR_2026",
+      "startIso": "2026-04-01",
+      "endIso": "2026-04-30",
+      "warmupIso": "2026-03-08",
+      "prevWrPct": 36.11,
+      "prevWins": 13,
+      "prevTrades": 36,
+      "purpose": "Repeated low-accuracy conditions"
+    },
+    {
+      "month": "2026-08",
+      "label": "MONTH_07_AUG_2026",
+      "startIso": "2026-08-01",
+      "endIso": "2026-08-31",
+      "warmupIso": "2026-07-08",
+      "prevWrPct": 52,
+      "prevWins": 26,
+      "prevTrades": 50,
+      "purpose": "Larger moderate-accuracy sample"
+    },
+    {
+      "month": "2026-12",
+      "label": "MONTH_08_DEC_2026",
+      "startIso": "2026-12-01",
+      "endIso": "2026-12-29",
+      "warmupIso": "2026-11-07",
+      "prevWrPct": 66.67,
+      "prevWins": 28,
+      "prevTrades": 42,
+      "purpose": "High-accuracy market investigation"
+    }
+  ],
+  "unavailableFields": [
+    "institutionalOrderFlow",
+    "exchangeLevel2Depth",
+    "realBrokerSpreadHistory",
+    "tickByTickIntrabarOrder"
+  ],
+  "totals": {
+    "allOverall": {
+      "label": "ALL_30_MONTHS",
+      "n": 1298,
+      "wins": 619,
+      "losses": 678,
+      "flats": 1,
+      "wrPct": 47.69,
+      "ci95Low": 44.98,
+      "ci95High": 50.41,
+      "netR": 84.34,
+      "expR": 0.065,
+      "pf": 1.12
+    },
+    "sel8Overall": {
+      "label": "SELECTED_8_MONTHS",
+      "n": 336,
+      "wins": 166,
+      "losses": 169,
+      "flats": 1,
+      "wrPct": 49.4,
+      "ci95Low": 44.1,
+      "ci95High": 54.73,
+      "netR": 36.84,
+      "expR": 0.1096,
+      "pf": 1.22
+    },
+    "other22Overall": {
+      "label": "OTHER_22_MONTHS",
+      "n": 962,
+      "wins": 453,
+      "losses": 509,
+      "flats": 0,
+      "wrPct": 47.09,
+      "ci95Low": 43.95,
+      "ci95High": 50.25,
+      "netR": 47.5,
+      "expR": 0.0494,
+      "pf": 1.09
+    },
+    "totalRejectedOrSkippedRows": 2895
+  },
+  "shadowOutcomes": {
+    "OVERLAP_INFO": {
+      "totalRows": 251,
+      "resolvedShadow": 250,
+      "wins": 110,
+      "losses": 140,
+      "flats": 0,
+      "wrPct": 44,
+      "ci95": [
+        37.98,
+        50.2
+      ],
+      "netR": -5.56
+    },
+    "PENDING_REVIEW": {
+      "totalRows": 505,
+      "resolvedShadow": 504,
+      "wins": 235,
+      "losses": 269,
+      "flats": 0,
+      "wrPct": 46.63,
+      "ci95": [
+        42.31,
+        50.99
+      ],
+      "netR": 22.64
+    },
+    "UNFILLED_APPROVED": {
+      "totalRows": 6,
+      "resolvedShadow": 0,
+      "wins": 0,
+      "losses": 0,
+      "flats": 0,
+      "wrPct": 0,
+      "ci95": [
+        0,
+        0
+      ],
+      "netR": 0
+    },
+    "AUTO_VETOED": {
+      "totalRows": 0,
+      "resolvedShadow": 0,
+      "wins": 0,
+      "losses": 0,
+      "flats": 0,
+      "wrPct": 0,
+      "ci95": [
+        0,
+        0
+      ],
+      "netR": 0
+    }
+  },
+  "reproductionCommands": [
+    "npx tsx scripts/eight-month-diagnosis.ts --window=2024",
+    "npx tsx scripts/eight-month-diagnosis.ts --window=2025_H1",
+    "npx tsx scripts/eight-month-diagnosis.ts --window=2026",
+    "npx tsx scripts/eight-month-diagnosis.ts --merge"
+  ]
+}

@@ -1,0 +1,1273 @@
+{
+  "generatedAtIso": "2026-12-31T10:45:58.493Z",
+  "eligibleDaysTotal": 647,
+  "missingByWin": {
+    "2024": {
+      "eligibleDays": 260,
+      "expectedMins": 171600,
+      "presentMins": 169965,
+      "missingMins": 1635
+    },
+    "2026": {
+      "eligibleDays": 259,
+      "expectedMins": 170940,
+      "presentMins": 168669,
+      "missingMins": 2271
+    },
+    "2025_H1": {
+      "eligibleDays": 128,
+      "expectedMins": 84480,
+      "presentMins": 83237,
+      "missingMins": 1243
+    }
+  },
+  "prefixTruncationChecks": [
+    {
+      "id": "DOS_XAUUSD_SCALP_LONG_1704888000000",
+      "match": true,
+      "note": "EXACT_MATCH"
+    },
+    {
+      "id": "DOS_XAUUSD_SCALP_SHORT_1704215400000",
+      "match": true,
+      "note": "EXACT_MATCH"
+    },
+    {
+      "id": "DOS_XAUUSD_SCALP_LONG_1704195900000",
+      "match": true,
+      "note": "EXACT_MATCH"
+    },
+    {
+      "id": "DOS_XAUUSD_SCALP_SHORT_1704354300000",
+      "match": true,
+      "note": "EXACT_MATCH"
+    },
+    {
+      "id": "DOS_XAUUSD_SCALP_LONG_1735804200000",
+      "match": true,
+      "note": "EXACT_MATCH"
+    },
+    {
+      "id": "DOS_XAUUSD_SCALP_SHORT_1736152200000",
+      "match": true,
+      "note": "EXACT_MATCH"
+    },
+    {
+      "id": "DOS_XAUUSD_SCALP_LONG_1736339100000",
+      "match": true,
+      "note": "EXACT_MATCH"
+    },
+    {
+      "id": "DOS_XAUUSD_SCALP_SHORT_1735899300000",
+      "match": true,
+      "note": "EXACT_MATCH"
+    },
+    {
+      "id": "DOS_XAUUSD_SCALP_LONG_1767337800000",
+      "match": true,
+      "note": "EXACT_MATCH"
+    },
+    {
+      "id": "DOS_XAUUSD_SCALP_SHORT_1767789300000",
+      "match": true,
+      "note": "EXACT_MATCH"
+    },
+    {
+      "id": "DOS_XAUUSD_SCALP_LONG_1768220400000",
+      "match": true,
+      "note": "EXACT_MATCH"
+    },
+    {
+      "id": "DOS_XAUUSD_SCALP_SHORT_1767775200000",
+      "match": true,
+      "note": "EXACT_MATCH"
+    }
+  ],
+  "b0ControlZeroCost": {
+    "n": 1298,
+    "wins": 619,
+    "losses": 678,
+    "flats": 1,
+    "wrPct": 47.69,
+    "fullTpPct": 47,
+    "netR": 84.34
+  },
+  "c1DirectRefZeroCost": {
+    "executed": 1209,
+    "netR": 95.04
+  },
+  "armA_C1ZeroCost": {
+    "n": 1212,
+    "wins": 584,
+    "losses": 628,
+    "flats": 0,
+    "wrPct": 48.18,
+    "wrCi95": [
+      45.38,
+      51
+    ],
+    "fullTpCount": 575,
+    "fullTpPct": 47.44,
+    "fullTpCi95": [
+      44.64,
+      50.26
+    ],
+    "netR": 91.63,
+    "expR": 0.0756,
+    "pf": 1.15,
+    "maxDdR": 16.99,
+    "maxDdEquityPct": 4.22,
+    "uniqueApprovals": 1214,
+    "approvalsPerDay": 1.88,
+    "fillsPerDay": 1.87,
+    "zeroDays": 74,
+    "daysWith3to5Approvals": 175,
+    "daysWith3to4Executions": 175,
+    "daysOver4Executions": 0
+  },
+  "armB_EarlyP1ZeroCost": {
+    "n": 1908,
+    "wins": 922,
+    "losses": 986,
+    "flats": 0,
+    "wrPct": 48.32,
+    "wrCi95": [
+      46.09,
+      50.57
+    ],
+    "fullTpCount": 910,
+    "fullTpPct": 47.69,
+    "fullTpCi95": [
+      45.46,
+      49.94
+    ],
+    "netR": 151.27,
+    "expR": 0.0793,
+    "pf": 1.15,
+    "maxDdR": 21.69,
+    "maxDdEquityPct": 5.34,
+    "uniqueApprovals": 4606,
+    "approvalsPerDay": 7.12,
+    "fillsPerDay": 2.95,
+    "zeroDays": 10,
+    "daysWith3to5Approvals": 180,
+    "daysWith3to4Executions": 388,
+    "daysOver4Executions": 0
+  },
+  "byWindow": {
+    "2024": {
+      "A": {
+        "n": 516,
+        "wins": 236,
+        "losses": 280,
+        "flats": 0,
+        "wrPct": 45.74,
+        "wrCi95": [
+          41.49,
+          50.05
+        ],
+        "fullTpCount": 231,
+        "fullTpPct": 44.77,
+        "fullTpCi95": [
+          40.53,
+          49.08
+        ],
+        "netR": 7.59,
+        "expR": 0.0147,
+        "pf": 1.03,
+        "maxDdR": 16.99,
+        "maxDdEquityPct": 4.22,
+        "uniqueApprovals": 518,
+        "approvalsPerDay": 1.99,
+        "fillsPerDay": 1.98,
+        "zeroDays": 24,
+        "daysWith3to5Approvals": 78,
+        "daysWith3to4Executions": 78,
+        "daysOver4Executions": 0
+      },
+      "B": {
+        "n": 783,
+        "wins": 373,
+        "losses": 410,
+        "flats": 0,
+        "wrPct": 47.64,
+        "wrCi95": [
+          44.16,
+          51.14
+        ],
+        "fullTpCount": 367,
+        "fullTpPct": 46.87,
+        "fullTpCi95": [
+          43.4,
+          50.37
+        ],
+        "netR": 49.91,
+        "expR": 0.0637,
+        "pf": 1.12,
+        "maxDdR": 16.11,
+        "maxDdEquityPct": 3.96,
+        "uniqueApprovals": 1933,
+        "approvalsPerDay": 7.43,
+        "fillsPerDay": 3.01,
+        "zeroDays": 1,
+        "daysWith3to5Approvals": 76,
+        "daysWith3to4Executions": 158,
+        "daysOver4Executions": 0
+      }
+    },
+    "2026": {
+      "A": {
+        "n": 469,
+        "wins": 244,
+        "losses": 225,
+        "flats": 0,
+        "wrPct": 52.03,
+        "wrCi95": [
+          47.51,
+          56.51
+        ],
+        "fullTpCount": 241,
+        "fullTpPct": 51.39,
+        "fullTpCi95": [
+          46.87,
+          55.88
+        ],
+        "netR": 77.31,
+        "expR": 0.1648,
+        "pf": 1.35,
+        "maxDdR": 12.34,
+        "maxDdEquityPct": 3.05,
+        "uniqueApprovals": 469,
+        "approvalsPerDay": 1.81,
+        "fillsPerDay": 1.81,
+        "zeroDays": 38,
+        "daysWith3to5Approvals": 71,
+        "daysWith3to4Executions": 71,
+        "daysOver4Executions": 0
+      },
+      "B": {
+        "n": 754,
+        "wins": 370,
+        "losses": 384,
+        "flats": 0,
+        "wrPct": 49.07,
+        "wrCi95": [
+          45.52,
+          52.64
+        ],
+        "fullTpCount": 367,
+        "fullTpPct": 48.67,
+        "fullTpCi95": [
+          45.12,
+          52.24
+        ],
+        "netR": 73.12,
+        "expR": 0.097,
+        "pf": 1.19,
+        "maxDdR": 21.69,
+        "maxDdEquityPct": 5.34,
+        "uniqueApprovals": 1792,
+        "approvalsPerDay": 6.92,
+        "fillsPerDay": 2.91,
+        "zeroDays": 8,
+        "daysWith3to5Approvals": 67,
+        "daysWith3to4Executions": 155,
+        "daysOver4Executions": 0
+      }
+    },
+    "2025_H1": {
+      "A": {
+        "n": 227,
+        "wins": 104,
+        "losses": 123,
+        "flats": 0,
+        "wrPct": 45.81,
+        "wrCi95": [
+          39.46,
+          52.31
+        ],
+        "fullTpCount": 103,
+        "fullTpPct": 45.37,
+        "fullTpCi95": [
+          39.03,
+          51.87
+        ],
+        "netR": 6.72,
+        "expR": 0.0296,
+        "pf": 1.06,
+        "maxDdR": 15.2,
+        "maxDdEquityPct": 3.74,
+        "uniqueApprovals": 227,
+        "approvalsPerDay": 1.77,
+        "fillsPerDay": 1.77,
+        "zeroDays": 12,
+        "daysWith3to5Approvals": 26,
+        "daysWith3to4Executions": 26,
+        "daysOver4Executions": 0
+      },
+      "B": {
+        "n": 371,
+        "wins": 179,
+        "losses": 192,
+        "flats": 0,
+        "wrPct": 48.25,
+        "wrCi95": [
+          43.21,
+          53.32
+        ],
+        "fullTpCount": 176,
+        "fullTpPct": 47.44,
+        "fullTpCi95": [
+          42.41,
+          52.52
+        ],
+        "netR": 28.25,
+        "expR": 0.0761,
+        "pf": 1.15,
+        "maxDdR": 10.1,
+        "maxDdEquityPct": 2.51,
+        "uniqueApprovals": 881,
+        "approvalsPerDay": 6.88,
+        "fillsPerDay": 2.9,
+        "zeroDays": 1,
+        "daysWith3to5Approvals": 37,
+        "daysWith3to4Executions": 75,
+        "daysOver4Executions": 0
+      }
+    }
+  },
+  "pairedBootstrap": {
+    "winRate": {
+      "armAPct": 48.18,
+      "armBPct": 48.32,
+      "diffPp": 0.14,
+      "ci95LowPp": -8.93,
+      "ci95HighPp": 8.9
+    },
+    "fullTpRate": {
+      "armAPct": 47.44,
+      "armBPct": 47.69,
+      "diffPp": 0.25,
+      "ci95LowPp": -8.7,
+      "ci95HighPp": 8.96
+    }
+  },
+  "armComparison": {
+    "earlyStats": {
+      "earlyScannedBuckets": 45292,
+      "earlyTriggeredRaw": 3959,
+      "earlyRejectedSession": 184,
+      "earlyRejectedStopBounds": 235,
+      "earlyRejectedMissing": 0,
+      "earlyCandidatesCount": 3540
+    },
+    "earlyExecutedB": 1248,
+    "earlyExecutedB_WR": 48.6,
+    "earlyExecutedB_NetR": 104.12,
+    "earlyOnlyCount": 1100,
+    "changedWinsFromMatchedBucket": 11,
+    "damagedWinnersFromMatchedBucket": 1,
+    "lostArmATrades": 552,
+    "displacedP3Trades": 95,
+    "displacedP3NetR": -0.46,
+    "portA_skips": {
+      "busy": 0,
+      "risk": 2,
+      "unfilled": 0
+    },
+    "portB_skips": {
+      "busy": 1418,
+      "risk": 1280,
+      "dedup": 148,
+      "unfilled": 0
+    }
+  },
+  "funnelAndMissed": {
+    "detectedCandidates": 4260,
+    "emittedSignals": 1788,
+    "approvedTotalInclOverlap": 1447,
+    "approvedUniqueNonOverlap": 1214,
+    "overlapInfo": 233,
+    "pendingReview": 341,
+    "rejectedCandidates": 2472
+  },
+  "diagnostics": {
+    "direction60m": {
+      "HIT_PLUS_1R": 538,
+      "HIT_MINUS_1R": 509,
+      "NEITHER": 141,
+      "SAME_BAR_AMBIGUOUS": 0,
+      "MISSING_DATA": 24
+    },
+    "h1Alignment": {
+      "aligned": {
+        "label": "1H_ALIGNED",
+        "n": 549,
+        "wins": 254,
+        "losses": 295,
+        "flats": 0,
+        "wrPct": 46.3,
+        "ci95": [
+          42.1,
+          50.5
+        ],
+        "fullTpPct": 45.9,
+        "netR": 18.89,
+        "byWin": {
+          "2024": {
+            "n": 229,
+            "wrPct": 44.5,
+            "netR": -2.69
+          },
+          "2026": {
+            "n": 205,
+            "wrPct": 52.2,
+            "netR": 35.45
+          },
+          "2025_H1": {
+            "n": 115,
+            "wrPct": 39.1,
+            "netR": -13.87
+          }
+        }
+      },
+      "opposing": {
+        "label": "1H_OPPOSING",
+        "n": 179,
+        "wins": 96,
+        "losses": 83,
+        "flats": 0,
+        "wrPct": 53.6,
+        "ci95": [
+          46.3,
+          60.8
+        ],
+        "fullTpPct": 52.5,
+        "netR": 33.36,
+        "byWin": {
+          "2024": {
+            "n": 85,
+            "wrPct": 49.4,
+            "netR": 7.21
+          },
+          "2026": {
+            "n": 66,
+            "wrPct": 54.5,
+            "netR": 13.7
+          },
+          "2025_H1": {
+            "n": 28,
+            "wrPct": 64.3,
+            "netR": 12.45
+          }
+        }
+      },
+      "other": {
+        "label": "1H_MIXED_RANGE_INSUFF",
+        "n": 484,
+        "wins": 234,
+        "losses": 250,
+        "flats": 0,
+        "wrPct": 48.3,
+        "ci95": [
+          43.9,
+          52.8
+        ],
+        "fullTpPct": 47.3,
+        "netR": 39.38,
+        "byWin": {
+          "2024": {
+            "n": 202,
+            "wrPct": 45.5,
+            "netR": 3.08
+          },
+          "2026": {
+            "n": 198,
+            "wrPct": 51,
+            "netR": 28.16
+          },
+          "2025_H1": {
+            "n": 84,
+            "wrPct": 48.8,
+            "netR": 8.14
+          }
+        }
+      }
+    },
+    "m15Alignment": {
+      "aligned": {
+        "label": "15M_ALIGNED",
+        "n": 551,
+        "wins": 271,
+        "losses": 280,
+        "flats": 0,
+        "wrPct": 49.2,
+        "ci95": [
+          45,
+          53.4
+        ],
+        "fullTpPct": 48.5,
+        "netR": 53.36,
+        "byWin": {
+          "2024": {
+            "n": 262,
+            "wrPct": 49.6,
+            "netR": 25.73
+          },
+          "2026": {
+            "n": 205,
+            "wrPct": 50.7,
+            "netR": 28.54
+          },
+          "2025_H1": {
+            "n": 84,
+            "wrPct": 44,
+            "netR": -0.91
+          }
+        }
+      },
+      "opposing": {
+        "label": "15M_OPPOSING",
+        "n": 206,
+        "wins": 100,
+        "losses": 106,
+        "flats": 0,
+        "wrPct": 48.5,
+        "ci95": [
+          41.8,
+          55.3
+        ],
+        "fullTpPct": 47.1,
+        "netR": 15.29,
+        "byWin": {
+          "2024": {
+            "n": 77,
+            "wrPct": 49.4,
+            "netR": 7.81
+          },
+          "2026": {
+            "n": 87,
+            "wrPct": 49.4,
+            "netR": 7.44
+          },
+          "2025_H1": {
+            "n": 42,
+            "wrPct": 45.2,
+            "netR": 0.05
+          }
+        }
+      }
+    },
+    "playbooks": {
+      "P1_ALL": {
+        "label": "P1_ALL",
+        "n": 742,
+        "wins": 362,
+        "losses": 380,
+        "flats": 0,
+        "wrPct": 48.8,
+        "ci95": [
+          45.2,
+          52.4
+        ],
+        "fullTpPct": 48.1,
+        "netR": 65.5,
+        "byWin": {
+          "2024": {
+            "n": 315,
+            "wrPct": 47.9,
+            "netR": 20.41
+          },
+          "2026": {
+            "n": 300,
+            "wrPct": 51.7,
+            "netR": 46.33
+          },
+          "2025_H1": {
+            "n": 127,
+            "wrPct": 44.1,
+            "netR": -1.24
+          }
+        }
+      },
+      "P1_BUY": {
+        "label": "P1_BUY",
+        "n": 419,
+        "wins": 200,
+        "losses": 219,
+        "flats": 0,
+        "wrPct": 47.7,
+        "ci95": [
+          43,
+          52.5
+        ],
+        "fullTpPct": 47.3,
+        "netR": 27.92,
+        "byWin": {
+          "2024": {
+            "n": 203,
+            "wrPct": 49.8,
+            "netR": 21.06
+          },
+          "2026": {
+            "n": 136,
+            "wrPct": 44.9,
+            "netR": 1.61
+          },
+          "2025_H1": {
+            "n": 80,
+            "wrPct": 47.5,
+            "netR": 5.25
+          }
+        }
+      },
+      "P1_SELL": {
+        "label": "P1_SELL",
+        "n": 323,
+        "wins": 162,
+        "losses": 161,
+        "flats": 0,
+        "wrPct": 50.2,
+        "ci95": [
+          44.7,
+          55.6
+        ],
+        "fullTpPct": 49.2,
+        "netR": 37.58,
+        "byWin": {
+          "2024": {
+            "n": 112,
+            "wrPct": 44.6,
+            "netR": -0.65
+          },
+          "2026": {
+            "n": 164,
+            "wrPct": 57.3,
+            "netR": 44.72
+          },
+          "2025_H1": {
+            "n": 47,
+            "wrPct": 38.3,
+            "netR": -6.48
+          }
+        }
+      },
+      "P3_ALL": {
+        "label": "P3_ALL",
+        "n": 470,
+        "wins": 222,
+        "losses": 248,
+        "flats": 0,
+        "wrPct": 47.2,
+        "ci95": [
+          42.8,
+          51.8
+        ],
+        "fullTpPct": 46.4,
+        "netR": 26.12,
+        "byWin": {
+          "2024": {
+            "n": 201,
+            "wrPct": 42.3,
+            "netR": -12.82
+          },
+          "2026": {
+            "n": 169,
+            "wrPct": 52.7,
+            "netR": 30.98
+          },
+          "2025_H1": {
+            "n": 100,
+            "wrPct": 48,
+            "netR": 7.96
+          }
+        }
+      },
+      "P3_BUY": {
+        "label": "P3_BUY",
+        "n": 238,
+        "wins": 118,
+        "losses": 120,
+        "flats": 0,
+        "wrPct": 49.6,
+        "ci95": [
+          43.3,
+          55.9
+        ],
+        "fullTpPct": 47.9,
+        "netR": 24.06,
+        "byWin": {
+          "2024": {
+            "n": 97,
+            "wrPct": 43.3,
+            "netR": -4.92
+          },
+          "2026": {
+            "n": 91,
+            "wrPct": 56,
+            "netR": 23.5
+          },
+          "2025_H1": {
+            "n": 50,
+            "wrPct": 50,
+            "netR": 5.48
+          }
+        }
+      },
+      "P3_SELL": {
+        "label": "P3_SELL",
+        "n": 232,
+        "wins": 104,
+        "losses": 128,
+        "flats": 0,
+        "wrPct": 44.8,
+        "ci95": [
+          38.6,
+          51.3
+        ],
+        "fullTpPct": 44.8,
+        "netR": 2.06,
+        "byWin": {
+          "2024": {
+            "n": 104,
+            "wrPct": 41.3,
+            "netR": -7.9
+          },
+          "2026": {
+            "n": 78,
+            "wrPct": 48.7,
+            "netR": 7.48
+          },
+          "2025_H1": {
+            "n": 50,
+            "wrPct": 46,
+            "netR": 2.48
+          }
+        }
+      }
+    },
+    "p1EmaDistSplit": {
+      "P1_BUY_LT_1ATR": {
+        "label": "P1_BUY_<1ATR",
+        "n": 308,
+        "wins": 152,
+        "losses": 156,
+        "flats": 0,
+        "wrPct": 49.4,
+        "ci95": [
+          43.8,
+          54.9
+        ],
+        "fullTpPct": 49,
+        "netR": 32.04,
+        "byWin": {
+          "2024": {
+            "n": 149,
+            "wrPct": 49.7,
+            "netR": 15.04
+          },
+          "2026": {
+            "n": 102,
+            "wrPct": 50,
+            "netR": 13.3
+          },
+          "2025_H1": {
+            "n": 57,
+            "wrPct": 47.4,
+            "netR": 3.7
+          }
+        }
+      },
+      "P1_BUY_GTE_1ATR": {
+        "label": "P1_BUY_>=1ATR",
+        "n": 111,
+        "wins": 48,
+        "losses": 63,
+        "flats": 0,
+        "wrPct": 43.2,
+        "ci95": [
+          34.4,
+          52.5
+        ],
+        "fullTpPct": 42.3,
+        "netR": -4.11,
+        "byWin": {
+          "2024": {
+            "n": 54,
+            "wrPct": 50,
+            "netR": 6.03
+          },
+          "2026": {
+            "n": 34,
+            "wrPct": 29.4,
+            "netR": -11.69
+          },
+          "2025_H1": {
+            "n": 23,
+            "wrPct": 47.8,
+            "netR": 1.55
+          }
+        }
+      },
+      "P1_SELL_LT_1ATR": {
+        "label": "P1_SELL_<1ATR",
+        "n": 250,
+        "wins": 120,
+        "losses": 130,
+        "flats": 0,
+        "wrPct": 48,
+        "ci95": [
+          41.9,
+          54.2
+        ],
+        "fullTpPct": 46.8,
+        "netR": 16.85,
+        "byWin": {
+          "2024": {
+            "n": 85,
+            "wrPct": 43.5,
+            "netR": -2.76
+          },
+          "2026": {
+            "n": 128,
+            "wrPct": 54.7,
+            "netR": 27.33
+          },
+          "2025_H1": {
+            "n": 37,
+            "wrPct": 35.1,
+            "netR": -7.73
+          }
+        }
+      },
+      "P1_SELL_GTE_1ATR": {
+        "label": "P1_SELL_>=1ATR",
+        "n": 73,
+        "wins": 42,
+        "losses": 31,
+        "flats": 0,
+        "wrPct": 57.5,
+        "ci95": [
+          46.1,
+          68.2
+        ],
+        "fullTpPct": 57.5,
+        "netR": 20.73,
+        "byWin": {
+          "2024": {
+            "n": 27,
+            "wrPct": 48.1,
+            "netR": 2.11
+          },
+          "2026": {
+            "n": 36,
+            "wrPct": 66.7,
+            "netR": 17.38
+          },
+          "2025_H1": {
+            "n": 10,
+            "wrPct": 50,
+            "netR": 1.24
+          }
+        }
+      }
+    },
+    "scoreSplit": {
+      "P1_LT_90": {
+        "label": "P1_<90",
+        "n": 382,
+        "wins": 198,
+        "losses": 184,
+        "flats": 0,
+        "wrPct": 51.8,
+        "ci95": [
+          46.8,
+          56.8
+        ],
+        "fullTpPct": 51.3,
+        "netR": 59.16,
+        "byWin": {
+          "2024": {
+            "n": 167,
+            "wrPct": 51.5,
+            "netR": 23.09
+          },
+          "2026": {
+            "n": 147,
+            "wrPct": 53.1,
+            "netR": 27.7
+          },
+          "2025_H1": {
+            "n": 68,
+            "wrPct": 50,
+            "netR": 8.37
+          }
+        }
+      },
+      "P1_90_PLUS": {
+        "label": "P1_90+",
+        "n": 360,
+        "wins": 164,
+        "losses": 196,
+        "flats": 0,
+        "wrPct": 45.6,
+        "ci95": [
+          40.5,
+          50.7
+        ],
+        "fullTpPct": 44.7,
+        "netR": 6.34,
+        "byWin": {
+          "2024": {
+            "n": 148,
+            "wrPct": 43.9,
+            "netR": -2.68
+          },
+          "2026": {
+            "n": 153,
+            "wrPct": 50.3,
+            "netR": 18.63
+          },
+          "2025_H1": {
+            "n": 59,
+            "wrPct": 37.3,
+            "netR": -9.61
+          }
+        }
+      },
+      "P3_LT_90": {
+        "label": "P3_<90",
+        "n": 302,
+        "wins": 142,
+        "losses": 160,
+        "flats": 0,
+        "wrPct": 47,
+        "ci95": [
+          41.5,
+          52.7
+        ],
+        "fullTpPct": 46.4,
+        "netR": 14.86,
+        "byWin": {
+          "2024": {
+            "n": 129,
+            "wrPct": 38.8,
+            "netR": -17.95
+          },
+          "2026": {
+            "n": 110,
+            "wrPct": 50.9,
+            "netR": 15.58
+          },
+          "2025_H1": {
+            "n": 63,
+            "wrPct": 57.1,
+            "netR": 17.23
+          }
+        }
+      },
+      "P3_90_PLUS": {
+        "label": "P3_90+",
+        "n": 168,
+        "wins": 80,
+        "losses": 88,
+        "flats": 0,
+        "wrPct": 47.6,
+        "ci95": [
+          40.2,
+          55.1
+        ],
+        "fullTpPct": 46.4,
+        "netR": 11.26,
+        "byWin": {
+          "2024": {
+            "n": 72,
+            "wrPct": 48.6,
+            "netR": 5.13
+          },
+          "2026": {
+            "n": 59,
+            "wrPct": 55.9,
+            "netR": 15.41
+          },
+          "2025_H1": {
+            "n": 37,
+            "wrPct": 32.4,
+            "netR": -9.27
+          }
+        }
+      }
+    },
+    "chasedDisplacement": {
+      "chased": {
+        "label": "CHASED",
+        "n": 297,
+        "wins": 145,
+        "losses": 152,
+        "flats": 0,
+        "wrPct": 48.8,
+        "ci95": [
+          43.2,
+          54.5
+        ],
+        "fullTpPct": 48.1,
+        "netR": 27.47,
+        "byWin": {
+          "2024": {
+            "n": 130,
+            "wrPct": 47.7,
+            "netR": 8.46
+          },
+          "2026": {
+            "n": 115,
+            "wrPct": 52.2,
+            "netR": 19.38
+          },
+          "2025_H1": {
+            "n": 52,
+            "wrPct": 44.2,
+            "netR": -0.37
+          }
+        }
+      },
+      "notChased": {
+        "label": "NOT_CHASED",
+        "n": 915,
+        "wins": 439,
+        "losses": 476,
+        "flats": 0,
+        "wrPct": 48,
+        "ci95": [
+          44.8,
+          51.2
+        ],
+        "fullTpPct": 47.2,
+        "netR": 64.16,
+        "byWin": {
+          "2024": {
+            "n": 386,
+            "wrPct": 45.1,
+            "netR": -0.87
+          },
+          "2026": {
+            "n": 354,
+            "wrPct": 52,
+            "netR": 57.93
+          },
+          "2025_H1": {
+            "n": 175,
+            "wrPct": 46.3,
+            "netR": 7.09
+          }
+        }
+      }
+    },
+    "stopForensics": {
+      "slBeyondExtremeWinners": 582,
+      "slBeyondExtremeLosers": 627,
+      "slInsideExtremeTotal": 3,
+      "winnersMoved05RAgainst": 207,
+      "winnersTotal": 584,
+      "slCount": 624,
+      "tpWithin4hAfterSl": 273,
+      "interveningBreakAfterSl": 478,
+      "postSlCensored": 49,
+      "gappedStopCount": 10
+    },
+    "targetForensics": {
+      "oppHitBeforeTpWinners": 130,
+      "oppHitBeforeTpLosers": 30,
+      "lossMfe_lt_05": 390,
+      "lossMfe_05_to_10": 192,
+      "lossMfe_gte_10": 46,
+      "invalidationPreSlWinners": 164,
+      "invalidationPreSlLosers": 549,
+      "invalidationOnSlLosers": 67
+    },
+    "shadowMissed": {
+      "overlapInfo": {
+        "n": 233,
+        "wins": 101,
+        "losses": 132,
+        "unknown": 0,
+        "netR": -8.84
+      },
+      "pendingReview": {
+        "n": 341,
+        "wins": 153,
+        "losses": 188,
+        "unknown": 0,
+        "netR": 3.09
+      }
+    }
+  },
+  "traceBuy": {
+    "id": "DOS_XAUUSD_SCALP_LONG_1704195900000",
+    "windowId": "2024",
+    "arm": "A",
+    "source": "NORMAL_C1",
+    "playbookId": "RANGE_SWEEP_REVERSION",
+    "direction": "LONG",
+    "session": "LONDON_MID",
+    "bucketStartMs": 1704195900000,
+    "decisionTimeMs": 1704196200000,
+    "fillTimeMs": 1704196200000,
+    "exitTimeMs": 1704197040000,
+    "fillPrice": 2069.83,
+    "stopLoss": 2067.69,
+    "takeProfit": 2072.42,
+    "exitPrice": 2067.69,
+    "exitReason": "SL",
+    "outcome": "LOSS",
+    "netR": -1,
+    "barsHeld": 14,
+    "convictionScore": 89,
+    "setupGrade": "A+",
+    "dayKey": "2024-01-02",
+    "monthKey": "2024-01",
+    "mfeR": 0.27,
+    "maeR": 1.56,
+    "adv05BeforeTp": true,
+    "oppHitBeforeTp": false,
+    "invalidationPreSl": false,
+    "invalidationOnSl": true,
+    "invalidationBarOffset": 14,
+    "first1R": "HIT_MINUS_1R",
+    "gappedStop": false,
+    "tpWithin4hAfterSl": false,
+    "interveningFreshBreak": true,
+    "postSlCensored": false,
+    "h1Struct": "BULL",
+    "m15Struct": "RANGE",
+    "emaDistAtrSigned": -2.363,
+    "emaDistAtrAbs": 2.363,
+    "chasedDisplacement": false,
+    "minsFromFirstPullback": 5,
+    "moveFromFirstPullbackAtr": 0.811,
+    "slBeyondStructuralExtreme": true,
+    "opposingSpaceR": 1,
+    "opposingStatus": "MAPPED",
+    "defendedLevelKind": "P3_RANGE_DR24_LOW",
+    "defendedLevelPrice": 2068.51,
+    "triggerBarRangeAtr": 1.096,
+    "bodyRatio": 0.549,
+    "rejectionWickRatio": 0.301,
+    "sweepDepthAtr": 0.12,
+    "missing1mLast60m": 0,
+    "adrUsedPct": 42.3
+  },
+  "traceSell": {
+    "id": "DOS_XAUUSD_SCALP_SHORT_1704215400000",
+    "windowId": "2024",
+    "arm": "A",
+    "source": "NORMAL_C1",
+    "playbookId": "TREND_VALUE_PULLBACK",
+    "direction": "SHORT",
+    "session": "NY_LATE",
+    "bucketStartMs": 1704215400000,
+    "decisionTimeMs": 1704215700000,
+    "fillTimeMs": 1704215700000,
+    "exitTimeMs": 1704221400000,
+    "fillPrice": 2064.85,
+    "stopLoss": 2067.76,
+    "takeProfit": 2061.19,
+    "exitPrice": 2061.19,
+    "exitReason": "TP",
+    "outcome": "WIN",
+    "netR": 1.2577,
+    "barsHeld": 95,
+    "convictionScore": 83,
+    "setupGrade": "A+",
+    "dayKey": "2024-01-02",
+    "monthKey": "2024-01",
+    "mfeR": 1.27,
+    "maeR": 0.14,
+    "adv05BeforeTp": false,
+    "oppHitBeforeTp": true,
+    "invalidationPreSl": true,
+    "invalidationOnSl": false,
+    "invalidationBarOffset": 25,
+    "first1R": "HIT_PLUS_1R",
+    "gappedStop": false,
+    "tpWithin4hAfterSl": null,
+    "interveningFreshBreak": null,
+    "postSlCensored": false,
+    "h1Struct": "MIXED",
+    "m15Struct": "BEAR",
+    "emaDistAtrSigned": 0.124,
+    "emaDistAtrAbs": 0.124,
+    "chasedDisplacement": false,
+    "minsFromFirstPullback": 25,
+    "moveFromFirstPullbackAtr": 1.07,
+    "slBeyondStructuralExtreme": true,
+    "opposingSpaceR": 0.84,
+    "opposingStatus": "MAPPED",
+    "defendedLevelKind": "P1_WICK_EMA20_PULLBACK",
+    "defendedLevelPrice": 2065.07,
+    "triggerBarRangeAtr": 0.863,
+    "bodyRatio": 0.572,
+    "rejectionWickRatio": 0.377,
+    "sweepDepthAtr": 0,
+    "missing1mLast60m": 0,
+    "adrUsedPct": 80.6
+  },
+  "charts": {
+    "pairs": [
+      {
+        "pairIdx": 1,
+        "playbook": "TREND_VALUE_PULLBACK",
+        "dir": "LONG",
+        "session": "LONDON_MID",
+        "winId": "DOS_XAUUSD_SCALP_LONG_1736248800000",
+        "lossId": "DOS_XAUUSD_SCALP_LONG_1736330100000",
+        "file": "pair-1-win.svg / pair-1-loss.svg"
+      },
+      {
+        "pairIdx": 2,
+        "playbook": "TREND_VALUE_PULLBACK",
+        "dir": "SHORT",
+        "session": "LONDON_OPEN",
+        "winId": "DOS_XAUUSD_SCALP_SHORT_1773387900000",
+        "lossId": "DOS_XAUUSD_SCALP_SHORT_1773391200000",
+        "file": "pair-2-win.svg / pair-2-loss.svg"
+      },
+      {
+        "pairIdx": 3,
+        "playbook": "TREND_VALUE_PULLBACK",
+        "dir": "LONG",
+        "session": "LONDON_OPEN",
+        "winId": "DOS_XAUUSD_SCALP_LONG_1705045800000",
+        "lossId": "DOS_XAUUSD_SCALP_LONG_1704956700000",
+        "file": "pair-3-win.svg / pair-3-loss.svg"
+      },
+      {
+        "pairIdx": 4,
+        "playbook": "RANGE_SWEEP_REVERSION",
+        "dir": "LONG",
+        "session": "LONDON_MID",
+        "winId": "DOS_XAUUSD_SCALP_LONG_1736847900000",
+        "lossId": "DOS_XAUUSD_SCALP_LONG_1736762700000",
+        "file": "pair-4-win.svg / pair-4-loss.svg"
+      },
+      {
+        "pairIdx": 5,
+        "playbook": "RANGE_SWEEP_REVERSION",
+        "dir": "SHORT",
+        "session": "NY_OPEN_OVERLAP",
+        "winId": "DOS_XAUUSD_SCALP_SHORT_1704382200000",
+        "lossId": "DOS_XAUUSD_SCALP_SHORT_1704728100000",
+        "file": "pair-5-win.svg / pair-5-loss.svg"
+      },
+      {
+        "pairIdx": 6,
+        "playbook": "RANGE_SWEEP_REVERSION",
+        "dir": "SHORT",
+        "session": "ASIAN",
+        "winId": "DOS_XAUUSD_SCALP_SHORT_1742539200000",
+        "lossId": "DOS_XAUUSD_SCALP_SHORT_1742970900000",
+        "file": "pair-6-win.svg / pair-6-loss.svg"
+      }
+    ],
+    "counterexampleId": "DOS_XAUUSD_SCALP_SHORT_1704441900000"
+  }
+}

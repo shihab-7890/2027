@@ -1,0 +1,53 @@
+{
+  "capturedAtIso": "2026-12-31T05:18:19.766Z",
+  "isGitRepo": false,
+  "existingSnapshots": {
+    "phase02SnapshotExists": true,
+    "phase06SnapshotPath": ".phase06-snapshot"
+  },
+  "archiveDb": {
+    "path": "data/phase02b-candles.sqlite",
+    "sizeBytes": 108814336,
+    "mtimeIso": "2026-12-31T03:58:53.833Z",
+    "coverage": [
+      {
+        "instrument": "BTCUSD",
+        "count": 546746,
+        "firstIso": "2025-12-07T00:00:00.000Z",
+        "lastIso": "2026-12-29T23:59:00.000Z",
+        "minTime": 1765065600000,
+        "maxTime": 1798588740000
+      },
+      {
+        "instrument": "XAUUSD",
+        "count": 938610,
+        "firstIso": "2023-12-07T00:00:00.000Z",
+        "lastIso": "2026-12-29T23:59:00.000Z",
+        "minTime": 1701907200000,
+        "maxTime": 1798588740000
+      }
+    ]
+  },
+  "sourceSha256": {
+    "src/core/engine.ts": "fafc0bed7e933f75d60f94ec18cb670a5915e31d2415b0adc94dbf459393acc3",
+    "src/core/production-profiles.ts": "6ee4f8922ede00b05f359bd045532db915470f37f6a25ffa4f89e1d3f6185564",
+    "src/core/config-resolver.ts": "b1200bc99a30a37a4a7cea403908b66d82ce6e20803109e08629b5d1a301adc5",
+    "src/core/scalp-v2.ts": "83174ea51ad3c2e48a2415cce353841e924037a2d233baaeea672836439fc9ee",
+    "src/core/report-builder.ts": "4b146c4e038a007c53a82b70b047c3fe89ec26e49ae7b948a946f17b9fe28172",
+    "src/server/runtime.ts": "5fb198e8bc85e5d37c0b1b0384f75e09c7e0503d216f43f0a0981dda2cb3b884",
+    "src/app/api/analyze/route.ts": "6f9c9c7ed866bc015180e6a7fdc486642a8b940ed038f505dd3c30175cbaaf2b",
+    "src/app/api/desk-scan/route.ts": "42a095972ad48cf692af5af153107869f176a517aac171c2bf373a95640b25bf",
+    "src/app/api/backtest/route.ts": "29d009cb4f8cf18a48d231c7649e3b8808582b6ae3bc4410bb1bd0c8308ac02c",
+    "src/components/DeskDashboard.tsx": "8aba77c4b4dcb5db6e6aa7a9f2f9b4518f2f9f07035658156b94c838b526ac05",
+    "src/core/breakout-retest.ts": "19da5ba6701dffc709800d2159c75ce92d3ecd89680482cbfd663cbd80fa778d",
+    "src/core/btc-structure-momentum.ts": "b54e9eff78ae541478df6d948839afb15adfd03e73a6542a19781c58f2274588",
+    "src/core/range-analyzer.ts": "2fbc155bdca01fa5b041de2cbd16de838a858d950e9bb5f51cf52fc47082a0f6",
+    "src/core/v4-playbook-engine.ts": "43254a255fd9879aada3d6998b5e8ac3e899ff8c3fb61c81746802b4b8c12bfd",
+    "src/core/v4-1-engine.ts": "e73238ee4421496b88deb29a6516b3d7e73ba1b6c8c92120887252ffd8ee3484",
+    "src/core/v5-micro-engine.ts": "7bb2d1450390bbd6f81d12750b0d1e66757d1300758d763fb6028baa651755f7",
+    "src/core/indicators.ts": "0b9cf92586889d4257534876110d3c8ad186ca0c548b386e6550b8df6793aab4",
+    "src/core/vwap.ts": "9bacf306cbf85d2effbf9d37ae90432d8e227e3044dffae7e129254ed861fb2d",
+    "src/core/types.ts": "83386aa5635f4c5d0c3980c2f24eec559591401f6ca91d7b2d48611d03f0a51e",
+    "src/db/store.ts": "249932e6c168e2bf9a211a24352d112399396dd6f3a729fe6e8ad3d42a3bef12"
+  }
+}

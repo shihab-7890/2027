@@ -92,6 +92,7 @@ export interface ResolvedDeskConfig {
   profileKey: string;
   profileLabel: string;
   profileStatus: string;
+  executedStrategyId: string;
   warnings: string[];
   canonicalConfigJson: string;
   effectiveConfigFingerprint: string;
@@ -247,6 +248,14 @@ export function resolveEffectiveDeskConfig(input: RawDeskConfigInput): ConfigRes
     }
   } else if (mode === "SCALP") {
     scalpVariant = useBaseline ? "EXTERNAL_SWEEP_V1" : "V4_MULTI_PLAYBOOK_5M";
+  }
+
+  if (mode === "SCALP" && scalpVariant === "BTC_STRUCTURE_MOMENTUM" && instrument !== "BTCUSD") {
+    return {
+      ok: false,
+      field: "scalpVariant",
+      error: `BTC_STRUCTURE_MOMENTUM is only supported for BTCUSD (received ${instrument}).`,
+    };
   }
 
   // 5. Cost preset
@@ -444,6 +453,11 @@ export function resolveEffectiveDeskConfig(input: RawDeskConfigInput): ConfigRes
   const canonicalConfigJson = canonicalizeJson(canonicalObj);
   const effectiveConfigFingerprint = computeDeterministicConfigHash(canonicalConfigJson);
 
+  const executedStrategyId =
+    mode === "SCALP"
+      ? strategyOverrides.scalpModel ?? "EXTERNAL_SWEEP_V1"
+      : activeProfile.overrides.scalpModel ?? "EXTERNAL_SWEEP_V1";
+
   return {
     ok: true,
     config: {
@@ -464,6 +478,7 @@ export function resolveEffectiveDeskConfig(input: RawDeskConfigInput): ConfigRes
       profileKey: activeProfile.key,
       profileLabel: activeProfile.badgeLabel,
       profileStatus: activeProfile.status,
+      executedStrategyId,
       warnings,
       canonicalConfigJson,
       effectiveConfigFingerprint,

@@ -44,6 +44,7 @@ export interface ReportStrategyProfile {
   badgeLabel: string;
   useBaseline?: boolean;
   scalpVariant?: string;
+  executedStrategyId?: string;
   autoApprovePolicy?: string;
   overrides: Record<string, unknown>;
 }
@@ -891,14 +892,24 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
   );
   const macroEnabled = Boolean(meta.strategyProfile?.overrides?.enableMacroNewsBlackout);
   const effectiveCostPreset = meta.strategyProfile?.overrides?.costPreset ?? "FINAGE_STRESS";
+  const gateRefCostPreset = meta.strategyProfile?.overrides?.signalGateReferenceCostPreset as
+    | string
+    | undefined;
+  const executedStrategyId =
+    meta.strategyProfile?.executedStrategyId ??
+    (meta.strategyProfile?.overrides?.scalpModel as string | undefined) ??
+    meta.strategyProfile?.scalpVariant;
   const configFp = (
     meta.strategyProfile as { effectiveConfigFingerprint?: string } | undefined
   )?.effectiveConfigFingerprint;
   const macroCoverageLabel = macroEnabled
     ? `ARMED (${meta.newsCalendarCoverage} • ${MACRO_CALENDAR_COUNT_2026} 2026 + ${MACRO_CALENDAR_COUNT_2027} Jan 2027 events)`
     : meta.newsCalendarCoverage;
+  const costBasisLabel = gateRefCostPreset
+    ? `Execution \`${effectiveCostPreset}\` / Signal-Gate Ref \`${gateRefCostPreset}\``
+    : `\`${effectiveCostPreset}\``;
   lines.push(
-    `- **Historical Cost Basis:** \`${effectiveCostPreset}\` (${meta.instrument} • ${spreadLabel})${configFp ? ` • Config FP \`${configFp}\`` : ""} • News Calendar Coverage: \`${macroCoverageLabel}\``
+    `- **Historical Cost Basis:** ${costBasisLabel} (${meta.instrument} • ${spreadLabel})${configFp ? ` • Config FP \`${configFp}\`` : ""} • News Calendar Coverage: \`${macroCoverageLabel}\``
   );
   lines.push(
     `- **Chunks:** ${fetchReport.totalChunks} planned (${fetchReport.chunksFetchedFromApi} API / ${fetchReport.chunksReusedFromCache} Cache / ${fetchReport.failedChunks.length} Failed)`
@@ -941,7 +952,7 @@ export function buildDeepReportMarkdown(input: DeepReportInput): string {
   );
   if (meta.strategyProfile) {
     lines.push(
-      `- **Strategy Profile:** \`${meta.strategyProfile.key}\` • **${meta.strategyProfile.badgeLabel}** (\`${meta.strategyProfile.status}\`)${meta.strategyProfile.scalpVariant ? ` • Engine \`${meta.strategyProfile.scalpVariant}\`` : ""}${meta.strategyProfile.autoApprovePolicy ? ` • Desk Policy \`${meta.strategyProfile.autoApprovePolicy}\`` : ""}${configFp ? ` • FP \`${configFp}\`` : ""}`
+      `- **Strategy Profile:** \`${meta.strategyProfile.key}\` • **${meta.strategyProfile.badgeLabel}** (\`${meta.strategyProfile.status}\`)${meta.strategyProfile.scalpVariant ? ` • Requested \`${meta.strategyProfile.scalpVariant}\`` : ""}${executedStrategyId ? ` • Executed \`${executedStrategyId}\`` : ""}${meta.strategyProfile.autoApprovePolicy ? ` • Desk Policy \`${meta.strategyProfile.autoApprovePolicy}\`` : ""}${configFp ? ` • FP \`${configFp}\`` : ""}`
     );
     lines.push(`- **Config Overrides:** \`${JSON.stringify(meta.strategyProfile.overrides)}\``);
   }

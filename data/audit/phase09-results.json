@@ -1,0 +1,3765 @@
+{
+  "phase": "PHASE_09_RISK_AND_TRADE_MANAGEMENT",
+  "generatedAtIso": "2026-12-31T10:01:13.812Z",
+  "datasetSha256": "ffad092fb3977f9550c53d9445c628220d6c5cced093584da285101438cc574c",
+  "eligibleDaysTotal": 647,
+  "summaries": {
+    "B0__RAW_ECN": {
+      "label": "B0_RAW_ECN",
+      "totalTrades": 1153,
+      "wins": 501,
+      "losses": 651,
+      "be": 1,
+      "wrPct": 43.5,
+      "wilsonLowPct": 40.6,
+      "wilsonHighPct": 46.3,
+      "netR": 41.63,
+      "expR": 0.036,
+      "pf": 1.06,
+      "avgWinR": 1.38,
+      "avgLossR": -1,
+      "maxDdR": 48.84,
+      "maxDdEquityPct": 11.69,
+      "maxConsecLosses": 11,
+      "eligibleDays": 647,
+      "signalsPerEligibleDay": 1.78,
+      "zeroTradeDays": 78,
+      "days3Plus": 154,
+      "daysOver4": 0,
+      "posMonths": 16,
+      "negMonths": 14,
+      "exDec2026": {
+        "n": 1111,
+        "wins": 473,
+        "wrPct": 42.6,
+        "netR": 17.97,
+        "expR": 0.016,
+        "pf": 1.03
+      },
+      "byWindow": {
+        "2024": {
+          "n": 455,
+          "wins": 176,
+          "losses": 279,
+          "be": 0,
+          "wrPct": 38.7,
+          "netR": -27.02,
+          "expR": -0.059,
+          "pf": 0.9,
+          "maxDdEquityPct": 8.48
+        },
+        "2026": {
+          "n": 477,
+          "wins": 232,
+          "losses": 244,
+          "be": 1,
+          "wrPct": 48.6,
+          "netR": 64.06,
+          "expR": 0.134,
+          "pf": 1.26,
+          "maxDdEquityPct": 3.69
+        },
+        "2025_H1": {
+          "n": 221,
+          "wins": 93,
+          "losses": 128,
+          "be": 0,
+          "wrPct": 42.1,
+          "netR": 4.59,
+          "expR": 0.021,
+          "pf": 1.04,
+          "maxDdEquityPct": 5.41
+        }
+      },
+      "byMonth": {
+        "2024-01": {
+          "n": 32,
+          "wins": 12,
+          "wrPct": 37.5,
+          "netR": -4.07
+        },
+        "2024-02": {
+          "n": 15,
+          "wins": 4,
+          "wrPct": 26.7,
+          "netR": -4.86
+        },
+        "2024-03": {
+          "n": 37,
+          "wins": 15,
+          "wrPct": 40.5,
+          "netR": -1.58
+        },
+        "2024-04": {
+          "n": 43,
+          "wins": 18,
+          "wrPct": 41.9,
+          "netR": 1.37
+        },
+        "2024-05": {
+          "n": 38,
+          "wins": 13,
+          "wrPct": 34.2,
+          "netR": -6.08
+        },
+        "2024-06": {
+          "n": 37,
+          "wins": 13,
+          "wrPct": 35.1,
+          "netR": -5.33
+        },
+        "2024-07": {
+          "n": 50,
+          "wins": 21,
+          "wrPct": 42,
+          "netR": 1.8
+        },
+        "2024-08": {
+          "n": 40,
+          "wins": 19,
+          "wrPct": 47.5,
+          "netR": 6.93
+        },
+        "2024-09": {
+          "n": 37,
+          "wins": 18,
+          "wrPct": 48.6,
+          "netR": 5.97
+        },
+        "2024-10": {
+          "n": 41,
+          "wins": 14,
+          "wrPct": 34.1,
+          "netR": -7.61
+        },
+        "2024-11": {
+          "n": 48,
+          "wins": 19,
+          "wrPct": 39.6,
+          "netR": -1.04
+        },
+        "2024-12": {
+          "n": 37,
+          "wins": 10,
+          "wrPct": 27,
+          "netR": -12.52
+        },
+        "2025-01": {
+          "n": 36,
+          "wins": 13,
+          "wrPct": 36.1,
+          "netR": -3.53
+        },
+        "2025-02": {
+          "n": 31,
+          "wins": 8,
+          "wrPct": 25.8,
+          "netR": -10.99
+        },
+        "2025-03": {
+          "n": 38,
+          "wins": 23,
+          "wrPct": 60.5,
+          "netR": 17.98
+        },
+        "2025-04": {
+          "n": 36,
+          "wins": 18,
+          "wrPct": 50,
+          "netR": 5.94
+        },
+        "2025-05": {
+          "n": 39,
+          "wins": 18,
+          "wrPct": 46.2,
+          "netR": 3.83
+        },
+        "2025-06": {
+          "n": 41,
+          "wins": 13,
+          "wrPct": 31.7,
+          "netR": -8.64
+        },
+        "2026-01": {
+          "n": 39,
+          "wins": 20,
+          "wrPct": 51.3,
+          "netR": 7.97
+        },
+        "2026-02": {
+          "n": 47,
+          "wins": 22,
+          "wrPct": 46.8,
+          "netR": 6.2
+        },
+        "2026-03": {
+          "n": 35,
+          "wins": 16,
+          "wrPct": 45.7,
+          "netR": 1.63
+        },
+        "2026-04": {
+          "n": 36,
+          "wins": 13,
+          "wrPct": 36.1,
+          "netR": -5.59
+        },
+        "2026-05": {
+          "n": 34,
+          "wins": 17,
+          "wrPct": 50,
+          "netR": 6.04
+        },
+        "2026-06": {
+          "n": 43,
+          "wins": 18,
+          "wrPct": 41.9,
+          "netR": -2.31
+        },
+        "2026-07": {
+          "n": 43,
+          "wins": 16,
+          "wrPct": 37.2,
+          "netR": -4.93
+        },
+        "2026-08": {
+          "n": 50,
+          "wins": 26,
+          "wrPct": 52,
+          "netR": 9.07
+        },
+        "2026-09": {
+          "n": 29,
+          "wins": 16,
+          "wrPct": 55.2,
+          "netR": 8.61
+        },
+        "2026-10": {
+          "n": 46,
+          "wins": 23,
+          "wrPct": 50,
+          "netR": 6.32
+        },
+        "2026-11": {
+          "n": 33,
+          "wins": 17,
+          "wrPct": 51.5,
+          "netR": 7.39
+        },
+        "2026-12": {
+          "n": 42,
+          "wins": 28,
+          "wrPct": 66.7,
+          "netR": 23.66
+        }
+      }
+    },
+    "C1__RAW_ECN": {
+      "label": "C1_RAW_ECN",
+      "totalTrades": 1076,
+      "wins": 474,
+      "losses": 601,
+      "be": 1,
+      "wrPct": 44.1,
+      "wilsonLowPct": 41.1,
+      "wilsonHighPct": 47,
+      "netR": 53.42,
+      "expR": 0.05,
+      "pf": 1.09,
+      "avgWinR": 1.38,
+      "avgLossR": -1,
+      "maxDdR": 45.45,
+      "maxDdEquityPct": 10.93,
+      "maxConsecLosses": 10,
+      "eligibleDays": 647,
+      "signalsPerEligibleDay": 1.66,
+      "zeroTradeDays": 93,
+      "days3Plus": 131,
+      "daysOver4": 0,
+      "posMonths": 15,
+      "negMonths": 15,
+      "exDec2026": {
+        "n": 1035,
+        "wins": 447,
+        "wrPct": 43.2,
+        "netR": 31.84,
+        "expR": 0.031,
+        "pf": 1.05
+      },
+      "byWindow": {
+        "2024": {
+          "n": 426,
+          "wins": 164,
+          "losses": 262,
+          "be": 0,
+          "wrPct": 38.5,
+          "netR": -27.61,
+          "expR": -0.065,
+          "pf": 0.89,
+          "maxDdEquityPct": 8.26
+        },
+        "2026": {
+          "n": 445,
+          "wins": 224,
+          "losses": 220,
+          "be": 1,
+          "wrPct": 50.3,
+          "netR": 77.59,
+          "expR": 0.174,
+          "pf": 1.35,
+          "maxDdEquityPct": 2.95
+        },
+        "2025_H1": {
+          "n": 205,
+          "wins": 86,
+          "losses": 119,
+          "be": 0,
+          "wrPct": 42,
+          "netR": 3.44,
+          "expR": 0.017,
+          "pf": 1.03,
+          "maxDdEquityPct": 4.44
+        }
+      },
+      "byMonth": {
+        "2024-01": {
+          "n": 31,
+          "wins": 11,
+          "wrPct": 35.5,
+          "netR": -5.61
+        },
+        "2024-02": {
+          "n": 15,
+          "wins": 4,
+          "wrPct": 26.7,
+          "netR": -4.86
+        },
+        "2024-03": {
+          "n": 35,
+          "wins": 14,
+          "wrPct": 40,
+          "netR": -1.6
+        },
+        "2024-04": {
+          "n": 38,
+          "wins": 15,
+          "wrPct": 39.5,
+          "netR": -1
+        },
+        "2024-05": {
+          "n": 38,
+          "wins": 13,
+          "wrPct": 34.2,
+          "netR": -6.08
+        },
+        "2024-06": {
+          "n": 33,
+          "wins": 11,
+          "wrPct": 33.3,
+          "netR": -6.44
+        },
+        "2024-07": {
+          "n": 47,
+          "wins": 20,
+          "wrPct": 42.6,
+          "netR": 2.18
+        },
+        "2024-08": {
+          "n": 38,
+          "wins": 19,
+          "wrPct": 50,
+          "netR": 8.93
+        },
+        "2024-09": {
+          "n": 35,
+          "wins": 15,
+          "wrPct": 42.9,
+          "netR": 0.6
+        },
+        "2024-10": {
+          "n": 37,
+          "wins": 15,
+          "wrPct": 40.5,
+          "netR": -1.21
+        },
+        "2024-11": {
+          "n": 44,
+          "wins": 17,
+          "wrPct": 38.6,
+          "netR": -2
+        },
+        "2024-12": {
+          "n": 35,
+          "wins": 10,
+          "wrPct": 28.6,
+          "netR": -10.52
+        },
+        "2025-01": {
+          "n": 36,
+          "wins": 14,
+          "wrPct": 38.9,
+          "netR": -1.09
+        },
+        "2025-02": {
+          "n": 31,
+          "wins": 8,
+          "wrPct": 25.8,
+          "netR": -10.99
+        },
+        "2025-03": {
+          "n": 31,
+          "wins": 17,
+          "wrPct": 54.8,
+          "netR": 10.27
+        },
+        "2025-04": {
+          "n": 33,
+          "wins": 17,
+          "wrPct": 51.5,
+          "netR": 6.63
+        },
+        "2025-05": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": 5.47
+        },
+        "2025-06": {
+          "n": 39,
+          "wins": 13,
+          "wrPct": 33.3,
+          "netR": -6.85
+        },
+        "2026-01": {
+          "n": 36,
+          "wins": 18,
+          "wrPct": 50,
+          "netR": 6.43
+        },
+        "2026-02": {
+          "n": 45,
+          "wins": 21,
+          "wrPct": 46.7,
+          "netR": 5.8
+        },
+        "2026-03": {
+          "n": 31,
+          "wins": 15,
+          "wrPct": 48.4,
+          "netR": 3.44
+        },
+        "2026-04": {
+          "n": 32,
+          "wins": 13,
+          "wrPct": 40.6,
+          "netR": -1.59
+        },
+        "2026-05": {
+          "n": 32,
+          "wins": 17,
+          "wrPct": 53.1,
+          "netR": 8.04
+        },
+        "2026-06": {
+          "n": 40,
+          "wins": 16,
+          "wrPct": 40,
+          "netR": -3.73
+        },
+        "2026-07": {
+          "n": 40,
+          "wins": 16,
+          "wrPct": 40,
+          "netR": -2.1
+        },
+        "2026-08": {
+          "n": 45,
+          "wins": 26,
+          "wrPct": 57.8,
+          "netR": 14.07
+        },
+        "2026-09": {
+          "n": 29,
+          "wins": 16,
+          "wrPct": 55.2,
+          "netR": 9.22
+        },
+        "2026-10": {
+          "n": 44,
+          "wins": 23,
+          "wrPct": 52.3,
+          "netR": 8.32
+        },
+        "2026-11": {
+          "n": 30,
+          "wins": 16,
+          "wrPct": 53.3,
+          "netR": 8.11
+        },
+        "2026-12": {
+          "n": 41,
+          "wins": 27,
+          "wrPct": 65.9,
+          "netR": 21.58
+        }
+      }
+    },
+    "C1_MANAGED_MATCHED__RAW_ECN": {
+      "label": "C1_MANAGED_MATCHED_RAW_ECN",
+      "totalTrades": 1076,
+      "wins": 506,
+      "losses": 569,
+      "be": 1,
+      "wrPct": 47,
+      "wilsonLowPct": 44.1,
+      "wilsonHighPct": 50,
+      "netR": 15.29,
+      "expR": 0.014,
+      "pf": 1.03,
+      "avgWinR": 1.15,
+      "avgLossR": -1,
+      "maxDdR": 54.81,
+      "maxDdEquityPct": 12.96,
+      "maxConsecLosses": 9,
+      "eligibleDays": 647,
+      "signalsPerEligibleDay": 1.66,
+      "zeroTradeDays": 93,
+      "days3Plus": 131,
+      "daysOver4": 0,
+      "posMonths": 17,
+      "negMonths": 13,
+      "exDec2026": {
+        "n": 1035,
+        "wins": 478,
+        "wrPct": 46.2,
+        "netR": -2.69,
+        "expR": -0.003,
+        "pf": 1
+      },
+      "byWindow": {
+        "2024": {
+          "n": 426,
+          "wins": 179,
+          "losses": 247,
+          "be": 0,
+          "wrPct": 42,
+          "netR": -36.33,
+          "expR": -0.085,
+          "pf": 0.85,
+          "maxDdEquityPct": 10.47
+        },
+        "2026": {
+          "n": 445,
+          "wins": 233,
+          "losses": 211,
+          "be": 1,
+          "wrPct": 52.4,
+          "netR": 56.26,
+          "expR": 0.126,
+          "pf": 1.27,
+          "maxDdEquityPct": 2.82
+        },
+        "2025_H1": {
+          "n": 205,
+          "wins": 94,
+          "losses": 111,
+          "be": 0,
+          "wrPct": 45.9,
+          "netR": -4.63,
+          "expR": -0.023,
+          "pf": 0.96,
+          "maxDdEquityPct": 4.42
+        }
+      },
+      "byMonth": {
+        "2024-01": {
+          "n": 31,
+          "wins": 12,
+          "wrPct": 38.7,
+          "netR": -7.04
+        },
+        "2024-02": {
+          "n": 15,
+          "wins": 4,
+          "wrPct": 26.7,
+          "netR": -5.49
+        },
+        "2024-03": {
+          "n": 35,
+          "wins": 14,
+          "wrPct": 40,
+          "netR": -2.32
+        },
+        "2024-04": {
+          "n": 38,
+          "wins": 15,
+          "wrPct": 39.5,
+          "netR": -3.38
+        },
+        "2024-05": {
+          "n": 38,
+          "wins": 15,
+          "wrPct": 39.5,
+          "netR": -5.36
+        },
+        "2024-06": {
+          "n": 33,
+          "wins": 14,
+          "wrPct": 42.4,
+          "netR": -3.57
+        },
+        "2024-07": {
+          "n": 47,
+          "wins": 22,
+          "wrPct": 46.8,
+          "netR": 0.11
+        },
+        "2024-08": {
+          "n": 38,
+          "wins": 19,
+          "wrPct": 50,
+          "netR": 4.03
+        },
+        "2024-09": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": 0.25
+        },
+        "2024-10": {
+          "n": 37,
+          "wins": 15,
+          "wrPct": 40.5,
+          "netR": -4.9
+        },
+        "2024-11": {
+          "n": 44,
+          "wins": 20,
+          "wrPct": 45.5,
+          "netR": 0.74
+        },
+        "2024-12": {
+          "n": 35,
+          "wins": 12,
+          "wrPct": 34.3,
+          "netR": -9.41
+        },
+        "2025-01": {
+          "n": 36,
+          "wins": 18,
+          "wrPct": 50,
+          "netR": 1.34
+        },
+        "2025-02": {
+          "n": 31,
+          "wins": 8,
+          "wrPct": 25.8,
+          "netR": -13.33
+        },
+        "2025-03": {
+          "n": 31,
+          "wins": 18,
+          "wrPct": 58.1,
+          "netR": 8.28
+        },
+        "2025-04": {
+          "n": 33,
+          "wins": 18,
+          "wrPct": 54.5,
+          "netR": 3.81
+        },
+        "2025-05": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": 2.45
+        },
+        "2025-06": {
+          "n": 39,
+          "wins": 15,
+          "wrPct": 38.5,
+          "netR": -7.19
+        },
+        "2026-01": {
+          "n": 36,
+          "wins": 19,
+          "wrPct": 52.8,
+          "netR": 5.63
+        },
+        "2026-02": {
+          "n": 45,
+          "wins": 22,
+          "wrPct": 48.9,
+          "netR": 4.35
+        },
+        "2026-03": {
+          "n": 31,
+          "wins": 17,
+          "wrPct": 54.8,
+          "netR": 4.99
+        },
+        "2026-04": {
+          "n": 32,
+          "wins": 14,
+          "wrPct": 43.8,
+          "netR": -2.76
+        },
+        "2026-05": {
+          "n": 32,
+          "wins": 17,
+          "wrPct": 53.1,
+          "netR": 4.09
+        },
+        "2026-06": {
+          "n": 40,
+          "wins": 17,
+          "wrPct": 42.5,
+          "netR": -2.26
+        },
+        "2026-07": {
+          "n": 40,
+          "wins": 17,
+          "wrPct": 42.5,
+          "netR": -3.54
+        },
+        "2026-08": {
+          "n": 45,
+          "wins": 26,
+          "wrPct": 57.8,
+          "netR": 9.42
+        },
+        "2026-09": {
+          "n": 29,
+          "wins": 17,
+          "wrPct": 58.6,
+          "netR": 8.95
+        },
+        "2026-10": {
+          "n": 44,
+          "wins": 23,
+          "wrPct": 52.3,
+          "netR": 2.85
+        },
+        "2026-11": {
+          "n": 30,
+          "wins": 16,
+          "wrPct": 53.3,
+          "netR": 6.56
+        },
+        "2026-12": {
+          "n": 41,
+          "wins": 28,
+          "wrPct": 68.3,
+          "netR": 17.98
+        }
+      }
+    },
+    "C1_MANAGED_PORTFOLIO__RAW_ECN": {
+      "label": "C1_MANAGED_PORTFOLIO_RAW_ECN",
+      "totalTrades": 1070,
+      "wins": 503,
+      "losses": 566,
+      "be": 1,
+      "wrPct": 47,
+      "wilsonLowPct": 44,
+      "wilsonHighPct": 50,
+      "netR": 4.42,
+      "expR": 0.004,
+      "pf": 1.01,
+      "avgWinR": 1.13,
+      "avgLossR": -1,
+      "maxDdR": 56.82,
+      "maxDdEquityPct": 13.39,
+      "maxConsecLosses": 9,
+      "eligibleDays": 647,
+      "signalsPerEligibleDay": 1.65,
+      "zeroTradeDays": 93,
+      "days3Plus": 126,
+      "daysOver4": 0,
+      "posMonths": 16,
+      "negMonths": 13,
+      "exDec2026": {
+        "n": 1029,
+        "wins": 475,
+        "wrPct": 46.2,
+        "netR": -13.18,
+        "expR": -0.013,
+        "pf": 0.98
+      },
+      "byWindow": {
+        "2024": {
+          "n": 424,
+          "wins": 180,
+          "losses": 244,
+          "be": 0,
+          "wrPct": 42.5,
+          "netR": -37.87,
+          "expR": -0.089,
+          "pf": 0.84,
+          "maxDdEquityPct": 10.73
+        },
+        "2026": {
+          "n": 441,
+          "wins": 229,
+          "losses": 211,
+          "be": 1,
+          "wrPct": 51.9,
+          "netR": 48.52,
+          "expR": 0.11,
+          "pf": 1.23,
+          "maxDdEquityPct": 2.83
+        },
+        "2025_H1": {
+          "n": 205,
+          "wins": 94,
+          "losses": 111,
+          "be": 0,
+          "wrPct": 45.9,
+          "netR": -6.23,
+          "expR": -0.03,
+          "pf": 0.94,
+          "maxDdEquityPct": 4.45
+        }
+      },
+      "byMonth": {
+        "2024-01": {
+          "n": 31,
+          "wins": 12,
+          "wrPct": 38.7,
+          "netR": -7.27
+        },
+        "2024-02": {
+          "n": 15,
+          "wins": 4,
+          "wrPct": 26.7,
+          "netR": -5.65
+        },
+        "2024-03": {
+          "n": 35,
+          "wins": 14,
+          "wrPct": 40,
+          "netR": -3.04
+        },
+        "2024-04": {
+          "n": 37,
+          "wins": 15,
+          "wrPct": 40.5,
+          "netR": -2.94
+        },
+        "2024-05": {
+          "n": 38,
+          "wins": 15,
+          "wrPct": 39.5,
+          "netR": -5.71
+        },
+        "2024-06": {
+          "n": 33,
+          "wins": 14,
+          "wrPct": 42.4,
+          "netR": -4.02
+        },
+        "2024-07": {
+          "n": 45,
+          "wins": 22,
+          "wrPct": 48.9,
+          "netR": 1.33
+        },
+        "2024-08": {
+          "n": 38,
+          "wins": 19,
+          "wrPct": 50,
+          "netR": 3.42
+        },
+        "2024-09": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": 0
+        },
+        "2024-10": {
+          "n": 38,
+          "wins": 16,
+          "wrPct": 42.1,
+          "netR": -4.39
+        },
+        "2024-11": {
+          "n": 44,
+          "wins": 20,
+          "wrPct": 45.5,
+          "netR": 0.13
+        },
+        "2024-12": {
+          "n": 35,
+          "wins": 12,
+          "wrPct": 34.3,
+          "netR": -9.75
+        },
+        "2025-01": {
+          "n": 36,
+          "wins": 18,
+          "wrPct": 50,
+          "netR": 0.89
+        },
+        "2025-02": {
+          "n": 31,
+          "wins": 8,
+          "wrPct": 25.8,
+          "netR": -13.62
+        },
+        "2025-03": {
+          "n": 31,
+          "wins": 18,
+          "wrPct": 58.1,
+          "netR": 7.93
+        },
+        "2025-04": {
+          "n": 33,
+          "wins": 18,
+          "wrPct": 54.5,
+          "netR": 3.61
+        },
+        "2025-05": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": 2.23
+        },
+        "2025-06": {
+          "n": 39,
+          "wins": 15,
+          "wrPct": 38.5,
+          "netR": -7.27
+        },
+        "2026-01": {
+          "n": 36,
+          "wins": 19,
+          "wrPct": 52.8,
+          "netR": 5.49
+        },
+        "2026-02": {
+          "n": 45,
+          "wins": 22,
+          "wrPct": 48.9,
+          "netR": 4.21
+        },
+        "2026-03": {
+          "n": 30,
+          "wins": 16,
+          "wrPct": 53.3,
+          "netR": 3.64
+        },
+        "2026-04": {
+          "n": 32,
+          "wins": 14,
+          "wrPct": 43.8,
+          "netR": -2.92
+        },
+        "2026-05": {
+          "n": 32,
+          "wins": 17,
+          "wrPct": 53.1,
+          "netR": 3.96
+        },
+        "2026-06": {
+          "n": 41,
+          "wins": 17,
+          "wrPct": 41.5,
+          "netR": -3.5
+        },
+        "2026-07": {
+          "n": 41,
+          "wins": 17,
+          "wrPct": 41.5,
+          "netR": -4.87
+        },
+        "2026-08": {
+          "n": 44,
+          "wins": 25,
+          "wrPct": 56.8,
+          "netR": 7.75
+        },
+        "2026-09": {
+          "n": 29,
+          "wins": 17,
+          "wrPct": 58.6,
+          "netR": 8.69
+        },
+        "2026-10": {
+          "n": 42,
+          "wins": 22,
+          "wrPct": 52.4,
+          "netR": 2.39
+        },
+        "2026-11": {
+          "n": 28,
+          "wins": 15,
+          "wrPct": 53.6,
+          "netR": 6.1
+        },
+        "2026-12": {
+          "n": 41,
+          "wins": 28,
+          "wrPct": 68.3,
+          "netR": 17.6
+        }
+      }
+    },
+    "B0__MODERATE_LIVE": {
+      "label": "B0_MODERATE_LIVE",
+      "totalTrades": 1156,
+      "wins": 502,
+      "losses": 653,
+      "be": 1,
+      "wrPct": 43.4,
+      "wilsonLowPct": 40.6,
+      "wilsonHighPct": 46.3,
+      "netR": 0.47,
+      "expR": 0,
+      "pf": 1,
+      "avgWinR": 1.3,
+      "avgLossR": -1,
+      "maxDdR": 70.28,
+      "maxDdEquityPct": 16.28,
+      "maxConsecLosses": 11,
+      "eligibleDays": 647,
+      "signalsPerEligibleDay": 1.79,
+      "zeroTradeDays": 78,
+      "days3Plus": 154,
+      "daysOver4": 0,
+      "posMonths": 14,
+      "negMonths": 16,
+      "exDec2026": {
+        "n": 1114,
+        "wins": 474,
+        "wrPct": 42.5,
+        "netR": -21.58,
+        "expR": -0.019,
+        "pf": 0.97
+      },
+      "byWindow": {
+        "2024": {
+          "n": 455,
+          "wins": 176,
+          "losses": 279,
+          "be": 0,
+          "wrPct": 38.7,
+          "netR": -47.27,
+          "expR": -0.104,
+          "pf": 0.83,
+          "maxDdEquityPct": 12.63
+        },
+        "2026": {
+          "n": 479,
+          "wins": 232,
+          "losses": 246,
+          "be": 1,
+          "wrPct": 48.4,
+          "netR": 50.2,
+          "expR": 0.105,
+          "pf": 1.2,
+          "maxDdEquityPct": 4.47
+        },
+        "2025_H1": {
+          "n": 222,
+          "wins": 94,
+          "losses": 128,
+          "be": 0,
+          "wrPct": 42.3,
+          "netR": -2.46,
+          "expR": -0.011,
+          "pf": 0.98,
+          "maxDdEquityPct": 5.62
+        }
+      },
+      "byMonth": {
+        "2024-01": {
+          "n": 32,
+          "wins": 12,
+          "wrPct": 37.5,
+          "netR": -5.58
+        },
+        "2024-02": {
+          "n": 15,
+          "wins": 4,
+          "wrPct": 26.7,
+          "netR": -5.43
+        },
+        "2024-03": {
+          "n": 37,
+          "wins": 15,
+          "wrPct": 40.5,
+          "netR": -3.39
+        },
+        "2024-04": {
+          "n": 43,
+          "wins": 18,
+          "wrPct": 41.9,
+          "netR": -0.64
+        },
+        "2024-05": {
+          "n": 38,
+          "wins": 13,
+          "wrPct": 34.2,
+          "netR": -7.41
+        },
+        "2024-06": {
+          "n": 37,
+          "wins": 13,
+          "wrPct": 35.1,
+          "netR": -6.9
+        },
+        "2024-07": {
+          "n": 50,
+          "wins": 21,
+          "wrPct": 42,
+          "netR": -0.82
+        },
+        "2024-08": {
+          "n": 40,
+          "wins": 19,
+          "wrPct": 47.5,
+          "netR": 4.59
+        },
+        "2024-09": {
+          "n": 37,
+          "wins": 18,
+          "wrPct": 48.6,
+          "netR": 4.25
+        },
+        "2024-10": {
+          "n": 41,
+          "wins": 14,
+          "wrPct": 34.1,
+          "netR": -9.12
+        },
+        "2024-11": {
+          "n": 48,
+          "wins": 19,
+          "wrPct": 39.6,
+          "netR": -3.08
+        },
+        "2024-12": {
+          "n": 37,
+          "wins": 10,
+          "wrPct": 27,
+          "netR": -13.74
+        },
+        "2025-01": {
+          "n": 36,
+          "wins": 13,
+          "wrPct": 36.1,
+          "netR": -5.22
+        },
+        "2025-02": {
+          "n": 31,
+          "wins": 8,
+          "wrPct": 25.8,
+          "netR": -12.04
+        },
+        "2025-03": {
+          "n": 38,
+          "wins": 23,
+          "wrPct": 60.5,
+          "netR": 15.69
+        },
+        "2025-04": {
+          "n": 37,
+          "wins": 19,
+          "wrPct": 51.4,
+          "netR": 6.21
+        },
+        "2025-05": {
+          "n": 39,
+          "wins": 18,
+          "wrPct": 46.2,
+          "netR": 2.72
+        },
+        "2025-06": {
+          "n": 41,
+          "wins": 13,
+          "wrPct": 31.7,
+          "netR": -9.82
+        },
+        "2026-01": {
+          "n": 39,
+          "wins": 20,
+          "wrPct": 51.3,
+          "netR": 6.86
+        },
+        "2026-02": {
+          "n": 47,
+          "wins": 22,
+          "wrPct": 46.8,
+          "netR": 5.42
+        },
+        "2026-03": {
+          "n": 35,
+          "wins": 16,
+          "wrPct": 45.7,
+          "netR": 1.13
+        },
+        "2026-04": {
+          "n": 36,
+          "wins": 13,
+          "wrPct": 36.1,
+          "netR": -6.17
+        },
+        "2026-05": {
+          "n": 34,
+          "wins": 17,
+          "wrPct": 50,
+          "netR": 5.03
+        },
+        "2026-06": {
+          "n": 43,
+          "wins": 18,
+          "wrPct": 41.9,
+          "netR": -3.21
+        },
+        "2026-07": {
+          "n": 43,
+          "wins": 16,
+          "wrPct": 37.2,
+          "netR": -5.94
+        },
+        "2026-08": {
+          "n": 50,
+          "wins": 26,
+          "wrPct": 52,
+          "netR": 7.73
+        },
+        "2026-09": {
+          "n": 31,
+          "wins": 16,
+          "wrPct": 51.6,
+          "netR": 5.76
+        },
+        "2026-10": {
+          "n": 46,
+          "wins": 23,
+          "wrPct": 50,
+          "netR": 5.06
+        },
+        "2026-11": {
+          "n": 33,
+          "wins": 17,
+          "wrPct": 51.5,
+          "netR": 6.48
+        },
+        "2026-12": {
+          "n": 42,
+          "wins": 28,
+          "wrPct": 66.7,
+          "netR": 22.05
+        }
+      }
+    },
+    "C1__MODERATE_LIVE": {
+      "label": "C1_MODERATE_LIVE",
+      "totalTrades": 1077,
+      "wins": 474,
+      "losses": 602,
+      "be": 1,
+      "wrPct": 44,
+      "wilsonLowPct": 41.1,
+      "wilsonHighPct": 47,
+      "netR": 14.44,
+      "expR": 0.013,
+      "pf": 1.02,
+      "avgWinR": 1.3,
+      "avgLossR": -1,
+      "maxDdR": 65.82,
+      "maxDdEquityPct": 15.34,
+      "maxConsecLosses": 10,
+      "eligibleDays": 647,
+      "signalsPerEligibleDay": 1.66,
+      "zeroTradeDays": 93,
+      "days3Plus": 131,
+      "daysOver4": 0,
+      "posMonths": 13,
+      "negMonths": 17,
+      "exDec2026": {
+        "n": 1036,
+        "wins": 447,
+        "wrPct": 43.1,
+        "netR": -5.65,
+        "expR": -0.005,
+        "pf": 0.99
+      },
+      "byWindow": {
+        "2024": {
+          "n": 426,
+          "wins": 164,
+          "losses": 262,
+          "be": 0,
+          "wrPct": 38.5,
+          "netR": -46.46,
+          "expR": -0.109,
+          "pf": 0.82,
+          "maxDdEquityPct": 12.16
+        },
+        "2026": {
+          "n": 446,
+          "wins": 224,
+          "losses": 221,
+          "be": 1,
+          "wrPct": 50.2,
+          "netR": 65.15,
+          "expR": 0.146,
+          "pf": 1.3,
+          "maxDdEquityPct": 3.09
+        },
+        "2025_H1": {
+          "n": 205,
+          "wins": 86,
+          "losses": 119,
+          "be": 0,
+          "wrPct": 42,
+          "netR": -4.25,
+          "expR": -0.021,
+          "pf": 0.96,
+          "maxDdEquityPct": 4.67
+        }
+      },
+      "byMonth": {
+        "2024-01": {
+          "n": 31,
+          "wins": 11,
+          "wrPct": 35.5,
+          "netR": -6.98
+        },
+        "2024-02": {
+          "n": 15,
+          "wins": 4,
+          "wrPct": 26.7,
+          "netR": -5.43
+        },
+        "2024-03": {
+          "n": 35,
+          "wins": 14,
+          "wrPct": 40,
+          "netR": -3.36
+        },
+        "2024-04": {
+          "n": 38,
+          "wins": 15,
+          "wrPct": 39.5,
+          "netR": -2.71
+        },
+        "2024-05": {
+          "n": 38,
+          "wins": 13,
+          "wrPct": 34.2,
+          "netR": -7.41
+        },
+        "2024-06": {
+          "n": 33,
+          "wins": 11,
+          "wrPct": 33.3,
+          "netR": -7.72
+        },
+        "2024-07": {
+          "n": 47,
+          "wins": 20,
+          "wrPct": 42.6,
+          "netR": -0.31
+        },
+        "2024-08": {
+          "n": 38,
+          "wins": 19,
+          "wrPct": 50,
+          "netR": 6.59
+        },
+        "2024-09": {
+          "n": 35,
+          "wins": 15,
+          "wrPct": 42.9,
+          "netR": -0.81
+        },
+        "2024-10": {
+          "n": 37,
+          "wins": 15,
+          "wrPct": 40.5,
+          "netR": -2.79
+        },
+        "2024-11": {
+          "n": 44,
+          "wins": 17,
+          "wrPct": 38.6,
+          "netR": -3.79
+        },
+        "2024-12": {
+          "n": 35,
+          "wins": 10,
+          "wrPct": 28.6,
+          "netR": -11.74
+        },
+        "2025-01": {
+          "n": 36,
+          "wins": 14,
+          "wrPct": 38.9,
+          "netR": -2.87
+        },
+        "2025-02": {
+          "n": 31,
+          "wins": 8,
+          "wrPct": 25.8,
+          "netR": -12.04
+        },
+        "2025-03": {
+          "n": 31,
+          "wins": 17,
+          "wrPct": 54.8,
+          "netR": 8.6
+        },
+        "2025-04": {
+          "n": 33,
+          "wins": 17,
+          "wrPct": 51.5,
+          "netR": 5.62
+        },
+        "2025-05": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": 4.4
+        },
+        "2025-06": {
+          "n": 39,
+          "wins": 13,
+          "wrPct": 33.3,
+          "netR": -7.96
+        },
+        "2026-01": {
+          "n": 36,
+          "wins": 18,
+          "wrPct": 50,
+          "netR": 5.36
+        },
+        "2026-02": {
+          "n": 45,
+          "wins": 21,
+          "wrPct": 46.7,
+          "netR": 5.1
+        },
+        "2026-03": {
+          "n": 31,
+          "wins": 15,
+          "wrPct": 48.4,
+          "netR": 2.95
+        },
+        "2026-04": {
+          "n": 32,
+          "wins": 13,
+          "wrPct": 40.6,
+          "netR": -2.17
+        },
+        "2026-05": {
+          "n": 32,
+          "wins": 17,
+          "wrPct": 53.1,
+          "netR": 7.03
+        },
+        "2026-06": {
+          "n": 40,
+          "wins": 16,
+          "wrPct": 40,
+          "netR": -4.51
+        },
+        "2026-07": {
+          "n": 40,
+          "wins": 16,
+          "wrPct": 40,
+          "netR": -3.07
+        },
+        "2026-08": {
+          "n": 45,
+          "wins": 26,
+          "wrPct": 57.8,
+          "netR": 12.73
+        },
+        "2026-09": {
+          "n": 30,
+          "wins": 16,
+          "wrPct": 53.3,
+          "netR": 7.33
+        },
+        "2026-10": {
+          "n": 44,
+          "wins": 23,
+          "wrPct": 52.3,
+          "netR": 7.06
+        },
+        "2026-11": {
+          "n": 30,
+          "wins": 16,
+          "wrPct": 53.3,
+          "netR": 7.25
+        },
+        "2026-12": {
+          "n": 41,
+          "wins": 27,
+          "wrPct": 65.9,
+          "netR": 20.09
+        }
+      }
+    },
+    "C1_MANAGED_MATCHED__MODERATE_LIVE": {
+      "label": "C1_MANAGED_MATCHED_MODERATE_LIVE",
+      "totalTrades": 1077,
+      "wins": 494,
+      "losses": 582,
+      "be": 1,
+      "wrPct": 45.9,
+      "wilsonLowPct": 42.9,
+      "wilsonHighPct": 48.9,
+      "netR": -21.63,
+      "expR": -0.02,
+      "pf": 0.96,
+      "avgWinR": 1.13,
+      "avgLossR": -1,
+      "maxDdR": 75.45,
+      "maxDdEquityPct": 17.34,
+      "maxConsecLosses": 9,
+      "eligibleDays": 647,
+      "signalsPerEligibleDay": 1.66,
+      "zeroTradeDays": 93,
+      "days3Plus": 131,
+      "daysOver4": 0,
+      "posMonths": 14,
+      "negMonths": 16,
+      "exDec2026": {
+        "n": 1036,
+        "wins": 466,
+        "wrPct": 45,
+        "netR": -36.29,
+        "expR": -0.035,
+        "pf": 0.94
+      },
+      "byWindow": {
+        "2024": {
+          "n": 426,
+          "wins": 173,
+          "losses": 253,
+          "be": 0,
+          "wrPct": 40.6,
+          "netR": -55.05,
+          "expR": -0.129,
+          "pf": 0.78,
+          "maxDdEquityPct": 14.02
+        },
+        "2026": {
+          "n": 446,
+          "wins": 230,
+          "losses": 215,
+          "be": 1,
+          "wrPct": 51.6,
+          "netR": 42.85,
+          "expR": 0.096,
+          "pf": 1.2,
+          "maxDdEquityPct": 3.09
+        },
+        "2025_H1": {
+          "n": 205,
+          "wins": 91,
+          "losses": 114,
+          "be": 0,
+          "wrPct": 44.4,
+          "netR": -9.42,
+          "expR": -0.046,
+          "pf": 0.92,
+          "maxDdEquityPct": 4.49
+        }
+      },
+      "byMonth": {
+        "2024-01": {
+          "n": 31,
+          "wins": 11,
+          "wrPct": 35.5,
+          "netR": -9.02
+        },
+        "2024-02": {
+          "n": 15,
+          "wins": 4,
+          "wrPct": 26.7,
+          "netR": -6.35
+        },
+        "2024-03": {
+          "n": 35,
+          "wins": 14,
+          "wrPct": 40,
+          "netR": -3.82
+        },
+        "2024-04": {
+          "n": 38,
+          "wins": 15,
+          "wrPct": 39.5,
+          "netR": -4.27
+        },
+        "2024-05": {
+          "n": 38,
+          "wins": 14,
+          "wrPct": 36.8,
+          "netR": -7.35
+        },
+        "2024-06": {
+          "n": 33,
+          "wins": 12,
+          "wrPct": 36.4,
+          "netR": -7.55
+        },
+        "2024-07": {
+          "n": 47,
+          "wins": 21,
+          "wrPct": 44.7,
+          "netR": -2.19
+        },
+        "2024-08": {
+          "n": 38,
+          "wins": 19,
+          "wrPct": 50,
+          "netR": 3.26
+        },
+        "2024-09": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": 0.57
+        },
+        "2024-10": {
+          "n": 37,
+          "wins": 15,
+          "wrPct": 40.5,
+          "netR": -6.37
+        },
+        "2024-11": {
+          "n": 44,
+          "wins": 20,
+          "wrPct": 45.5,
+          "netR": -0.65
+        },
+        "2024-12": {
+          "n": 35,
+          "wins": 11,
+          "wrPct": 31.4,
+          "netR": -11.32
+        },
+        "2025-01": {
+          "n": 36,
+          "wins": 16,
+          "wrPct": 44.4,
+          "netR": -2.39
+        },
+        "2025-02": {
+          "n": 31,
+          "wins": 8,
+          "wrPct": 25.8,
+          "netR": -13.67
+        },
+        "2025-03": {
+          "n": 31,
+          "wins": 18,
+          "wrPct": 58.1,
+          "netR": 7.68
+        },
+        "2025-04": {
+          "n": 33,
+          "wins": 17,
+          "wrPct": 51.5,
+          "netR": 3.45
+        },
+        "2025-05": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": 2.84
+        },
+        "2025-06": {
+          "n": 39,
+          "wins": 15,
+          "wrPct": 38.5,
+          "netR": -7.34
+        },
+        "2026-01": {
+          "n": 36,
+          "wins": 18,
+          "wrPct": 50,
+          "netR": 3.15
+        },
+        "2026-02": {
+          "n": 45,
+          "wins": 21,
+          "wrPct": 46.7,
+          "netR": 2.64
+        },
+        "2026-03": {
+          "n": 31,
+          "wins": 16,
+          "wrPct": 51.6,
+          "netR": 3.34
+        },
+        "2026-04": {
+          "n": 32,
+          "wins": 13,
+          "wrPct": 40.6,
+          "netR": -3.76
+        },
+        "2026-05": {
+          "n": 32,
+          "wins": 17,
+          "wrPct": 53.1,
+          "netR": 2.83
+        },
+        "2026-06": {
+          "n": 40,
+          "wins": 17,
+          "wrPct": 42.5,
+          "netR": -3.41
+        },
+        "2026-07": {
+          "n": 40,
+          "wins": 17,
+          "wrPct": 42.5,
+          "netR": -2.49
+        },
+        "2026-08": {
+          "n": 45,
+          "wins": 26,
+          "wrPct": 57.8,
+          "netR": 7.7
+        },
+        "2026-09": {
+          "n": 30,
+          "wins": 18,
+          "wrPct": 60,
+          "netR": 9.01
+        },
+        "2026-10": {
+          "n": 44,
+          "wins": 23,
+          "wrPct": 52.3,
+          "netR": 3.25
+        },
+        "2026-11": {
+          "n": 30,
+          "wins": 16,
+          "wrPct": 53.3,
+          "netR": 5.94
+        },
+        "2026-12": {
+          "n": 41,
+          "wins": 28,
+          "wrPct": 68.3,
+          "netR": 14.66
+        }
+      }
+    },
+    "C1_MANAGED_PORTFOLIO__MODERATE_LIVE": {
+      "label": "C1_MANAGED_PORTFOLIO_MODERATE_LIVE",
+      "totalTrades": 1071,
+      "wins": 492,
+      "losses": 578,
+      "be": 1,
+      "wrPct": 45.9,
+      "wilsonLowPct": 43,
+      "wilsonHighPct": 48.9,
+      "netR": -38.35,
+      "expR": -0.036,
+      "pf": 0.93,
+      "avgWinR": 1.09,
+      "avgLossR": -1,
+      "maxDdR": 81.83,
+      "maxDdEquityPct": 18.64,
+      "maxConsecLosses": 9,
+      "eligibleDays": 647,
+      "signalsPerEligibleDay": 1.66,
+      "zeroTradeDays": 93,
+      "days3Plus": 128,
+      "daysOver4": 0,
+      "posMonths": 13,
+      "negMonths": 17,
+      "exDec2026": {
+        "n": 1031,
+        "wins": 465,
+        "wrPct": 45.1,
+        "netR": -51.33,
+        "expR": -0.05,
+        "pf": 0.91
+      },
+      "byWindow": {
+        "2024": {
+          "n": 423,
+          "wins": 174,
+          "losses": 249,
+          "be": 0,
+          "wrPct": 41.1,
+          "netR": -60.69,
+          "expR": -0.143,
+          "pf": 0.76,
+          "maxDdEquityPct": 15.08
+        },
+        "2026": {
+          "n": 443,
+          "wins": 227,
+          "losses": 215,
+          "be": 1,
+          "wrPct": 51.2,
+          "netR": 34.65,
+          "expR": 0.078,
+          "pf": 1.16,
+          "maxDdEquityPct": 3.56
+        },
+        "2025_H1": {
+          "n": 205,
+          "wins": 91,
+          "losses": 114,
+          "be": 0,
+          "wrPct": 44.4,
+          "netR": -12.31,
+          "expR": -0.06,
+          "pf": 0.89,
+          "maxDdEquityPct": 4.59
+        }
+      },
+      "byMonth": {
+        "2024-01": {
+          "n": 31,
+          "wins": 11,
+          "wrPct": 35.5,
+          "netR": -9.54
+        },
+        "2024-02": {
+          "n": 15,
+          "wins": 4,
+          "wrPct": 26.7,
+          "netR": -6.75
+        },
+        "2024-03": {
+          "n": 35,
+          "wins": 14,
+          "wrPct": 40,
+          "netR": -4.8
+        },
+        "2024-04": {
+          "n": 37,
+          "wins": 15,
+          "wrPct": 40.5,
+          "netR": -4.18
+        },
+        "2024-05": {
+          "n": 38,
+          "wins": 14,
+          "wrPct": 36.8,
+          "netR": -7.98
+        },
+        "2024-06": {
+          "n": 33,
+          "wins": 12,
+          "wrPct": 36.4,
+          "netR": -8.13
+        },
+        "2024-07": {
+          "n": 46,
+          "wins": 21,
+          "wrPct": 45.7,
+          "netR": -2.7
+        },
+        "2024-08": {
+          "n": 38,
+          "wins": 19,
+          "wrPct": 50,
+          "netR": 2
+        },
+        "2024-09": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": -0.02
+        },
+        "2024-10": {
+          "n": 38,
+          "wins": 16,
+          "wrPct": 42.1,
+          "netR": -6.2
+        },
+        "2024-11": {
+          "n": 43,
+          "wins": 20,
+          "wrPct": 46.5,
+          "netR": -1.43
+        },
+        "2024-12": {
+          "n": 34,
+          "wins": 11,
+          "wrPct": 32.4,
+          "netR": -10.95
+        },
+        "2025-01": {
+          "n": 36,
+          "wins": 16,
+          "wrPct": 44.4,
+          "netR": -3.11
+        },
+        "2025-02": {
+          "n": 31,
+          "wins": 8,
+          "wrPct": 25.8,
+          "netR": -14.25
+        },
+        "2025-03": {
+          "n": 31,
+          "wins": 18,
+          "wrPct": 58.1,
+          "netR": 7.07
+        },
+        "2025-04": {
+          "n": 33,
+          "wins": 17,
+          "wrPct": 51.5,
+          "netR": 3.1
+        },
+        "2025-05": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": 2.45
+        },
+        "2025-06": {
+          "n": 39,
+          "wins": 15,
+          "wrPct": 38.5,
+          "netR": -7.57
+        },
+        "2026-01": {
+          "n": 36,
+          "wins": 18,
+          "wrPct": 50,
+          "netR": 2.92
+        },
+        "2026-02": {
+          "n": 45,
+          "wins": 21,
+          "wrPct": 46.7,
+          "netR": 2.36
+        },
+        "2026-03": {
+          "n": 31,
+          "wins": 16,
+          "wrPct": 51.6,
+          "netR": 3.15
+        },
+        "2026-04": {
+          "n": 32,
+          "wins": 13,
+          "wrPct": 40.6,
+          "netR": -4.04
+        },
+        "2026-05": {
+          "n": 32,
+          "wins": 17,
+          "wrPct": 53.1,
+          "netR": 2.51
+        },
+        "2026-06": {
+          "n": 41,
+          "wins": 17,
+          "wrPct": 41.5,
+          "netR": -4.79
+        },
+        "2026-07": {
+          "n": 41,
+          "wins": 17,
+          "wrPct": 41.5,
+          "netR": -4.13
+        },
+        "2026-08": {
+          "n": 44,
+          "wins": 25,
+          "wrPct": 56.8,
+          "netR": 5.87
+        },
+        "2026-09": {
+          "n": 30,
+          "wins": 18,
+          "wrPct": 60,
+          "netR": 8.55
+        },
+        "2026-10": {
+          "n": 43,
+          "wins": 23,
+          "wrPct": 53.5,
+          "netR": 3.83
+        },
+        "2026-11": {
+          "n": 28,
+          "wins": 15,
+          "wrPct": 53.6,
+          "netR": 5.44
+        },
+        "2026-12": {
+          "n": 40,
+          "wins": 27,
+          "wrPct": 67.5,
+          "netR": 12.98
+        }
+      }
+    },
+    "B0__FINAGE_STRESS": {
+      "label": "B0_FINAGE_STRESS",
+      "totalTrades": 1159,
+      "wins": 502,
+      "losses": 655,
+      "be": 2,
+      "wrPct": 43.3,
+      "wilsonLowPct": 40.5,
+      "wilsonHighPct": 46.2,
+      "netR": -42.93,
+      "expR": -0.037,
+      "pf": 0.93,
+      "avgWinR": 1.21,
+      "avgLossR": -1,
+      "maxDdR": 92.27,
+      "maxDdEquityPct": 20.75,
+      "maxConsecLosses": 11,
+      "eligibleDays": 647,
+      "signalsPerEligibleDay": 1.79,
+      "zeroTradeDays": 78,
+      "days3Plus": 154,
+      "daysOver4": 0,
+      "posMonths": 14,
+      "negMonths": 16,
+      "exDec2026": {
+        "n": 1115,
+        "wins": 473,
+        "wrPct": 42.4,
+        "netR": -63.29,
+        "expR": -0.057,
+        "pf": 0.9
+      },
+      "byWindow": {
+        "2024": {
+          "n": 455,
+          "wins": 175,
+          "losses": 279,
+          "be": 1,
+          "wrPct": 38.5,
+          "netR": -68.07,
+          "expR": -0.15,
+          "pf": 0.76,
+          "maxDdEquityPct": 16.7
+        },
+        "2026": {
+          "n": 481,
+          "wins": 233,
+          "losses": 247,
+          "be": 1,
+          "wrPct": 48.4,
+          "netR": 37.37,
+          "expR": 0.078,
+          "pf": 1.15,
+          "maxDdEquityPct": 5.32
+        },
+        "2025_H1": {
+          "n": 223,
+          "wins": 94,
+          "losses": 129,
+          "be": 0,
+          "wrPct": 42.2,
+          "netR": -12.23,
+          "expR": -0.055,
+          "pf": 0.9,
+          "maxDdEquityPct": 5.86
+        }
+      },
+      "byMonth": {
+        "2024-01": {
+          "n": 32,
+          "wins": 12,
+          "wrPct": 37.5,
+          "netR": -7.11
+        },
+        "2024-02": {
+          "n": 15,
+          "wins": 4,
+          "wrPct": 26.7,
+          "netR": -6
+        },
+        "2024-03": {
+          "n": 37,
+          "wins": 15,
+          "wrPct": 40.5,
+          "netR": -5.22
+        },
+        "2024-04": {
+          "n": 43,
+          "wins": 18,
+          "wrPct": 41.9,
+          "netR": -2.72
+        },
+        "2024-05": {
+          "n": 38,
+          "wins": 13,
+          "wrPct": 34.2,
+          "netR": -8.81
+        },
+        "2024-06": {
+          "n": 37,
+          "wins": 13,
+          "wrPct": 35.1,
+          "netR": -8.51
+        },
+        "2024-07": {
+          "n": 50,
+          "wins": 21,
+          "wrPct": 42,
+          "netR": -3.49
+        },
+        "2024-08": {
+          "n": 40,
+          "wins": 19,
+          "wrPct": 47.5,
+          "netR": 2.23
+        },
+        "2024-09": {
+          "n": 37,
+          "wins": 18,
+          "wrPct": 48.6,
+          "netR": 2.44
+        },
+        "2024-10": {
+          "n": 41,
+          "wins": 13,
+          "wrPct": 31.7,
+          "netR": -10.68
+        },
+        "2024-11": {
+          "n": 48,
+          "wins": 19,
+          "wrPct": 39.6,
+          "netR": -5.2
+        },
+        "2024-12": {
+          "n": 37,
+          "wins": 10,
+          "wrPct": 27,
+          "netR": -15
+        },
+        "2025-01": {
+          "n": 36,
+          "wins": 13,
+          "wrPct": 36.1,
+          "netR": -6.92
+        },
+        "2025-02": {
+          "n": 31,
+          "wins": 8,
+          "wrPct": 25.8,
+          "netR": -13.11
+        },
+        "2025-03": {
+          "n": 38,
+          "wins": 23,
+          "wrPct": 60.5,
+          "netR": 13.32
+        },
+        "2025-04": {
+          "n": 37,
+          "wins": 19,
+          "wrPct": 51.4,
+          "netR": 5.03
+        },
+        "2025-05": {
+          "n": 39,
+          "wins": 18,
+          "wrPct": 46.2,
+          "netR": 1.53
+        },
+        "2025-06": {
+          "n": 42,
+          "wins": 13,
+          "wrPct": 31,
+          "netR": -12.08
+        },
+        "2026-01": {
+          "n": 39,
+          "wins": 20,
+          "wrPct": 51.3,
+          "netR": 5.69
+        },
+        "2026-02": {
+          "n": 47,
+          "wins": 22,
+          "wrPct": 46.8,
+          "netR": 4.58
+        },
+        "2026-03": {
+          "n": 35,
+          "wins": 16,
+          "wrPct": 45.7,
+          "netR": 0.56
+        },
+        "2026-04": {
+          "n": 36,
+          "wins": 13,
+          "wrPct": 36.1,
+          "netR": -6.83
+        },
+        "2026-05": {
+          "n": 34,
+          "wins": 17,
+          "wrPct": 50,
+          "netR": 3.91
+        },
+        "2026-06": {
+          "n": 43,
+          "wins": 18,
+          "wrPct": 41.9,
+          "netR": -4.12
+        },
+        "2026-07": {
+          "n": 43,
+          "wins": 16,
+          "wrPct": 37.2,
+          "netR": -7.05
+        },
+        "2026-08": {
+          "n": 50,
+          "wins": 26,
+          "wrPct": 52,
+          "netR": 6.24
+        },
+        "2026-09": {
+          "n": 31,
+          "wins": 16,
+          "wrPct": 51.6,
+          "netR": 4.79
+        },
+        "2026-10": {
+          "n": 46,
+          "wins": 23,
+          "wrPct": 50,
+          "netR": 3.72
+        },
+        "2026-11": {
+          "n": 33,
+          "wins": 17,
+          "wrPct": 51.5,
+          "netR": 5.52
+        },
+        "2026-12": {
+          "n": 44,
+          "wins": 29,
+          "wrPct": 65.9,
+          "netR": 20.36
+        }
+      }
+    },
+    "C1__FINAGE_STRESS": {
+      "label": "C1_FINAGE_STRESS",
+      "totalTrades": 1078,
+      "wins": 473,
+      "losses": 603,
+      "be": 2,
+      "wrPct": 43.9,
+      "wilsonLowPct": 40.9,
+      "wilsonHighPct": 46.9,
+      "netR": -26.3,
+      "expR": -0.024,
+      "pf": 0.96,
+      "avgWinR": 1.21,
+      "avgLossR": -1,
+      "maxDdR": 87.28,
+      "maxDdEquityPct": 19.75,
+      "maxConsecLosses": 10,
+      "eligibleDays": 647,
+      "signalsPerEligibleDay": 1.67,
+      "zeroTradeDays": 93,
+      "days3Plus": 131,
+      "daysOver4": 0,
+      "posMonths": 13,
+      "negMonths": 17,
+      "exDec2026": {
+        "n": 1036,
+        "wins": 446,
+        "wrPct": 43.1,
+        "netR": -43.8,
+        "expR": -0.042,
+        "pf": 0.93
+      },
+      "byWindow": {
+        "2024": {
+          "n": 426,
+          "wins": 163,
+          "losses": 262,
+          "be": 1,
+          "wrPct": 38.3,
+          "netR": -65.85,
+          "expR": -0.155,
+          "pf": 0.75,
+          "maxDdEquityPct": 16.13
+        },
+        "2026": {
+          "n": 447,
+          "wins": 224,
+          "losses": 222,
+          "be": 1,
+          "wrPct": 50.1,
+          "netR": 51.76,
+          "expR": 0.116,
+          "pf": 1.23,
+          "maxDdEquityPct": 3.33
+        },
+        "2025_H1": {
+          "n": 205,
+          "wins": 86,
+          "losses": 119,
+          "be": 0,
+          "wrPct": 42,
+          "netR": -12.21,
+          "expR": -0.06,
+          "pf": 0.9,
+          "maxDdEquityPct": 4.92
+        }
+      },
+      "byMonth": {
+        "2024-01": {
+          "n": 31,
+          "wins": 11,
+          "wrPct": 35.5,
+          "netR": -8.37
+        },
+        "2024-02": {
+          "n": 15,
+          "wins": 4,
+          "wrPct": 26.7,
+          "netR": -6
+        },
+        "2024-03": {
+          "n": 35,
+          "wins": 14,
+          "wrPct": 40,
+          "netR": -5.14
+        },
+        "2024-04": {
+          "n": 38,
+          "wins": 15,
+          "wrPct": 39.5,
+          "netR": -4.48
+        },
+        "2024-05": {
+          "n": 38,
+          "wins": 13,
+          "wrPct": 34.2,
+          "netR": -8.81
+        },
+        "2024-06": {
+          "n": 33,
+          "wins": 11,
+          "wrPct": 33.3,
+          "netR": -9.03
+        },
+        "2024-07": {
+          "n": 47,
+          "wins": 20,
+          "wrPct": 42.6,
+          "netR": -2.86
+        },
+        "2024-08": {
+          "n": 38,
+          "wins": 19,
+          "wrPct": 50,
+          "netR": 4.23
+        },
+        "2024-09": {
+          "n": 35,
+          "wins": 15,
+          "wrPct": 42.9,
+          "netR": -2.32
+        },
+        "2024-10": {
+          "n": 37,
+          "wins": 14,
+          "wrPct": 37.8,
+          "netR": -4.42
+        },
+        "2024-11": {
+          "n": 44,
+          "wins": 17,
+          "wrPct": 38.6,
+          "netR": -5.65
+        },
+        "2024-12": {
+          "n": 35,
+          "wins": 10,
+          "wrPct": 28.6,
+          "netR": -13
+        },
+        "2025-01": {
+          "n": 36,
+          "wins": 14,
+          "wrPct": 38.9,
+          "netR": -4.66
+        },
+        "2025-02": {
+          "n": 31,
+          "wins": 8,
+          "wrPct": 25.8,
+          "netR": -13.11
+        },
+        "2025-03": {
+          "n": 31,
+          "wins": 17,
+          "wrPct": 54.8,
+          "netR": 6.87
+        },
+        "2025-04": {
+          "n": 33,
+          "wins": 17,
+          "wrPct": 51.5,
+          "netR": 4.56
+        },
+        "2025-05": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": 3.25
+        },
+        "2025-06": {
+          "n": 39,
+          "wins": 13,
+          "wrPct": 33.3,
+          "netR": -9.12
+        },
+        "2026-01": {
+          "n": 36,
+          "wins": 18,
+          "wrPct": 50,
+          "netR": 4.24
+        },
+        "2026-02": {
+          "n": 45,
+          "wins": 21,
+          "wrPct": 46.7,
+          "netR": 4.33
+        },
+        "2026-03": {
+          "n": 31,
+          "wins": 15,
+          "wrPct": 48.4,
+          "netR": 2.4
+        },
+        "2026-04": {
+          "n": 32,
+          "wins": 13,
+          "wrPct": 40.6,
+          "netR": -2.83
+        },
+        "2026-05": {
+          "n": 32,
+          "wins": 17,
+          "wrPct": 53.1,
+          "netR": 5.91
+        },
+        "2026-06": {
+          "n": 40,
+          "wins": 16,
+          "wrPct": 40,
+          "netR": -5.3
+        },
+        "2026-07": {
+          "n": 40,
+          "wins": 16,
+          "wrPct": 40,
+          "netR": -4.12
+        },
+        "2026-08": {
+          "n": 45,
+          "wins": 26,
+          "wrPct": 57.8,
+          "netR": 11.24
+        },
+        "2026-09": {
+          "n": 30,
+          "wins": 16,
+          "wrPct": 53.3,
+          "netR": 6.34
+        },
+        "2026-10": {
+          "n": 44,
+          "wins": 23,
+          "wrPct": 52.3,
+          "netR": 5.72
+        },
+        "2026-11": {
+          "n": 30,
+          "wins": 16,
+          "wrPct": 53.3,
+          "netR": 6.33
+        },
+        "2026-12": {
+          "n": 42,
+          "wins": 27,
+          "wrPct": 64.3,
+          "netR": 17.5
+        }
+      }
+    },
+    "C1_MANAGED_MATCHED__FINAGE_STRESS": {
+      "label": "C1_MANAGED_MATCHED_FINAGE_STRESS",
+      "totalTrades": 1078,
+      "wins": 483,
+      "losses": 593,
+      "be": 2,
+      "wrPct": 44.8,
+      "wilsonLowPct": 41.9,
+      "wilsonHighPct": 47.8,
+      "netR": -64.35,
+      "expR": -0.06,
+      "pf": 0.89,
+      "avgWinR": 1.09,
+      "avgLossR": -1,
+      "maxDdR": 100.65,
+      "maxDdEquityPct": 22.43,
+      "maxConsecLosses": 9,
+      "eligibleDays": 647,
+      "signalsPerEligibleDay": 1.67,
+      "zeroTradeDays": 93,
+      "days3Plus": 131,
+      "daysOver4": 0,
+      "posMonths": 13,
+      "negMonths": 17,
+      "exDec2026": {
+        "n": 1036,
+        "wins": 456,
+        "wrPct": 44,
+        "netR": -76.69,
+        "expR": -0.074,
+        "pf": 0.87
+      },
+      "byWindow": {
+        "2024": {
+          "n": 426,
+          "wins": 167,
+          "losses": 258,
+          "be": 1,
+          "wrPct": 39.2,
+          "netR": -75.49,
+          "expR": -0.177,
+          "pf": 0.71,
+          "maxDdEquityPct": 18.11
+        },
+        "2026": {
+          "n": 447,
+          "wins": 228,
+          "losses": 218,
+          "be": 1,
+          "wrPct": 51,
+          "netR": 31.68,
+          "expR": 0.071,
+          "pf": 1.15,
+          "maxDdEquityPct": 3.49
+        },
+        "2025_H1": {
+          "n": 205,
+          "wins": 88,
+          "losses": 117,
+          "be": 0,
+          "wrPct": 42.9,
+          "netR": -20.54,
+          "expR": -0.1,
+          "pf": 0.82,
+          "maxDdEquityPct": 5.64
+        }
+      },
+      "byMonth": {
+        "2024-01": {
+          "n": 31,
+          "wins": 11,
+          "wrPct": 35.5,
+          "netR": -9.33
+        },
+        "2024-02": {
+          "n": 15,
+          "wins": 4,
+          "wrPct": 26.7,
+          "netR": -6.01
+        },
+        "2024-03": {
+          "n": 35,
+          "wins": 14,
+          "wrPct": 40,
+          "netR": -6.05
+        },
+        "2024-04": {
+          "n": 38,
+          "wins": 15,
+          "wrPct": 39.5,
+          "netR": -5.95
+        },
+        "2024-05": {
+          "n": 38,
+          "wins": 13,
+          "wrPct": 34.2,
+          "netR": -10.24
+        },
+        "2024-06": {
+          "n": 33,
+          "wins": 11,
+          "wrPct": 33.3,
+          "netR": -9.82
+        },
+        "2024-07": {
+          "n": 47,
+          "wins": 21,
+          "wrPct": 44.7,
+          "netR": -3.62
+        },
+        "2024-08": {
+          "n": 38,
+          "wins": 19,
+          "wrPct": 50,
+          "netR": 1.9
+        },
+        "2024-09": {
+          "n": 35,
+          "wins": 15,
+          "wrPct": 42.9,
+          "netR": -3.15
+        },
+        "2024-10": {
+          "n": 37,
+          "wins": 14,
+          "wrPct": 37.8,
+          "netR": -7.12
+        },
+        "2024-11": {
+          "n": 44,
+          "wins": 20,
+          "wrPct": 45.5,
+          "netR": -1.73
+        },
+        "2024-12": {
+          "n": 35,
+          "wins": 10,
+          "wrPct": 28.6,
+          "netR": -14.37
+        },
+        "2025-01": {
+          "n": 36,
+          "wins": 15,
+          "wrPct": 41.7,
+          "netR": -4.64
+        },
+        "2025-02": {
+          "n": 31,
+          "wins": 8,
+          "wrPct": 25.8,
+          "netR": -14.48
+        },
+        "2025-03": {
+          "n": 31,
+          "wins": 17,
+          "wrPct": 54.8,
+          "netR": 5.24
+        },
+        "2025-04": {
+          "n": 33,
+          "wins": 17,
+          "wrPct": 51.5,
+          "netR": 2.31
+        },
+        "2025-05": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": 2.44
+        },
+        "2025-06": {
+          "n": 39,
+          "wins": 14,
+          "wrPct": 35.9,
+          "netR": -11.4
+        },
+        "2026-01": {
+          "n": 36,
+          "wins": 18,
+          "wrPct": 50,
+          "netR": 2.91
+        },
+        "2026-02": {
+          "n": 45,
+          "wins": 21,
+          "wrPct": 46.7,
+          "netR": 1.57
+        },
+        "2026-03": {
+          "n": 31,
+          "wins": 16,
+          "wrPct": 51.6,
+          "netR": 2.39
+        },
+        "2026-04": {
+          "n": 32,
+          "wins": 13,
+          "wrPct": 40.6,
+          "netR": -3.49
+        },
+        "2026-05": {
+          "n": 32,
+          "wins": 17,
+          "wrPct": 53.1,
+          "netR": 2.87
+        },
+        "2026-06": {
+          "n": 40,
+          "wins": 17,
+          "wrPct": 42.5,
+          "netR": -3.8
+        },
+        "2026-07": {
+          "n": 40,
+          "wins": 17,
+          "wrPct": 42.5,
+          "netR": -4
+        },
+        "2026-08": {
+          "n": 45,
+          "wins": 26,
+          "wrPct": 57.8,
+          "netR": 6.88
+        },
+        "2026-09": {
+          "n": 30,
+          "wins": 17,
+          "wrPct": 56.7,
+          "netR": 7.78
+        },
+        "2026-10": {
+          "n": 44,
+          "wins": 23,
+          "wrPct": 52.3,
+          "netR": 2.22
+        },
+        "2026-11": {
+          "n": 30,
+          "wins": 16,
+          "wrPct": 53.3,
+          "netR": 4.03
+        },
+        "2026-12": {
+          "n": 42,
+          "wins": 27,
+          "wrPct": 64.3,
+          "netR": 12.34
+        }
+      }
+    },
+    "C1_MANAGED_PORTFOLIO__FINAGE_STRESS": {
+      "label": "C1_MANAGED_PORTFOLIO_FINAGE_STRESS",
+      "totalTrades": 1070,
+      "wins": 480,
+      "losses": 589,
+      "be": 1,
+      "wrPct": 44.9,
+      "wilsonLowPct": 41.9,
+      "wilsonHighPct": 47.9,
+      "netR": -89.46,
+      "expR": -0.084,
+      "pf": 0.85,
+      "avgWinR": 1.03,
+      "avgLossR": -1,
+      "maxDdR": 119.11,
+      "maxDdEquityPct": 25.97,
+      "maxConsecLosses": 9,
+      "eligibleDays": 647,
+      "signalsPerEligibleDay": 1.65,
+      "zeroTradeDays": 93,
+      "days3Plus": 129,
+      "daysOver4": 0,
+      "posMonths": 13,
+      "negMonths": 17,
+      "exDec2026": {
+        "n": 1029,
+        "wins": 454,
+        "wrPct": 44.1,
+        "netR": -99.81,
+        "expR": -0.097,
+        "pf": 0.83
+      },
+      "byWindow": {
+        "2024": {
+          "n": 422,
+          "wins": 167,
+          "losses": 255,
+          "be": 0,
+          "wrPct": 39.6,
+          "netR": -86.43,
+          "expR": -0.205,
+          "pf": 0.66,
+          "maxDdEquityPct": 20.14
+        },
+        "2026": {
+          "n": 444,
+          "wins": 225,
+          "losses": 218,
+          "be": 1,
+          "wrPct": 50.7,
+          "netR": 20.81,
+          "expR": 0.047,
+          "pf": 1.1,
+          "maxDdEquityPct": 4.54
+        },
+        "2025_H1": {
+          "n": 204,
+          "wins": 88,
+          "losses": 116,
+          "be": 0,
+          "wrPct": 43.1,
+          "netR": -23.83,
+          "expR": -0.117,
+          "pf": 0.79,
+          "maxDdEquityPct": 6.37
+        }
+      },
+      "byMonth": {
+        "2024-01": {
+          "n": 31,
+          "wins": 11,
+          "wrPct": 35.5,
+          "netR": -10.2
+        },
+        "2024-02": {
+          "n": 15,
+          "wins": 4,
+          "wrPct": 26.7,
+          "netR": -6.52
+        },
+        "2024-03": {
+          "n": 35,
+          "wins": 14,
+          "wrPct": 40,
+          "netR": -7.47
+        },
+        "2024-04": {
+          "n": 37,
+          "wins": 15,
+          "wrPct": 40.5,
+          "netR": -6.12
+        },
+        "2024-05": {
+          "n": 37,
+          "wins": 12,
+          "wrPct": 32.4,
+          "netR": -12.25
+        },
+        "2024-06": {
+          "n": 33,
+          "wins": 11,
+          "wrPct": 33.3,
+          "netR": -10.84
+        },
+        "2024-07": {
+          "n": 45,
+          "wins": 21,
+          "wrPct": 46.7,
+          "netR": -3.57
+        },
+        "2024-08": {
+          "n": 38,
+          "wins": 19,
+          "wrPct": 50,
+          "netR": 0.24
+        },
+        "2024-09": {
+          "n": 35,
+          "wins": 15,
+          "wrPct": 42.9,
+          "netR": -4.21
+        },
+        "2024-10": {
+          "n": 38,
+          "wins": 15,
+          "wrPct": 39.5,
+          "netR": -7.26
+        },
+        "2024-11": {
+          "n": 43,
+          "wins": 20,
+          "wrPct": 46.5,
+          "netR": -2.87
+        },
+        "2024-12": {
+          "n": 35,
+          "wins": 10,
+          "wrPct": 28.6,
+          "netR": -15.36
+        },
+        "2025-01": {
+          "n": 36,
+          "wins": 15,
+          "wrPct": 41.7,
+          "netR": -5.74
+        },
+        "2025-02": {
+          "n": 31,
+          "wins": 8,
+          "wrPct": 25.8,
+          "netR": -15.39
+        },
+        "2025-03": {
+          "n": 31,
+          "wins": 17,
+          "wrPct": 54.8,
+          "netR": 4.43
+        },
+        "2025-04": {
+          "n": 33,
+          "wins": 17,
+          "wrPct": 51.5,
+          "netR": 1.83
+        },
+        "2025-05": {
+          "n": 35,
+          "wins": 17,
+          "wrPct": 48.6,
+          "netR": 1.79
+        },
+        "2025-06": {
+          "n": 38,
+          "wins": 14,
+          "wrPct": 36.8,
+          "netR": -10.74
+        },
+        "2026-01": {
+          "n": 36,
+          "wins": 18,
+          "wrPct": 50,
+          "netR": 2.58
+        },
+        "2026-02": {
+          "n": 45,
+          "wins": 21,
+          "wrPct": 46.7,
+          "netR": 1.17
+        },
+        "2026-03": {
+          "n": 31,
+          "wins": 16,
+          "wrPct": 51.6,
+          "netR": 2.08
+        },
+        "2026-04": {
+          "n": 32,
+          "wins": 13,
+          "wrPct": 40.6,
+          "netR": -3.95
+        },
+        "2026-05": {
+          "n": 32,
+          "wins": 17,
+          "wrPct": 53.1,
+          "netR": 2.27
+        },
+        "2026-06": {
+          "n": 41,
+          "wins": 17,
+          "wrPct": 41.5,
+          "netR": -5.35
+        },
+        "2026-07": {
+          "n": 41,
+          "wins": 17,
+          "wrPct": 41.5,
+          "netR": -5.99
+        },
+        "2026-08": {
+          "n": 44,
+          "wins": 25,
+          "wrPct": 56.8,
+          "netR": 4.79
+        },
+        "2026-09": {
+          "n": 30,
+          "wins": 17,
+          "wrPct": 56.7,
+          "netR": 7.15
+        },
+        "2026-10": {
+          "n": 43,
+          "wins": 23,
+          "wrPct": 53.5,
+          "netR": 2.39
+        },
+        "2026-11": {
+          "n": 28,
+          "wins": 15,
+          "wrPct": 53.6,
+          "netR": 3.32
+        },
+        "2026-12": {
+          "n": 41,
+          "wins": 26,
+          "wrPct": 63.4,
+          "netR": 10.35
+        }
+      }
+    }
+  },
+  "bootstraps": {
+    "MATCHED_VS_C1__RAW_ECN": {
+      "totalDiffNetR": -38.13,
+      "meanDiffPerDay": -0.0589,
+      "ci95LowTotalR": -61.2,
+      "ci95HighTotalR": -14.5,
+      "pCandLeRef": 0.999,
+      "daysCandBetter": 39,
+      "daysRefBetter": 212,
+      "daysTied": 396
+    },
+    "PORTFOLIO_VS_C1__RAW_ECN": {
+      "totalDiffNetR": -49,
+      "meanDiffPerDay": -0.0757,
+      "ci95LowTotalR": -73.47,
+      "ci95HighTotalR": -24.49,
+      "pCandLeRef": 1,
+      "daysCandBetter": 43,
+      "daysRefBetter": 320,
+      "daysTied": 284
+    },
+    "MATCHED_VS_C1__MODERATE_LIVE": {
+      "totalDiffNetR": -36.07,
+      "meanDiffPerDay": -0.0557,
+      "ci95LowTotalR": -55.34,
+      "ci95HighTotalR": -15.94,
+      "pCandLeRef": 1,
+      "daysCandBetter": 37,
+      "daysRefBetter": 199,
+      "daysTied": 411
+    },
+    "PORTFOLIO_VS_C1__MODERATE_LIVE": {
+      "totalDiffNetR": -52.79,
+      "meanDiffPerDay": -0.0816,
+      "ci95LowTotalR": -73.69,
+      "ci95HighTotalR": -31.91,
+      "pCandLeRef": 1,
+      "daysCandBetter": 43,
+      "daysRefBetter": 315,
+      "daysTied": 289
+    },
+    "MATCHED_VS_C1__FINAGE_STRESS": {
+      "totalDiffNetR": -38.05,
+      "meanDiffPerDay": -0.0588,
+      "ci95LowTotalR": -54.23,
+      "ci95HighTotalR": -22.62,
+      "pCandLeRef": 1,
+      "daysCandBetter": 83,
+      "daysRefBetter": 127,
+      "daysTied": 437
+    },
+    "PORTFOLIO_VS_C1__FINAGE_STRESS": {
+      "totalDiffNetR": -63.16,
+      "meanDiffPerDay": -0.0976,
+      "ci95LowTotalR": -80.78,
+      "ci95HighTotalR": -45.9,
+      "pCandLeRef": 1,
+      "daysCandBetter": 74,
+      "daysRefBetter": 277,
+      "daysTied": 296
+    }
+  },
+  "conversionMatrices": {
+    "RAW_ECN": {
+      "eligibleCount": 618,
+      "ineligibleCount": 458,
+      "eligibilityReasons": {
+        "OPPOSING_SPACE_BELOW_1_50R": 356,
+        "ELIGIBLE_SPACE_GTE_1_50R_TP_1_00_TO_1_50R": 618,
+        "ORIG_TP_ABOVE_1_50R": 32,
+        "OPPOSING_UNMAPPED": 70
+      },
+      "managedExitReasons": {
+        "SL": 565,
+        "TP": 187,
+        "TP1_BE": 97,
+        "TP1_FORCED_FLAT": 7,
+        "TP1_TP2": 206,
+        "WEEKEND_FLAT": 5,
+        "ROLLOVER_FLAT": 9
+      },
+      "winToLoss": 0,
+      "lossToWin": 32,
+      "winToBe": 0,
+      "lossToBe": 0,
+      "winToWinImproved": 9,
+      "winToWinReduced": 270,
+      "tp1HitThenBe": 97,
+      "tp1HitThenTp2": 206,
+      "tp1HitThenGapSl": 0,
+      "sumDeltaEligibleNetR": -38.13,
+      "pipeline": {
+        "detectedCandidates": 4294,
+        "emittedSignals": 1634,
+        "approvedSignals": 1079,
+        "portExecuted": 1070,
+        "portRiskBlocked": 5,
+        "portBusySkipped": 4,
+        "portUnfilled": 0,
+        "origC1Executed": 1076
+      },
+      "signalPreservationSummary": {
+        "retained": 1067,
+        "lost": 9,
+        "gained": 3
+      }
+    },
+    "MODERATE_LIVE": {
+      "eligibleCount": 607,
+      "ineligibleCount": 470,
+      "eligibilityReasons": {
+        "OPPOSING_SPACE_BELOW_1_50R": 394,
+        "ELIGIBLE_SPACE_GTE_1_50R_TP_1_00_TO_1_50R": 607,
+        "OPPOSING_UNMAPPED": 70,
+        "ORIG_TP_ABOVE_1_50R": 6
+      },
+      "managedExitReasons": {
+        "SL": 578,
+        "TP": 197,
+        "TP1_FORCED_FLAT": 7,
+        "TP1_BE": 87,
+        "TP1_TP2": 193,
+        "WEEKEND_FLAT": 5,
+        "ROLLOVER_FLAT": 10
+      },
+      "winToLoss": 0,
+      "lossToWin": 20,
+      "winToBe": 0,
+      "lossToBe": 0,
+      "winToWinImproved": 24,
+      "winToWinReduced": 243,
+      "tp1HitThenBe": 87,
+      "tp1HitThenTp2": 193,
+      "tp1HitThenGapSl": 0,
+      "sumDeltaEligibleNetR": -36.07,
+      "pipeline": {
+        "detectedCandidates": 4294,
+        "emittedSignals": 1635,
+        "approvedSignals": 1080,
+        "portExecuted": 1071,
+        "portRiskBlocked": 4,
+        "portBusySkipped": 5,
+        "portUnfilled": 0,
+        "origC1Executed": 1077
+      },
+      "signalPreservationSummary": {
+        "retained": 1068,
+        "lost": 9,
+        "gained": 3
+      }
+    },
+    "FINAGE_STRESS": {
+      "eligibleCount": 572,
+      "ineligibleCount": 506,
+      "eligibilityReasons": {
+        "OPPOSING_SPACE_BELOW_1_50R": 419,
+        "ELIGIBLE_SPACE_GTE_1_50R_TP_1_00_TO_1_50R": 572,
+        "ORIG_TP_BELOW_1_00R": 13,
+        "OPPOSING_UNMAPPED": 70,
+        "ORIG_TP_ABOVE_1_50R": 4
+      },
+      "managedExitReasons": {
+        "SL": 589,
+        "TP": 216,
+        "TP1_BE": 84,
+        "TP1_TP2": 166,
+        "WEEKEND_FLAT": 7,
+        "TP1_FORCED_FLAT": 5,
+        "ROLLOVER_FLAT": 11
+      },
+      "winToLoss": 0,
+      "lossToWin": 10,
+      "winToBe": 0,
+      "lossToBe": 0,
+      "winToWinImproved": 88,
+      "winToWinReduced": 134,
+      "tp1HitThenBe": 84,
+      "tp1HitThenTp2": 166,
+      "tp1HitThenGapSl": 0,
+      "sumDeltaEligibleNetR": -38.05,
+      "pipeline": {
+        "detectedCandidates": 4294,
+        "emittedSignals": 1636,
+        "approvedSignals": 1081,
+        "portExecuted": 1070,
+        "portRiskBlocked": 5,
+        "portBusySkipped": 6,
+        "portUnfilled": 0,
+        "origC1Executed": 1078
+      },
+      "signalPreservationSummary": {
+        "retained": 1067,
+        "lost": 11,
+        "gained": 3
+      }
+    }
+  },
+  "diagnosticsMod": {
+    "overall": {
+      "label": "ALL_C1_MOD",
+      "totalTrades": 1077,
+      "wins": 474,
+      "losses": 602,
+      "wrPct": 44,
+      "netR": 14.44,
+      "losersReached": {
+        "r025": {
+          "count": 278,
+          "pctOfLosses": 46.2
+        },
+        "r050": {
+          "count": 162,
+          "pctOfLosses": 26.9
+        },
+        "r075": {
+          "count": 82,
+          "pctOfLosses": 13.6
+        },
+        "r100": {
+          "count": 32,
+          "pctOfLosses": 5.3
+        },
+        "r125": {
+          "count": 2,
+          "pctOfLosses": 0.3
+        }
+      },
+      "avgMfeAll": 0.9,
+      "avgMaeAll": 0.8,
+      "avgMfeLosersSurrendered": 0.41,
+      "medianMfeLosersSurrendered": 0.32,
+      "avgTimeToFav025RLosers": 12.4,
+      "avgTimeToSlLosers": 43.9,
+      "avgCostToRiskPct": 8.9,
+      "avgImmediateAdverse1mAll": 0.16,
+      "avgImmediateAdverse5mAll": 0.31,
+      "avgImmediateAdverse5mLosers": 0.37,
+      "encounteredOpposingBeforeTpLosers": 27,
+      "structuralInvalidationBeforeSlLosers": 577
+    },
+    "byPlaybook": {
+      "TREND_VALUE_PULLBACK": {
+        "label": "TREND_VALUE_PULLBACK",
+        "totalTrades": 621,
+        "wins": 277,
+        "losses": 344,
+        "wrPct": 44.6,
+        "netR": 14.86,
+        "losersReached": {
+          "r025": {
+            "count": 165,
+            "pctOfLosses": 48
+          },
+          "r050": {
+            "count": 94,
+            "pctOfLosses": 27.3
+          },
+          "r075": {
+            "count": 51,
+            "pctOfLosses": 14.8
+          },
+          "r100": {
+            "count": 19,
+            "pctOfLosses": 5.5
+          },
+          "r125": {
+            "count": 0,
+            "pctOfLosses": 0
+          }
+        },
+        "avgMfeAll": 0.91,
+        "avgMaeAll": 0.8,
+        "avgMfeLosersSurrendered": 0.41,
+        "medianMfeLosersSurrendered": 0.34,
+        "avgTimeToFav025RLosers": 13.6,
+        "avgTimeToSlLosers": 47.5,
+        "avgCostToRiskPct": 8.8,
+        "avgImmediateAdverse1mAll": 0.15,
+        "avgImmediateAdverse5mAll": 0.29,
+        "avgImmediateAdverse5mLosers": 0.34,
+        "encounteredOpposingBeforeTpLosers": 18,
+        "structuralInvalidationBeforeSlLosers": 336
+      },
+      "RANGE_SWEEP_REVERSION": {
+        "label": "RANGE_SWEEP_REVERSION",
+        "totalTrades": 456,
+        "wins": 197,
+        "losses": 258,
+        "wrPct": 43.2,
+        "netR": -0.42,
+        "losersReached": {
+          "r025": {
+            "count": 113,
+            "pctOfLosses": 43.8
+          },
+          "r050": {
+            "count": 68,
+            "pctOfLosses": 26.4
+          },
+          "r075": {
+            "count": 31,
+            "pctOfLosses": 12
+          },
+          "r100": {
+            "count": 13,
+            "pctOfLosses": 5
+          },
+          "r125": {
+            "count": 2,
+            "pctOfLosses": 0.8
+          }
+        },
+        "avgMfeAll": 0.89,
+        "avgMaeAll": 0.8,
+        "avgMfeLosersSurrendered": 0.41,
+        "medianMfeLosersSurrendered": 0.29,
+        "avgTimeToFav025RLosers": 10.6,
+        "avgTimeToSlLosers": 39.3,
+        "avgCostToRiskPct": 9.1,
+        "avgImmediateAdverse1mAll": 0.17,
+        "avgImmediateAdverse5mAll": 0.34,
+        "avgImmediateAdverse5mLosers": 0.41,
+        "encounteredOpposingBeforeTpLosers": 9,
+        "structuralInvalidationBeforeSlLosers": 241
+      }
+    },
+    "byDirection": {
+      "LONG": {
+        "label": "BUY",
+        "totalTrades": 576,
+        "wins": 250,
+        "losses": 325,
+        "wrPct": 43.4,
+        "netR": 0.1,
+        "losersReached": {
+          "r025": {
+            "count": 143,
+            "pctOfLosses": 44
+          },
+          "r050": {
+            "count": 87,
+            "pctOfLosses": 26.8
+          },
+          "r075": {
+            "count": 45,
+            "pctOfLosses": 13.8
+          },
+          "r100": {
+            "count": 14,
+            "pctOfLosses": 4.3
+          },
+          "r125": {
+            "count": 2,
+            "pctOfLosses": 0.6
+          }
+        },
+        "avgMfeAll": 0.89,
+        "avgMaeAll": 0.79,
+        "avgMfeLosersSurrendered": 0.4,
+        "medianMfeLosersSurrendered": 0.29,
+        "avgTimeToFav025RLosers": 13,
+        "avgTimeToSlLosers": 44.5,
+        "avgCostToRiskPct": 9.3,
+        "avgImmediateAdverse1mAll": 0.16,
+        "avgImmediateAdverse5mAll": 0.32,
+        "avgImmediateAdverse5mLosers": 0.38,
+        "encounteredOpposingBeforeTpLosers": 14,
+        "structuralInvalidationBeforeSlLosers": 306
+      },
+      "SHORT": {
+        "label": "SELL",
+        "totalTrades": 501,
+        "wins": 224,
+        "losses": 277,
+        "wrPct": 44.7,
+        "netR": 14.34,
+        "losersReached": {
+          "r025": {
+            "count": 135,
+            "pctOfLosses": 48.7
+          },
+          "r050": {
+            "count": 75,
+            "pctOfLosses": 27.1
+          },
+          "r075": {
+            "count": 37,
+            "pctOfLosses": 13.4
+          },
+          "r100": {
+            "count": 18,
+            "pctOfLosses": 6.5
+          },
+          "r125": {
+            "count": 0,
+            "pctOfLosses": 0
+          }
+        },
+        "avgMfeAll": 0.91,
+        "avgMaeAll": 0.8,
+        "avgMfeLosersSurrendered": 0.42,
+        "medianMfeLosersSurrendered": 0.34,
+        "avgTimeToFav025RLosers": 11.8,
+        "avgTimeToSlLosers": 43.3,
+        "avgCostToRiskPct": 8.5,
+        "avgImmediateAdverse1mAll": 0.15,
+        "avgImmediateAdverse5mAll": 0.31,
+        "avgImmediateAdverse5mLosers": 0.36,
+        "encounteredOpposingBeforeTpLosers": 13,
+        "structuralInvalidationBeforeSlLosers": 271
+      }
+    },
+    "bySession": {
+      "ASIAN": {
+        "label": "ASIAN",
+        "totalTrades": 99,
+        "wins": 44,
+        "losses": 55,
+        "wrPct": 44.4,
+        "netR": 4,
+        "losersReached": {
+          "r025": {
+            "count": 26,
+            "pctOfLosses": 47.3
+          },
+          "r050": {
+            "count": 14,
+            "pctOfLosses": 25.5
+          },
+          "r075": {
+            "count": 9,
+            "pctOfLosses": 16.4
+          },
+          "r100": {
+            "count": 3,
+            "pctOfLosses": 5.5
+          },
+          "r125": {
+            "count": 0,
+            "pctOfLosses": 0
+          }
+        },
+        "avgMfeAll": 0.94,
+        "avgMaeAll": 0.77,
+        "avgMfeLosersSurrendered": 0.42,
+        "medianMfeLosersSurrendered": 0.35,
+        "avgTimeToFav025RLosers": 10,
+        "avgTimeToSlLosers": 46.5,
+        "avgCostToRiskPct": 9.9,
+        "avgImmediateAdverse1mAll": 0.16,
+        "avgImmediateAdverse5mAll": 0.27,
+        "avgImmediateAdverse5mLosers": 0.32,
+        "encounteredOpposingBeforeTpLosers": 1,
+        "structuralInvalidationBeforeSlLosers": 54
+      },
+      "LONDON_MID": {
+        "label": "LONDON_MID",
+        "totalTrades": 327,
+        "wins": 140,
+        "losses": 187,
+        "wrPct": 42.8,
+        "netR": -1.91,
+        "losersReached": {
+          "r025": {
+            "count": 92,
+            "pctOfLosses": 49.2
+          },
+          "r050": {
+            "count": 53,
+            "pctOfLosses": 28.3
+          },
+          "r075": {
+            "count": 21,
+            "pctOfLosses": 11.2
+          },
+          "r100": {
+            "count": 10,
+            "pctOfLosses": 5.3
+          },
+          "r125": {
+            "count": 0,
+            "pctOfLosses": 0
+          }
+        },
+        "avgMfeAll": 0.91,
+        "avgMaeAll": 0.84,
+        "avgMfeLosersSurrendered": 0.42,
+        "medianMfeLosersSurrendered": 0.36,
+        "avgTimeToFav025RLosers": 14.4,
+        "avgTimeToSlLosers": 43.8,
+        "avgCostToRiskPct": 9.9,
+        "avgImmediateAdverse1mAll": 0.15,
+        "avgImmediateAdverse5mAll": 0.29,
+        "avgImmediateAdverse5mLosers": 0.34,
+        "encounteredOpposingBeforeTpLosers": 6,
+        "structuralInvalidationBeforeSlLosers": 183
+      },
+      "LONDON_OPEN": {
+        "label": "LONDON_OPEN",
+        "totalTrades": 251,
+        "wins": 117,
+        "losses": 134,
+        "wrPct": 46.6,
+        "netR": 21.95,
+        "losersReached": {
+          "r025": {
+            "count": 55,
+            "pctOfLosses": 41
+          },
+          "r050": {
+            "count": 34,
+            "pctOfLosses": 25.4
+          },
+          "r075": {
+            "count": 19,
+            "pctOfLosses": 14.2
+          },
+          "r100": {
+            "count": 6,
+            "pctOfLosses": 4.5
+          },
+          "r125": {
+            "count": 0,
+            "pctOfLosses": 0
+          }
+        },
+        "avgMfeAll": 0.92,
+        "avgMaeAll": 0.77,
+        "avgMfeLosersSurrendered": 0.39,
+        "medianMfeLosersSurrendered": 0.28,
+        "avgTimeToFav025RLosers": 12.7,
+        "avgTimeToSlLosers": 45.7,
+        "avgCostToRiskPct": 9.5,
+        "avgImmediateAdverse1mAll": 0.15,
+        "avgImmediateAdverse5mAll": 0.29,
+        "avgImmediateAdverse5mLosers": 0.34,
+        "encounteredOpposingBeforeTpLosers": 9,
+        "structuralInvalidationBeforeSlLosers": 130
+      },
+      "NY_LATE": {
+        "label": "NY_LATE",
+        "totalTrades": 61,
+        "wins": 24,
+        "losses": 37,
+        "wrPct": 39.3,
+        "netR": -7.09,
+        "losersReached": {
+          "r025": {
+            "count": 16,
+            "pctOfLosses": 43.2
+          },
+          "r050": {
+            "count": 10,
+            "pctOfLosses": 27
+          },
+          "r075": {
+            "count": 6,
+            "pctOfLosses": 16.2
+          },
+          "r100": {
+            "count": 1,
+            "pctOfLosses": 2.7
+          },
+          "r125": {
+            "count": 0,
+            "pctOfLosses": 0
+          }
+        },
+        "avgMfeAll": 0.82,
+        "avgMaeAll": 0.83,
+        "avgMfeLosersSurrendered": 0.4,
+        "medianMfeLosersSurrendered": 0.31,
+        "avgTimeToFav025RLosers": 12.6,
+        "avgTimeToSlLosers": 56.9,
+        "avgCostToRiskPct": 8.3,
+        "avgImmediateAdverse1mAll": 0.15,
+        "avgImmediateAdverse5mAll": 0.31,
+        "avgImmediateAdverse5mLosers": 0.41,
+        "encounteredOpposingBeforeTpLosers": 1,
+        "structuralInvalidationBeforeSlLosers": 35
+      },
+      "NY_OPEN_OVERLAP": {
+        "label": "NY_OPEN_OVERLAP",
+        "totalTrades": 339,
+        "wins": 149,
+        "losses": 189,
+        "wrPct": 44,
+        "netR": -2.51,
+        "losersReached": {
+          "r025": {
+            "count": 89,
+            "pctOfLosses": 47.1
+          },
+          "r050": {
+            "count": 51,
+            "pctOfLosses": 27
+          },
+          "r075": {
+            "count": 27,
+            "pctOfLosses": 14.3
+          },
+          "r100": {
+            "count": 12,
+            "pctOfLosses": 6.3
+          },
+          "r125": {
+            "count": 2,
+            "pctOfLosses": 1.1
+          }
+        },
+        "avgMfeAll": 0.89,
+        "avgMaeAll": 0.79,
+        "avgMfeLosersSurrendered": 0.42,
+        "medianMfeLosersSurrendered": 0.31,
+        "avgTimeToFav025RLosers": 10.9,
+        "avgTimeToSlLosers": 39.5,
+        "avgCostToRiskPct": 7.4,
+        "avgImmediateAdverse1mAll": 0.18,
+        "avgImmediateAdverse5mAll": 0.36,
+        "avgImmediateAdverse5mLosers": 0.44,
+        "encounteredOpposingBeforeTpLosers": 10,
+        "structuralInvalidationBeforeSlLosers": 175
+      }
+    },
+    "byWindow": {
+      "2024": {
+        "label": "2024",
+        "totalTrades": 426,
+        "wins": 164,
+        "losses": 262,
+        "wrPct": 38.5,
+        "netR": -46.46,
+        "losersReached": {
+          "r025": {
+            "count": 110,
+            "pctOfLosses": 42
+          },
+          "r050": {
+            "count": 65,
+            "pctOfLosses": 24.8
+          },
+          "r075": {
+            "count": 33,
+            "pctOfLosses": 12.6
+          },
+          "r100": {
+            "count": 14,
+            "pctOfLosses": 5.3
+          },
+          "r125": {
+            "count": 2,
+            "pctOfLosses": 0.8
+          }
+        },
+        "avgMfeAll": 0.86,
+        "avgMaeAll": 0.81,
+        "avgMfeLosersSurrendered": 0.42,
+        "medianMfeLosersSurrendered": 0.31,
+        "avgTimeToFav025RLosers": 11.7,
+        "avgTimeToSlLosers": 46.5,
+        "avgCostToRiskPct": 12.3,
+        "avgImmediateAdverse1mAll": 0.17,
+        "avgImmediateAdverse5mAll": 0.3,
+        "avgImmediateAdverse5mLosers": 0.35,
+        "encounteredOpposingBeforeTpLosers": 11,
+        "structuralInvalidationBeforeSlLosers": 253
+      },
+      "2026": {
+        "label": "2026",
+        "totalTrades": 446,
+        "wins": 224,
+        "losses": 221,
+        "wrPct": 50.2,
+        "netR": 65.15,
+        "losersReached": {
+          "r025": {
+            "count": 107,
+            "pctOfLosses": 48.4
+          },
+          "r050": {
+            "count": 62,
+            "pctOfLosses": 28.1
+          },
+          "r075": {
+            "count": 32,
+            "pctOfLosses": 14.5
+          },
+          "r100": {
+            "count": 12,
+            "pctOfLosses": 5.4
+          },
+          "r125": {
+            "count": 0,
+            "pctOfLosses": 0
+          }
+        },
+        "avgMfeAll": 0.94,
+        "avgMaeAll": 0.78,
+        "avgMfeLosersSurrendered": 0.39,
+        "medianMfeLosersSurrendered": 0.29,
+        "avgTimeToFav025RLosers": 11,
+        "avgTimeToSlLosers": 40.9,
+        "avgCostToRiskPct": 5.5,
+        "avgImmediateAdverse1mAll": 0.15,
+        "avgImmediateAdverse5mAll": 0.31,
+        "avgImmediateAdverse5mLosers": 0.39,
+        "encounteredOpposingBeforeTpLosers": 12,
+        "structuralInvalidationBeforeSlLosers": 209
+      },
+      "2025_H1": {
+        "label": "2025_H1",
+        "totalTrades": 205,
+        "wins": 86,
+        "losses": 119,
+        "wrPct": 42,
+        "netR": -4.25,
+        "losersReached": {
+          "r025": {
+            "count": 61,
+            "pctOfLosses": 51.3
+          },
+          "r050": {
+            "count": 35,
+            "pctOfLosses": 29.4
+          },
+          "r075": {
+            "count": 17,
+            "pctOfLosses": 14.3
+          },
+          "r100": {
+            "count": 6,
+            "pctOfLosses": 5
+          },
+          "r125": {
+            "count": 0,
+            "pctOfLosses": 0
+          }
+        },
+        "avgMfeAll": 0.91,
+        "avgMaeAll": 0.8,
+        "avgMfeLosersSurrendered": 0.43,
+        "medianMfeLosersSurrendered": 0.36,
+        "avgTimeToFav025RLosers": 16.1,
+        "avgTimeToSlLosers": 44.1,
+        "avgCostToRiskPct": 9.4,
+        "avgImmediateAdverse1mAll": 0.16,
+        "avgImmediateAdverse5mAll": 0.33,
+        "avgImmediateAdverse5mLosers": 0.4,
+        "encounteredOpposingBeforeTpLosers": 4,
+        "structuralInvalidationBeforeSlLosers": 115
+      }
+    }
+  },
+  "csvPaths": {
+    "tradeComparison": "/app/applet/data/audit/phase09-trade-comparison.csv",
+    "signalPreservation": "/app/applet/data/audit/phase09-signal-preservation.csv"
+  }
+}

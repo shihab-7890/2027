@@ -366,6 +366,7 @@ export function DeskDashboard() {
   const [playbookFilter, setPlaybookFilter] = useState<"ALL" | PlaybookId>("ALL");
   const [inboxScope, setInboxScope] = useState<InboxScope>("CURRENT_RUN");
   const [showEmas, setShowEmas] = useState(true);
+  const [showStructureOverlay, setShowStructureOverlay] = useState(false);
   const [triaging, setTriaging] = useState(false);
   const [scanningDesk, setScanningDesk] = useState(false);
   const [deskScanData, setDeskScanData] = useState<DeskScanResponse | null>(null);
@@ -1092,6 +1093,9 @@ export function DeskDashboard() {
       M1_RANGE_SWEEP_RECLAIM: { count: 0, closed: 0, wins: 0, wr: 0 },
       BREAKOUT_RETEST_CONTINUATION: { count: 0, closed: 0, wins: 0, wr: 0 },
       BTC_STRUCTURE_MOMENTUM: { count: 0, closed: 0, wins: 0, wr: 0 },
+      V7_TESTED_PULLBACK: { count: 0, closed: 0, wins: 0, wr: 0 },
+      V7_LIQUIDITY_SWEEP: { count: 0, closed: 0, wins: 0, wr: 0 },
+      V7_BREAKOUT_RETEST: { count: 0, closed: 0, wins: 0, wr: 0 },
     };
     for (const d of scopedDossiers) {
       const pb = (d.playbookId ?? d.setupArchetype) as PlaybookId | undefined;
@@ -1373,6 +1377,15 @@ export function DeskDashboard() {
             <Cpu className="h-3.5 w-3.5 text-sky-400" />
             Heap {status?.memoryMb ?? 0} MB
           </span>
+
+          <a
+            href="/api/evidence-zip"
+            download="FINAGE_8_MONTH_EVIDENCE.zip"
+            className="flex items-center gap-1.5 rounded-md border border-emerald-500/50 bg-emerald-500/20 px-3 py-1 font-sans text-xs font-semibold text-emerald-200 transition hover:bg-emerald-500/30 active:scale-[0.98]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Evidence ZIP (8.44 MB)
+          </a>
         </div>
       </header>
 
@@ -1728,7 +1741,12 @@ export function DeskDashboard() {
             <button
               type="button"
               onClick={() => void handleDeskScan()}
-              disabled={scanningDesk || analyzing}
+              disabled={scanningDesk || analyzing || (mode === "SCALP" && scalpVariant === "BTC_STRUCTURE_MOMENTUM")}
+              title={
+                mode === "SCALP" && scalpVariant === "BTC_STRUCTURE_MOMENTUM"
+                  ? "C3 BTC Momentum is BTCUSD-only; use Fetch & Analyze on BTCUSD or choose another engine."
+                  : undefined
+              }
               className="flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/15 px-3.5 py-2 text-xs font-semibold text-cyan-200 shadow-sm transition hover:bg-cyan-500/25 disabled:opacity-60"
             >
               {scanningDesk ? (
@@ -1777,10 +1795,19 @@ export function DeskDashboard() {
                   { id: "HYBRID_DUAL_SCALP", label: "v2 Legacy (5m)" },
                   { id: "EXTERNAL_SWEEP_V1", label: "V1 Retired" },
                 ] as { id: ScalpModel; label: string }[]
-              ).map((opt) => (
+              ).map((opt) => {
+                const disabledForInstrument =
+                  opt.id === "BTC_STRUCTURE_MOMENTUM" && instrument !== "BTCUSD";
+                return (
                 <button
                   key={opt.id}
                   type="button"
+                  disabled={disabledForInstrument}
+                  title={
+                    disabledForInstrument
+                      ? "BTC_STRUCTURE_MOMENTUM is only supported for BTCUSD."
+                      : undefined
+                  }
                   onClick={() => {
                     setScalpVariant(opt.id);
                     if (
@@ -1808,7 +1835,7 @@ export function DeskDashboard() {
                       setTf("5m");
                     }
                   }}
-                  className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition ${
+                  className={`rounded-md border px-2.5 py-1 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
                     scalpVariant === opt.id
                       ? opt.id === "EXTERNAL_SWEEP_V1" || opt.id === "V4_5_ALL_WEATHER"
                         ? "border-amber-500/40 bg-amber-500/15 text-amber-200"
@@ -1825,7 +1852,8 @@ export function DeskDashboard() {
                 >
                   {opt.label}
                 </button>
-              ))}
+                );
+              })}
             </div>
 
             {scalpVariant === "EXTERNAL_SWEEP_V1" ? (
@@ -2507,6 +2535,18 @@ export function DeskDashboard() {
                 </button>
                 <button
                   type="button"
+                  onClick={() => setShowStructureOverlay((prev) => !prev)}
+                  className={`rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium transition ${
+                    showStructureOverlay
+                      ? "border-sky-500/40 bg-sky-500/15 text-sky-200"
+                      : "border-zinc-800 bg-zinc-900 text-zinc-500 hover:text-zinc-200"
+                  }`}
+                  title="Toggle optional experimental Market Context support/resistance/invalidation lines for selected signal"
+                >
+                  Structure (Exp): {showStructureOverlay ? "ON" : "OFF"}
+                </button>
+                <button
+                  type="button"
                   aria-pressed={showFilteredSignals}
                   onClick={() => setShowFilteredSignals((prev) => !prev)}
                   className={`rounded-md border px-2.5 py-1 font-mono text-[11px] font-medium transition ${
@@ -2581,6 +2621,7 @@ export function DeskDashboard() {
             candles={activeCandles}
             emaSeries={emaByTf[tf] ?? null}
             showEmas={showEmas}
+            showStructureOverlay={showStructureOverlay}
             timeframe={tf}
             resetKey={`${instrument}:${mode}:${tf}:${displayedFetchedAt ?? 0}`}
             magnets={snapshot?.magnets ?? []}

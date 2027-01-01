@@ -1,0 +1,138 @@
+{
+  "phase": "PHASE_07_ADVANCED_MARKET_STRUCTURE_AND_TRADING_LOCATION_INTELLIGENCE",
+  "frozenAtIso": "2026-12-31T08:53:00.000Z",
+  "mode": "SHADOW_INFORMATIONAL_ONLY",
+  "instrument": "XAUUSD",
+  "tradingMode": "SCALP",
+  "productionMutationsAllowed": false,
+  "b1HardRoutingActivated": false,
+  "costFilter11PctActivated": false,
+  "newEntryFiltersAllowed": false,
+  "previouslyInspectedWindowsDisclosure": [
+    "2024 (2024-01-01..2024-12-31) — previously examined in Phases 01-06; NOT blind holdout",
+    "2025_H1 (2025-01-01..2025-06-30) — previously examined in Phases 01-06; NOT blind holdout",
+    "2026 (2026-01-01..2026-12-29) — previously examined in Phases 01-06; NOT blind holdout"
+  ],
+  "freshForwardReserve": "Strictly after 2026-12-30 (reserved for Phase 10)",
+  "referenceStrategies": ["V4_5_COMPOUNDER (B0)", "C1_SELECTIVE_LIQUIDITY (C1)"],
+  "costPresets": ["RAW_ECN", "MODERATE_LIVE", "FINAGE_STRESS"],
+  "structuralDefinitions": {
+    "pivotRule": "strict leftBars=2, rightBars=2 confirmed ONLY when candle[i + 2] closes (confirmedAt = candle[i + 2].time + tfSpanMs); never backdated",
+    "atrPeriod": 14,
+    "emaPeriods": [20, 50],
+    "zoneHalfWidthRule": "0.15 * atr15m (volatility-normalized, strictly causal)",
+    "dedupToleranceRule": "0.20 * atr15m (same-side merge retaining highest origin priority: PWH/PWL > PDH/PDL > H4_SWING > H1_SWING > LONDON > ASIA > EQH/EQL > CONSOL > BROKEN_SR)",
+    "equalHighLowTolerance": "0.25 * atr15m between two confirmed swings separated by >= 3 closed bars on same TF (1H or 15M)",
+    "consolidationRule": "16 closed 15M bars where (maxH - minL) <= 2.5 * atr15m and barOverlapRatio >= 0.42",
+    "independentTestSeparationBars5m": 3,
+    "breakMarginAtr5m": 0.10,
+    "sweepMinPenetrationAtr5m": 0.05,
+    "consumedConsecutiveClosesBeyond": 3,
+    "consumedTotalClosesBeyond": 5,
+    "retestToleranceAtr5m": 0.25,
+    "overextendedEmaDistAtr": 1.55,
+    "nearLevelAtr": 0.45,
+    "insufficientRoomR": 0.50,
+    "excessiveCostToRiskRatio": 0.11,
+    "sessionWindowsUtc": {
+      "ASIA": "00:00-06:59 UTC (finalized strictly at 07:00 UTC)",
+      "LONDON": "07:00-12:59 UTC (finalized strictly at 13:00 UTC)"
+    },
+    "previousWeekRule": "Previous completed UTC ISO week (Mon-Fri closed XAUUSD daily bars only; finalized when new week opens)",
+    "maxActiveLevels": 12
+  },
+  "marketConditionStates": [
+    "STRONG_BULLISH_TREND",
+    "STRONG_BEARISH_TREND",
+    "HEALTHY_PULLBACK",
+    "WEAKENING_TREND",
+    "CLEAN_RANGE",
+    "VOLATILITY_COMPRESSION",
+    "DIRECTIONAL_EXPANSION",
+    "POTENTIAL_REVERSAL",
+    "TRANSITIONAL_CONFLICT",
+    "INSUFFICIENT_DATA"
+  ],
+  "levelLifecycleStates": [
+    "FRESH",
+    "TESTED",
+    "SWEPT",
+    "RECLAIMED",
+    "BROKEN",
+    "RETESTED",
+    "CONSUMED",
+    "INVALIDATED"
+  ],
+  "liquidityStates": [
+    "FRESH_LIQUIDITY",
+    "BUY_SIDE_LIQUIDITY",
+    "SELL_SIDE_LIQUIDITY",
+    "LIQUIDITY_SWEEP",
+    "SWEEP_RECLAIMED",
+    "FAILED_BREAKOUT",
+    "ACCEPTED_BREAKOUT",
+    "BREAKOUT_RETEST",
+    "FAILED_RETEST",
+    "CONSUMED_LIQUIDITY",
+    "UNCONFIRMED"
+  ],
+  "locationTags": [
+    "NEAR_MAJOR_SUPPORT",
+    "NEAR_MAJOR_RESISTANCE",
+    "PREMIUM",
+    "DISCOUNT",
+    "EQUILIBRIUM",
+    "RANGE_BOUNDARY",
+    "TREND_PULLBACK",
+    "BREAKOUT_RETEST",
+    "LIQUIDITY_SWEEP_ZONE",
+    "OVEREXTENDED",
+    "MIDDLE_OF_RANGE",
+    "INSUFFICIENT_CONTEXT"
+  ],
+  "shadowWarnings": [
+    "CONFLICTING_HTF_STRUCTURE",
+    "UNCLEAR_DIRECTION",
+    "MIDDLE_OF_RANGE_ENTRY",
+    "LATE_OVEREXTENDED_ENTRY",
+    "INSUFFICIENT_ROOM_TO_OPPOSING",
+    "WEAK_REJECTION",
+    "UNCONFIRMED_BREAKOUT",
+    "CONSUMED_LIQUIDITY",
+    "EXCESSIVE_COST_TO_RISK",
+    "INSUFFICIENT_HISTORY"
+  ],
+  "preRegisteredHypotheses": [
+    {
+      "id": "H1_HTF_ALIGNMENT",
+      "statement": "Signals aligned with 4H+1H confirmed swing structure exhibit higher win rate and expectancy than conflicting HTF signals across all 3 years and cost presets."
+    },
+    {
+      "id": "H2_LOCATION_EDGE",
+      "statement": "Entries near range boundary / trend pullback / discount (long) or premium (short) outperform middle-of-range and overextended entries."
+    },
+    {
+      "id": "H3_SWEEP_RECLAIM",
+      "statement": "Confirmed sweep-and-reclaim events with strong 5M rejection outperform unconfirmed sweeps or weak rejections."
+    },
+    {
+      "id": "H4_TARGET_SPACE",
+      "statement": "Entries with >= 1.25R opposing structural clearance outperform entries with < 0.50R or < 1.00R room."
+    },
+    {
+      "id": "H5_FRESH_VS_TESTED",
+      "statement": "Test neutrally whether FRESH levels differ materially from TESTED levels without assuming repeated touches strengthen or weaken levels."
+    },
+    {
+      "id": "H6_COST_TO_RISK_CONTEXT",
+      "statement": "Cross-check diagnostic cost-to-risk > 11% warning strictly in shadow (filter remains disabled)."
+    }
+  ],
+  "statisticalCriteria": {
+    "ciMethod": "Wilson 95%",
+    "minSampleForDirectionalClaim": 50,
+    "minYearsConsistent": 3,
+    "minWinRateDeltaPp": 4.0,
+    "note": "Exploratory historical associations on previously inspected data CANNOT be promoted as validated improvements without fresh post-2026-12-30 forward data."
+  }
+}

@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { resolveEffectiveDeskConfig } from "@/core/config-resolver";
 import { computeEmaSeries } from "@/core/indicators";
+import { annotateSignalsWithMarketContextStream } from "@/core/market-context";
 import { assessNewsCalendarCoverage } from "@/core/news-blackout";
 import {
   PRODUCTION_PROFILES,
@@ -172,6 +173,8 @@ export interface CachedAnalysisRun {
     badgeLabel: string;
     useBaseline: boolean;
     scalpVariant?: ScalpModel;
+    executedStrategyId?: string;
+    signalGateReferenceCostPreset?: CostPreset;
     autoApprovePolicy: AutoApprovePolicy;
     effectiveConfigFingerprint?: string;
     configWarnings?: string[];
@@ -560,6 +563,8 @@ class OnDemandDeskRuntime {
       const {
         useBaseline,
         scalpVariant,
+        executedStrategyId,
+        signalGateReferenceCostPreset,
         autoApprovePolicy,
         strategyOverrides: baseOverrides,
         costModel: resolvedCostModel,
@@ -615,6 +620,21 @@ class OnDemandDeskRuntime {
               strategyOverrides,
               autoApprovePolicy,
             });
+      // Phase 07 Shadow Market Context (XAUUSD SCALP only, strictly read-only, zero mutation to trading fields)
+      if (instrument === "XAUUSD" && mode === "SCALP" && analysis.signals.length > 0) {
+        const ctxRun = annotateSignalsWithMarketContextStream({
+          instrument,
+          candles1m:
+            sourceUsed === "FINAGE_REST"
+              ? store.iterateCandlesInRange(instrument, warmupStartMs, analysisEndMs)
+              : demoBarsForRun ?? [],
+          dossiers: analysis.signals,
+        });
+        for (const sig of analysis.signals) {
+          const ctx = ctxRun.assessmentsById.get(sig.id);
+          if (ctx) sig.marketContext = ctx;
+        }
+      }
       // Drop demo bar array immediately after analysis completes
       demoBarsForRun = null;
 
@@ -765,6 +785,8 @@ class OnDemandDeskRuntime {
         badgeLabel: activeProfile.badgeLabel,
         useBaseline,
         ...(mode === "SCALP" ? { scalpVariant } : {}),
+        executedStrategyId,
+        ...(signalGateReferenceCostPreset ? { signalGateReferenceCostPreset } : {}),
         autoApprovePolicy,
         effectiveConfigFingerprint,
         ...(configWarnings.length > 0 ? { configWarnings } : {}),

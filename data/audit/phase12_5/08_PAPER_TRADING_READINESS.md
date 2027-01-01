@@ -1,0 +1,5 @@
+# Paper logging readiness
+
+The local recorder supports immutable B0, E02 and OM version IDs, session/signal/rejection/order/fill/partial/cancel/close/unknown events, order-request deduplication, UTC timestamp checks, hash-chained append-only JSONL and separate estimated versus observed costs. It has no network, broker API or live-order capability. It can represent zero-signal sessions as SESSION events and missing outcomes as UNKNOWN_OUTCOME.
+
+**Recorder component: PASS in synthetic tests. End-to-end forward collection: NOT READY.** The repository does not provide verified live bid/ask, broker order acknowledgement, actual fill, partial fill, commission, financing or latency integration for this co-pilot research path. No source can populate those observations now. Do not label candle opens as observed fills or start collection until a separately authorized paper quote/order adapter and reconciliation path are implemented and audited. High severity unresolved findings X01, X02, X03, X07 and X09 remain blocking.

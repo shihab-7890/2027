@@ -1,0 +1,3 @@
+# Data and causality tests
+
+`python3 data/audit/phase12/test_research.py` checks the supplied archive hash, 332,703 bars, all trade decision <= fill <= exit timestamps, cutoff `<2026-12-30 00:00 UTC`, baseline/Opening Momentum parity, and representative prefix invariance. Opening signal uses only first 15 observed M1 bars; stop uses the third completed M5; execution uses minute 16 open; future candles are read only to score outcome. An unavailable M1 candle while active produces UNKNOWN, never a synthetic fill. SL wins the tie against TP within one unresolved minute. Daylight saving uses IANA London and New York zones via `pytz`. The four disconnected warmup/replay segments are retained by reading the verified CSV as given; no missing timestamp is interpolated.

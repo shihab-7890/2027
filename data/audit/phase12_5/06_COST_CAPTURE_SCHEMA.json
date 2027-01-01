@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FINAGE isolated execution event",
+  "type": "object",
+  "required": ["eventId", "eventType", "strategyId", "decisionTimestamp", "signalPrice", "mode", "instrument", "paperOnly"],
+  "properties": {
+    "eventId": {"type": "string"}, "eventType": {"enum": ["SESSION", "SIGNAL", "REJECTION", "ORDER_REQUEST", "ACK", "FILL", "PARTIAL_FILL", "CANCEL", "TRADE_CLOSED", "UNKNOWN_OUTCOME"]},
+    "strategyId": {"enum": ["B0", "E02", "OM"]}, "strategyVersion": {"type": "string"},
+    "sessionTimestamp": {"type": ["string", "null"], "format": "date-time"}, "decisionTimestamp": {"type": ["string", "null"], "format": "date-time"}, "fillTimestamp": {"type": ["string", "null"], "format": "date-time"}, "exitTimestamp": {"type": ["string", "null"], "format": "date-time"},
+    "signalPrice": {"type": ["number", "null"]}, "bid": {"type": ["number", "null"]}, "ask": {"type": ["number", "null"]}, "requestedEntry": {"type": ["number", "null"]}, "actualFill": {"type": ["number", "null"]}, "exitPrice": {"type": ["number", "null"]},
+    "orderId": {"type": ["string", "null"]}, "orderStatus": {"type": ["string", "null"]}, "filledQuantityOz": {"type": ["number", "null"]}, "requestedQuantityOz": {"type": ["number", "null"]},
+    "observedSpreadUsdPerOz": {"type": ["number", "null"]}, "commissionUsd": {"type": ["number", "null"]}, "entrySlippageUsdPerOz": {"type": ["number", "null"]}, "exitSlippageUsdPerOz": {"type": ["number", "null"]}, "latencyMs": {"type": ["number", "null"]}, "financingUsd": {"type": ["number", "null"]},
+    "estimatedCosts": {"type": "object"}, "missingDataFlags": {"type": "array", "items": {"type": "string"}}, "paperOnly": {"const": true}
+  },
+  "additionalProperties": true
+}

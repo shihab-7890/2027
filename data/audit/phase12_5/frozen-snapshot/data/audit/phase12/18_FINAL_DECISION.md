@@ -1,0 +1,5 @@
+# Phase 12 final decision
+
+**C. NO_RELIABLE_PRE_ENTRY_DIFFERENCE.** B0 and E02 reference parity holds, and Opening Momentum gross reconstruction matches 87/86/50/36/1 and +25.77R. The opening pattern is reproducible as a signal, but gross PF 1.72 becomes PF 1.38 at $0.25/oz and PF 1.03 at $0.57/oz. Opening frequency is 86 scored trades / 170 eligible days = 0.51/day. Monthly WR is below 60% in multiple months and January/August 2026 have negative gross R. Decision-time winner/loser feature differences lack stable cross-month and cross-playbook support. Overtrading is not proven; baseline fills average 1.98/day with 22 zero-fill days. No production change or Phase 13 implementation. Future testing may preregister the frozen independent opening setup once, with real costs and untouched later data.
+
+Reproduce: `python3 data/audit/phase12/research.py`, `python3 data/audit/phase12/finalize.py`, `python3 data/audit/phase12/test_research.py`. The original archive's 2026-12-30 onward reserve was never accessed.

@@ -1,0 +1,3 @@
+# Next hypothesis
+
+No new entry filter is recommended from these inspected months. The one independent hypothesis worth a **single preregistered future test** is the frozen Opening Momentum rule itself, with actual broker-equivalent costs and strict missing-data handling. It should be invalidated if any prospective month has <60% WR, if aggregate PF is <1.50 after costs, if ex-December expectancy is nonpositive, or if drawdown exceeds 10%. No parameter changes, prior-hour direction filter or session-specific subgroup promotion are justified here. This is a test proposal, not Phase 13 implementation.

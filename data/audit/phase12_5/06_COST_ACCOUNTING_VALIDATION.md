@@ -1,0 +1,5 @@
+# Cost recorder accounting check
+
+The isolated recorder computes gross USD PnL from actual fill-to-exit prices times filled ounces. Those prices already embed spread and slippage, so subtracting spread/slippage again would double count them. Observed bid/ask spread and entry/exit slippage are retained as diagnostic execution costs. Net USD PnL deducts separately billed commission and financing; if either is unavailable, net is null and the component is flagged. Net R uses frozen initial risk USD/oz times ounces. Estimate fields are stored separately and do not enter observed net PnL.
+
+Synthetic example: long 1 oz, actual entry 2000, actual exit 2002, risk $2/oz, bid 2001.90, ask 2002.10, $1 commission and $0.20 financing gives gross $2.00, observed spread $0.20, net $0.80, gross 1.00R and net 0.40R. Recorded slippage remains descriptive because actual execution prices already contain it. The test confirms this arithmetic. If commission or financing is absent, net is unknown, not gross and not a zero-cost estimate.

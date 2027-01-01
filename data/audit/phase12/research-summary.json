@@ -1,0 +1,21 @@
+{
+  "rawSha256": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+  "baselineLedgerSha256": "0ebb09656482764b5704c86881389c690279812b0dd65f2868b3e47ca71907b1",
+  "contextSha256": "cd9dfbf0101587da75af41a2236381516d8fff0d7e03e950d3672928b63af8ab",
+  "stopSha256": "dd26afd5e5f04b386be5156ef9fc2c3677600cc60f46b0940a00a9bb897bf884",
+  "cutoffExclusive": "2026-12-30T00:00:00+00:00",
+  "rawBars": 332703,
+  "eligibleDays": 170,
+  "baselineTrades": 336,
+  "opening": {
+    "entries": 87,
+    "scored": 86,
+    "wins": 50,
+    "losses": 36,
+    "unknown": 1,
+    "wrPct": 58.14,
+    "netR": 25.77,
+    "netRAfterRawEcn": 14.97
+  },
+  "files": {}
+}

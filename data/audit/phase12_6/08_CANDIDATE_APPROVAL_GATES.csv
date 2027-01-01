@@ -1,0 +1,9 @@
+candidate,gate,result,evidence
+Opening Momentum validation item,G1 — Novelty,FAIL for a new direction,"Already reconstructed and evaluated in Phase 12; it is frozen awaiting validation, not an unexplored mechanism."
+Opening Momentum validation item,G2 — Relevance,PASS,Direct XAUUSD SCALP opportunity and evaluated against accuracy/quality goals.
+Opening Momentum validation item,G3 — Causality,PASS,Frozen Phase 12 reconstruction uses completed opening information before entry; no-lookahead work is documented.
+Opening Momentum validation item,G4 — Testability,PASS,"Deterministic fixed rule, 1.25R target and stated invalidation criteria exist in Phase 12 proposal."
+Opening Momentum validation item,G5 — Independence,PASS WITH LIMIT,"Distinct from P1/P3; however, subgroup filters overlap prior-hour/session checks and are excluded."
+Opening Momentum validation item,G6 — Data integrity,PASS,This audit used pre-boundary aggregates only and can exclude reserved observations.
+Opening Momentum validation item,G7 — Research discipline,PASS WITH LIMIT,Phase 12 proposed a single fixed validation and rejection criteria; current cost/forward blockers prevent execution.
+Opening Momentum validation item,G8 — Feasibility,FAIL,No sufficient authorized independent observations and no end-to-end observed execution-cost/quote/fill measurement path; Phase 12.5 blockers are unresolved.

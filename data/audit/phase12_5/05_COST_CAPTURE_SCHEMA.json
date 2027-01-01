@@ -1,0 +1,1 @@
+{"$ref":"06_COST_CAPTURE_SCHEMA.json","units":{"price":"USD/oz","spread":"USD/oz","slippage":"USD/oz","commission":"USD","financing":"USD","R":"net or gross USD PnL divided by initial risk USD"},"nullPolicy":"unknown is null plus missingDataFlags; estimatedCosts must remain separate from observed costs"}

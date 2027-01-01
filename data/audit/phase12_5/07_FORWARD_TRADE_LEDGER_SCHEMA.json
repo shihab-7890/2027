@@ -1,0 +1,7 @@
+{
+  "title": "Append-only prospective paper ledger event",
+  "required": ["eventId", "eventType", "strategyId", "strategyVersion", "sessionTimestamp", "paperOnly", "prevHash", "recordHash"],
+  "strategyIds": {"B0": "B0_V4_5_COMPOUNDER_FROZEN", "E02": "E02_P3_LONG_PENDING_FROZEN", "OM": "OM_LONDON_NY_15M_FROZEN"},
+  "eventTypes": ["SESSION", "SIGNAL", "REJECTION", "ORDER_REQUEST", "ACK", "FILL", "PARTIAL_FILL", "CANCEL", "TRADE_CLOSED", "UNKNOWN_OUTCOME"],
+  "requirements": {"one_event_per_line": true, "append_only": true, "hash_chain": "SHA-256 canonical JSON, prevHash links prior recordHash", "unknown_costs": "null plus missingDataFlags; never zero-filled", "missing_sessions": "one SESSION event including zero-signal sessions", "order_deduplication": "unique ORDER_REQUEST orderId per strategy version", "reserve_guard": "reject all timestamps >= 2026-12-30T00:00:00Z", "live_orders": false}
+}

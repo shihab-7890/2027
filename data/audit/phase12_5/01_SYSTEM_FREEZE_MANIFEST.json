@@ -1,0 +1,187 @@
+{
+  "createdUtc": "2027-01-01T05:33:00.846796+00:00",
+  "gitCommit": "9dd0e97ea5f1d011a2643454cfa192489d34a9c6",
+  "gitDirtyAtFreeze": [
+    "?? data/audit/phase12/",
+    "?? data/audit/phase12_5/"
+  ],
+  "strategies": {
+    "B0": "B0_V4_5_COMPOUNDER_FROZEN",
+    "E02": "E02_P3_LONG_PENDING_FROZEN",
+    "OM": "OM_LONDON_NY_15M_FROZEN"
+  },
+  "strategyChange": "NO",
+  "productionBehaviorChange": "NO",
+  "reservedDataAccessed": "NO",
+  "reserveExclusive": "2026-12-30T00:00:00Z",
+  "runtime": {
+    "node": "v24.24.0",
+    "python": "3.8.10",
+    "platform": "linux",
+    "npmLockPresent": true,
+    "npmLockSha256": "059c2c7e439220f57ce8f10e3982f0efdab0d5545ff45fbf0d8b01075348953a",
+    "envExampleSha256": "80fe120f3986cab14782e1492edfc9a884d5bc6616da98621b27bdb26f98550e",
+    "realEnvCopied": false
+  },
+  "baseline": {
+    "trades": 336,
+    "wins": 166,
+    "losses": 169,
+    "breakevens": 1,
+    "winRatePct": 49.4,
+    "profitFactor": 1.22,
+    "netR": 36.84
+  },
+  "E02": {
+    "trades": 366,
+    "wins": 185,
+    "winRatePct": 50.55,
+    "profitFactor": 1.27,
+    "netR": 48.88
+  },
+  "openingMomentum": {
+    "entries": 87,
+    "scored": 86,
+    "wins": 50,
+    "losses": 36,
+    "unknown": 1,
+    "winRatePct": 58.14,
+    "grossR": 25.77,
+    "grossPF": 1.72
+  },
+  "parityOutput": "{\"B0\": \"PASS 336 / 166W / +36.84R\", \"E02\": \"PASS 366 / 185W / +48.88R\", \"OpeningMomentum\": \"PASS 87 / 86 / 50W / 36L / 1 unknown / +25.77R / PF 1.72\", \"reserve\": \"PASS no CSV timestamp at or after cutoff\", \"rawBars\": 332703}",
+  "files": {
+    "src/core/engine.ts": {
+      "sha256": "853ec100a68eb79b021a0aa0b3565c00d0f7dff59d652412af8454a1cf200ed3",
+      "bytes": 50504
+    },
+    "src/core/v4-playbook-engine.ts": {
+      "sha256": "43254a255fd9879aada3d6998b5e8ac3e899ff8c3fb61c81746802b4b8c12bfd",
+      "bytes": 92544
+    },
+    "src/core/range-analyzer.ts": {
+      "sha256": "2fbc155bdca01fa5b041de2cbd16de838a858d950e9bb5f51cf52fc47082a0f6",
+      "bytes": 56075
+    },
+    "src/core/sim-helpers.ts": {
+      "sha256": "8913be50e45f64b254bcc2bc4bc9c0fd9dc5929eb16a93a62c45082d9a3ef2db",
+      "bytes": 29008
+    },
+    "src/core/portfolio-risk.ts": {
+      "sha256": "89ce3096e75286233f4e1d270dd75bbcd2ae12e1ae9eb90fe7bb7b75c64487df",
+      "bytes": 9223
+    },
+    "src/core/psychology-guard.ts": {
+      "sha256": "5534577a83b3b56accf2a9fe87722aa71c3cdff1e2968b59dd19be4936bbaaf9",
+      "bytes": 16661
+    },
+    "src/core/production-profiles.ts": {
+      "sha256": "b1503e722ef63ae46e32c89898fdebdd6425115d05bdeef3ae5acde14755d29e",
+      "bytes": 31957
+    },
+    "src/core/config-resolver.ts": {
+      "sha256": "4d51bb495e9ed999b8c77cc220deadea2a7c36a0ca653bbb80f892f263b75db3",
+      "bytes": 16420
+    },
+    "src/core/ring-buffer.ts": {
+      "sha256": "c93788d2f774982e02d95eee5cf4f8c2f85bab1f1d55e9033254d416cc0b5b5c",
+      "bytes": 5822
+    },
+    "src/core/market-behaviour.ts": {
+      "sha256": "f0cfb1eb2a8ec2f7d0c7f3d13ee1111e40b7e8efc543b7c0ae958e8c32b462b7",
+      "bytes": 16475
+    },
+    "src/core/liquidity-trap.ts": {
+      "sha256": "5b199fb76d544800e27f2458139d2cfcd599fab1902941fbe642af277ce7027d",
+      "bytes": 9494
+    },
+    "src/core/vwap.ts": {
+      "sha256": "9bacf306cbf85d2effbf9d37ae90432d8e227e3044dffae7e129254ed861fb2d",
+      "bytes": 4955
+    },
+    "src/core/types.ts": {
+      "sha256": "ee09d2a9d3ffbfd6a8c8c328e495ccfc0f9fe96cb89113393e8bf59cf5f53caf",
+      "bytes": 40155
+    },
+    "src/components/DeskDashboard.tsx": {
+      "sha256": "4efc72958ab8c2c87dd7ea20ceea70459e7d1e3b60a5af9829897c5e420bce6a",
+      "bytes": 140338
+    },
+    "src/data/finage-ws.ts": {
+      "sha256": "09beb7266cf183b83f8e6c9a7330095701bd9c1abaf866a804b6f420e000bc73",
+      "bytes": 9860
+    },
+    "src/data/finage-rest.ts": {
+      "sha256": "df1330f663966646d232443a4b8a138d780e238154536ecc8cb49b792fb3813a",
+      "bytes": 24199
+    },
+    "package.json": {
+      "sha256": "c32f88b355072107c84c825a3519c5c01cb771b0587f49f118cb291f3b8082e4",
+      "bytes": 2738
+    },
+    "tsconfig.json": {
+      "sha256": "a1b145f809038d72826168f4a31f0ee8c48fe5ad451c8b75751499ee6a543da0",
+      "bytes": 629
+    },
+    ".env.example": {
+      "sha256": "80fe120f3986cab14782e1492edfc9a884d5bc6616da98621b27bdb26f98550e",
+      "bytes": 191
+    },
+    "data/news-blackouts.json": {
+      "sha256": "3d3a6b408b0f6fb32c40af58d3b91ac7a3e320271acb8e1eab86081d8574b218",
+      "bytes": 3487
+    },
+    "data/audit/phase10c-11/research-runner.ts": {
+      "sha256": "3e52d97f5b1c85b6ebce8b5b0088bafe92b567884bce76f0ef7a5dff67c29e6e",
+      "bytes": 17282
+    },
+    "data/audit/phase10c-11/02_RESEARCH_RULES_FROZEN.md": {
+      "sha256": "3690b3939e78d4709dd5c0654e8f06b9520143e0f68ee7960151acb0ab84ad8c",
+      "bytes": 5070
+    },
+    "data/audit/phase10c-11/20_FINAL_TRADER_DECISION.md": {
+      "sha256": "893ef2a15252fb75a03efe8acd1f4f4eee21b141a6ee82193e5a5dd82088e13a",
+      "bytes": 4775
+    },
+    "data/audit/phase12/research.py": {
+      "sha256": "d1f4e3348ac74d7853dced074d6c21a5fdb244d3684e190bb932a28ef99823e3",
+      "bytes": 10496
+    },
+    "data/audit/phase12/test_research.py": {
+      "sha256": "692dc3577f5023804fe19b371c75d1747b1acba2ac548c640c2f9c5c2e246326",
+      "bytes": 1900
+    },
+    "data/audit/phase12/18_FINAL_DECISION.md": {
+      "sha256": "e15dc0ee74e7be1ff556ac04d7945161a1fd8c5ee4ffebeae09b092ef388af14",
+      "bytes": 1019
+    },
+    "data/audit/phase12/12_OPENING_MOMENTUM_RECONSTRUCTION.csv": {
+      "sha256": "393b4440009a62ce4aefd77d748b78634612177b5ea16f3a61b1eb18e8ca0d28",
+      "bytes": 38140
+    },
+    "data/audit/phase12/03_MARKET_CONTEXT_FEATURES.csv": {
+      "sha256": "bca99a2b7cfb3a1045fbbde1ad38cc08094e7bba777d229c35fa84af16ec9268",
+      "bytes": 155589
+    },
+    "data/audit/phase12/source-data/02_RAW_1M_CANDLES.csv": {
+      "sha256": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+      "bytes": 33017885
+    },
+    "data/audit/phase12/source-data/19_COMPLETE_TRADE_LEDGERS.csv": {
+      "sha256": "0ebb09656482764b5704c86881389c690279812b0dd65f2868b3e47ca71907b1",
+      "bytes": 608020
+    },
+    "data/audit/phase12/source-data/12_DAILY_SIGNAL_COMPARISON.csv": {
+      "sha256": "a4c385c485f9fef9dee94fdc26e2396d57651bbb899b3bfe6c18c5c4d5ea0e63",
+      "bytes": 45882
+    },
+    "data/audit/phase12/source-data/07_WINNER_VS_LOSER_ANALYSIS.csv": {
+      "sha256": "cd9dfbf0101587da75af41a2236381516d8fff0d7e03e950d3672928b63af8ab",
+      "bytes": 140756
+    },
+    "data/audit/phase12/source-data/09_SL_TP_DIAGNOSIS.csv": {
+      "sha256": "dd26afd5e5f04b386be5156ef9fc2c3677600cc60f46b0940a00a9bb897bf884",
+      "bytes": 58474
+    }
+  }
+}

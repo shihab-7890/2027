@@ -1,0 +1,150 @@
+{
+  "rawSha256": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+  "baselineLedgerSha256": "0ebb09656482764b5704c86881389c690279812b0dd65f2868b3e47ca71907b1",
+  "contextSha256": "cd9dfbf0101587da75af41a2236381516d8fff0d7e03e950d3672928b63af8ab",
+  "stopSha256": "dd26afd5e5f04b386be5156ef9fc2c3677600cc60f46b0940a00a9bb897bf884",
+  "cutoffExclusive": "2026-12-30T00:00:00+00:00",
+  "rawBars": 332703,
+  "eligibleDays": 170,
+  "baselineTrades": 336,
+  "opening": {
+    "entries": 87,
+    "scored": 86,
+    "wins": 50,
+    "losses": 36,
+    "unknown": 1,
+    "wrPct": 58.14,
+    "netR": 25.77,
+    "netRAfterRawEcn": 14.97
+  },
+  "files": {
+    "01_BASELINE_VERIFICATION.md": {
+      "sha256": "8bd711227668e69aa332164317bc971f74e7ba87ad40d2917db03e4b1c7d1227",
+      "bytes": 1046
+    },
+    "02_CODEBASE_TRADING_PIPELINE_AUDIT.md": {
+      "sha256": "710cfe9e923936626e864f545867c39c00075aabd459663d14101331086000f2",
+      "bytes": 2704
+    },
+    "03_MARKET_CONTEXT_FEATURES.csv": {
+      "sha256": "bca99a2b7cfb3a1045fbbde1ad38cc08094e7bba777d229c35fa84af16ec9268",
+      "bytes": 155589
+    },
+    "04_WINNER_LOSER_COMPARISON.csv": {
+      "sha256": "5aef4d9235420f06a0719668d87ae67b9cdb5f16dcedd65a905a4dba53449110",
+      "bytes": 10053
+    },
+    "05_MONTHLY_MARKET_BEHAVIOUR.csv": {
+      "sha256": "20fc7e8c12528baa58eeb0e19fd5d1b15f668abe3f3473c8de52138f65234725",
+      "bytes": 796
+    },
+    "06_SESSION_ANALYSIS.csv": {
+      "sha256": "e285598d92126e099085b654745e824c1c14ecd72eade00a898bdeae84d69e32",
+      "bytes": 311
+    },
+    "07_ENTRY_LOCATION_ANALYSIS.csv": {
+      "sha256": "b3750e49e873ba49ad7eb73646d9f8eec780bf189a2d1de384e8758d58683f32",
+      "bytes": 544
+    },
+    "08_MOMENTUM_ANALYSIS.csv": {
+      "sha256": "2cec47ca8be55efd42916a6b9c1fbdb345a7f9b01b8f33d59c0e334dadff6ff4",
+      "bytes": 254
+    },
+    "09_LIQUIDITY_STRUCTURE_ANALYSIS.csv": {
+      "sha256": "3bfd76a81aeec5b4765b90fab43c9b12c17337e4537c8d769a4df855afa305d7",
+      "bytes": 990
+    },
+    "10_FORCED_SIGNAL_AUDIT.csv": {
+      "sha256": "b52457a6a332faa4fea5c675fc82ccbc6865096586009ccbe790d875c50bfe0d",
+      "bytes": 35659
+    },
+    "11_STOP_TARGET_GEOMETRY.csv": {
+      "sha256": "8a4e8b972e2b954470d9647aa40d086aa7ee0f36f0fbe7fb9aef80e753efa144",
+      "bytes": 304
+    },
+    "12_OPENING_MOMENTUM_RECONSTRUCTION.csv": {
+      "sha256": "393b4440009a62ce4aefd77d748b78634612177b5ea16f3a61b1eb18e8ca0d28",
+      "bytes": 38140
+    },
+    "13_FAILED_RESEARCH_REGISTER.md": {
+      "sha256": "387de072c2083eda60a42f351c8e817b7f7bca7a2367b1ea4f5323e0d7d879de",
+      "bytes": 860
+    },
+    "14_NO_LOOKAHEAD_TESTS.md": {
+      "sha256": "c9d348a6efdb6cd4345b7bbb44b2b6f44efe2b99ffba85411f9299259be54842",
+      "bytes": 772
+    },
+    "15_TRADER_ROOT_CAUSE_REPORT.md": {
+      "sha256": "6a6372796792cdab369bf603e14898cbae1ec48e18d7fd9889a1ac277d357312",
+      "bytes": 3703
+    },
+    "16_NEXT_HYPOTHESIS.md": {
+      "sha256": "36c87853ddecdca54ae6e4e27ad00747855f146c92d4dab8f6f67b9e5b547812",
+      "bytes": 607
+    },
+    "18_FINAL_DECISION.md": {
+      "sha256": "e15dc0ee74e7be1ff556ac04d7945161a1fd8c5ee4ffebeae09b092ef388af14",
+      "bytes": 1019
+    },
+    "feature-monthly.csv": {
+      "sha256": "96a37a58b96e9b8f380bd797578da992e4df7f9db94e87b237335cd7772f464c",
+      "bytes": 38624
+    },
+    "finalize.py": {
+      "sha256": "1b5d242adf894e9265479bfafb57d64cea96b494254a9c5c2a1e893db2399799",
+      "bytes": 19762
+    },
+    "forced-summary.csv": {
+      "sha256": "2768c14a75e015598d22616e03741091b908c5c069cdbfb276ff61feb6195473",
+      "bytes": 471
+    },
+    "opening-features.csv": {
+      "sha256": "06076fa67bb498cd12a2d3993c281cee5123d12c993f53cf64afd5b0963e1d11",
+      "bytes": 8713
+    },
+    "opening-monthly.csv": {
+      "sha256": "e3e29260121f6843dd9bfef965a829101c07be194d419279e22b3984b1291383",
+      "bytes": 312
+    },
+    "opening-prior60.csv": {
+      "sha256": "6ef2f55fb630923e20d4a5e64a9c2ce8076855a45065f3153212a926943614bc",
+      "bytes": 4460
+    },
+    "requirements.txt": {
+      "sha256": "51af280f7ced985e27379d8802b72aa0b37779ce6f29b72e93ac6b621bfb6d69",
+      "bytes": 13
+    },
+    "research-summary.json": {
+      "sha256": "7eb6392b560e92e98daa8d227c5cb2ce9dad658acfe51dcb993d1bbdea312108",
+      "bytes": 662
+    },
+    "research.py": {
+      "sha256": "d1f4e3348ac74d7853dced074d6c21a5fdb244d3684e190bb932a28ef99823e3",
+      "bytes": 10496
+    },
+    "source-data/02_RAW_1M_CANDLES.csv": {
+      "sha256": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+      "bytes": 33017885
+    },
+    "source-data/07_WINNER_VS_LOSER_ANALYSIS.csv": {
+      "sha256": "cd9dfbf0101587da75af41a2236381516d8fff0d7e03e950d3672928b63af8ab",
+      "bytes": 140756
+    },
+    "source-data/09_SL_TP_DIAGNOSIS.csv": {
+      "sha256": "dd26afd5e5f04b386be5156ef9fc2c3677600cc60f46b0940a00a9bb897bf884",
+      "bytes": 58474
+    },
+    "source-data/12_DAILY_SIGNAL_COMPARISON.csv": {
+      "sha256": "a4c385c485f9fef9dee94fdc26e2396d57651bbb899b3bfe6c18c5c4d5ea0e63",
+      "bytes": 45882
+    },
+    "source-data/19_COMPLETE_TRADE_LEDGERS.csv": {
+      "sha256": "0ebb09656482764b5704c86881389c690279812b0dd65f2868b3e47ca71907b1",
+      "bytes": 608020
+    },
+    "test_research.py": {
+      "sha256": "692dc3577f5023804fe19b371c75d1747b1acba2ac548c640c2f9c5c2e246326",
+      "bytes": 1900
+    }
+  }
+}

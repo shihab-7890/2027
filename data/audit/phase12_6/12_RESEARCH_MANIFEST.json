@@ -1,0 +1,238 @@
+{
+  "phase": "FINAGE_PHASE_12_6",
+  "decision": "B. NO_JUSTIFIED_NEW_RESEARCH_DIRECTION",
+  "created_from": "existing authorized research aggregates and decision records only",
+  "reserve_boundary_utc": "2026-12-30T00:00:00Z",
+  "reserved_data_accessed": false,
+  "new_backtests_or_replays": 0,
+  "new_historical_outcome_mining": 0,
+  "parameter_optimization": false,
+  "strategy_or_production_changes": false,
+  "phase_13_initiated": false,
+  "phase_12_5_blockers": "DEFERRED, NOT RESOLVED",
+  "experiment_registry_records": 126,
+  "phase02_grouped_configuration_cells": 96,
+  "rejected_direction_register_rows": 18,
+  "explicit_rejected_or_quarantined_directions": 13,
+  "other_no_advance_or_evidence_gap_directions": 5,
+  "overlap_mechanism_families": 11,
+  "new_independent_candidates": 0,
+  "candidates_passing_all_gates": 0,
+  "archive": "FINAGE_PHASE12_6_COMPLETE_RESEARCH.zip",
+  "source_references": [
+    {
+      "path": "CURRENT_SYSTEM_COMPLETE_AUDIT.md",
+      "sha256": "093e8f1a8ccf8ac95dc0d767803fd655b1b3e4f6d7e1fa9565315a31d339bc57"
+    },
+    {
+      "path": "docs/PHASE1_ACCURACY_REPORT.md",
+      "sha256": "437258e7743f1b8bec84c44ed87dcea3143509053f10d138cc18a38f0b664871"
+    },
+    {
+      "path": "docs/PHASE2_EXPANSION_REPORT.md",
+      "sha256": "f90506342e99e27c790637d02e0a93f18204ef27aebab4bd7d65d3415935c451"
+    },
+    {
+      "path": "data/audit/phase1-ablation-results.json",
+      "sha256": "285f1a1a4a0d6549800943f0a40c513b9956f9d506ae664b56d05a41752e9f7e"
+    },
+    {
+      "path": "data/audit/phase2-expansion-results.json",
+      "sha256": "e4858bdea3e87ed607f8697e30b30dacc0ebae33228dd5d82dec7288e1fb3376"
+    },
+    {
+      "path": "data/audit/phase3-intel-registry.json",
+      "sha256": "391333fb4b3db181baa1af98ee341df20d6d9f0b112404bb555420e481a8b557"
+    },
+    {
+      "path": "data/audit/phase3-intel-results.json",
+      "sha256": "02417a9187d0481bb3a1718e387fb6f45a26ba1f21c360ac9086f9671d652528"
+    },
+    {
+      "path": "data/audit/phase4-registry.json",
+      "sha256": "7970f2858f4add96763fe16b63d126efbfd61b6423f77fe035044ac1a713d477"
+    },
+    {
+      "path": "data/audit/phase4-results.json",
+      "sha256": "aa5a4442f74041312412cee006213beeffbf88c549c099335324234bd800ed30"
+    },
+    {
+      "path": "data/audit/phase5-registry.json",
+      "sha256": "a4e2b86ee25c7c0b58bab5d226dc6f2cf998dc50f5196ddc4e78448e7c50b6f8"
+    },
+    {
+      "path": "data/audit/phase5-results.json",
+      "sha256": "a12414622099d950a8cfeda1acc24f556c001631dbf771fe0abbc91c268721fe"
+    },
+    {
+      "path": "data/audit/phase07-registry.json",
+      "sha256": "3ba974b708dd9b0e3e10488003c33557d6b23663b9552742cedfbbdb8eef76e2"
+    },
+    {
+      "path": "data/audit/phase07-results.json",
+      "sha256": "56094a7d2042fa0651e661cd099ea915b93f4baf7ef7821d173b70b180204381"
+    },
+    {
+      "path": "data/audit/phase08-registry.json",
+      "sha256": "a98a4da4a80f6f40181ea06d16b89dcce72887c6c472e21eb7e972548a8f58b1"
+    },
+    {
+      "path": "data/audit/phase08-results.json",
+      "sha256": "54c23011ba42f62fde7c4ec4b00e280db4c748427505caacb211930e9230a28b"
+    },
+    {
+      "path": "data/audit/phase09-registry.json",
+      "sha256": "4a3a5a1ff21d8d129f5db68c5b8292f33334b5094523802e83d0459c01af24f8"
+    },
+    {
+      "path": "data/audit/phase09-results.json",
+      "sha256": "7d2e78da1d7b919390769f4491db36c38261e51d900594d9cf8b95bc95154fea"
+    },
+    {
+      "path": "data/audit/phase10b/05_INDIVIDUAL_RULE_TESTS.csv",
+      "sha256": "978e9ff2c0e7145f522a9cd156a833f78485d9b33186a5079ad24a4e21b16a45"
+    },
+    {
+      "path": "data/audit/phase10b/06_COMBINED_RULE_TESTS.csv",
+      "sha256": "7b3b4d9e347380c9278184979cf3068c912b8bf305178d0d698a7220a390353f"
+    },
+    {
+      "path": "data/audit/phase10b/17_SIGNAL_FEASIBILITY.md",
+      "sha256": "a76e397812de038d1839c6b82c8f2e2e53cbf3eca0d5430b0fc004699af6543a"
+    },
+    {
+      "path": "data/audit/phase10b/18_FINAL_TRADER_DECISION.md",
+      "sha256": "8d845b22d24a327aca1e952da929058c716cb99fd29152563b15d9bdd1ec6317"
+    },
+    {
+      "path": "data/audit/phase10c-11/02_RESEARCH_RULES_FROZEN.md",
+      "sha256": "3690b3939e78d4709dd5c0654e8f06b9520143e0f68ee7960151acb0ab84ad8c"
+    },
+    {
+      "path": "data/audit/phase10c-11/10_ALL_EXPERIMENT_COMPARISON.csv",
+      "sha256": "3ce9a71de46376719737e21b6aa8403f6a20a48121bec342ef6bae4ae920f558"
+    },
+    {
+      "path": "data/audit/phase10c-11/17_STATISTICAL_VALIDATION.md",
+      "sha256": "ab1c469c000dd56d199255ca871760bca38c2b37fd685ac83174d9ff893533b6"
+    },
+    {
+      "path": "data/audit/phase10c-11/20_FINAL_TRADER_DECISION.md",
+      "sha256": "893ef2a15252fb75a03efe8acd1f4f4eee21b141a6ee82193e5a5dd82088e13a"
+    },
+    {
+      "path": "data/audit/phase10c-11/07_P4_STRATEGY_SPECIFICATION.md",
+      "sha256": "239d708b16e32a41f097bb943d634d1acb4f10f81e6002080468d7b52ec53d40"
+    },
+    {
+      "path": "data/audit/phase12/12_OPENING_MOMENTUM_RECONSTRUCTION.csv",
+      "sha256": "393b4440009a62ce4aefd77d748b78634612177b5ea16f3a61b1eb18e8ca0d28"
+    },
+    {
+      "path": "data/audit/phase12/13_FAILED_RESEARCH_REGISTER.md",
+      "sha256": "387de072c2083eda60a42f351c8e817b7f7bca7a2367b1ea4f5323e0d7d879de"
+    },
+    {
+      "path": "data/audit/phase12/15_TRADER_ROOT_CAUSE_REPORT.md",
+      "sha256": "6a6372796792cdab369bf603e14898cbae1ec48e18d7fd9889a1ac277d357312"
+    },
+    {
+      "path": "data/audit/phase12/16_NEXT_HYPOTHESIS.md",
+      "sha256": "36c87853ddecdca54ae6e4e27ad00747855f146c92d4dab8f6f67b9e5b547812"
+    },
+    {
+      "path": "data/audit/phase12/18_FINAL_DECISION.md",
+      "sha256": "e15dc0ee74e7be1ff556ac04d7945161a1fd8c5ee4ffebeae09b092ef388af14"
+    },
+    {
+      "path": "data/audit/phase12/opening-prior60.csv",
+      "sha256": "6ef2f55fb630923e20d4a5e64a9c2ce8076855a45065f3153212a926943614bc"
+    },
+    {
+      "path": "data/audit/phase12/research.py",
+      "sha256": "d1f4e3348ac74d7853dced074d6c21a5fdb244d3684e190bb932a28ef99823e3"
+    },
+    {
+      "path": "data/audit/phase12/14_NO_LOOKAHEAD_TESTS.md",
+      "sha256": "c9d348a6efdb6cd4345b7bbb44b2b6f44efe2b99ffba85411f9299259be54842"
+    },
+    {
+      "path": "data/audit/phase12_5/06_COST_ACCOUNTING_VALIDATION.md",
+      "sha256": "d02ec67c72d05b720e8ad8f7f70ded40cdc0262678020f7b5ab00cc89a55d893"
+    },
+    {
+      "path": "data/audit/phase12_5/08_PAPER_TRADING_READINESS.md",
+      "sha256": "83c8d48d174cf651e8a12fd6b0147fdc612b95b0c9545aa03959b2fe0458b108"
+    },
+    {
+      "path": "data/audit/phase12_5/13_FINAL_READINESS_DECISION.md",
+      "sha256": "32fca9ddeee51b3d3340541c3016d84330e7aeb88ade054b64c09fcb64ec3b0d"
+    }
+  ],
+  "packaged_outputs": [
+    {
+      "path": "data/audit/phase12_6/01_ORIGINAL_OBJECTIVES_VERIFICATION.md",
+      "sha256": "25ace5ccf5eced8126ae5619b4878f1b0e4b9e2542bc37ecc7a9bb9755a28057"
+    },
+    {
+      "path": "data/audit/phase12_6/02_COMPLETE_EXPERIMENT_REGISTRY.csv",
+      "sha256": "a571b32d1a9c8f84109d41471a312477eea596d77f8257a429b8a2d3364bda65"
+    },
+    {
+      "path": "data/audit/phase12_6/03_RESEARCH_COVERAGE_MATRIX.csv",
+      "sha256": "48880ca3e49cee28da51d6f78e8eaac953b888db63178ad11c934b8887e852a6"
+    },
+    {
+      "path": "data/audit/phase12_6/04_REJECTED_HYPOTHESES_REGISTER.csv",
+      "sha256": "6875f2bb8e3d2ad1a237fcfc0b09a9d468910666e7d38a48eac68bd291bac3cf"
+    },
+    {
+      "path": "data/audit/phase12_6/05_DUPLICATION_AND_OVERLAP_AUDIT.md",
+      "sha256": "c348727ad979036a94c8d90ea2a107f060dd3f67a078ffedc94f289d0a0d7cd1"
+    },
+    {
+      "path": "data/audit/phase12_6/06_ACCURACY_GOAL_GAP_ANALYSIS.md",
+      "sha256": "17d58356f22183e311f41848474ec971b306d8bbc301897b4ba37d0ff6717543"
+    },
+    {
+      "path": "data/audit/phase12_6/07_INDEPENDENT_HYPOTHESIS_FEASIBILITY.md",
+      "sha256": "c2216af42294ad03be0969a75338b678ba822265a614bf4646e87d40e742bfcc"
+    },
+    {
+      "path": "data/audit/phase12_6/08_CANDIDATE_APPROVAL_GATES.csv",
+      "sha256": "103c373cbd1c9161bb66b3b266d2ef81810561e52fc3561ce6392a7ddff2a611"
+    },
+    {
+      "path": "data/audit/phase12_6/09_PROPOSED_NEXT_EXPERIMENT_PROTOCOL.md",
+      "sha256": "eccb90ca0a245dd767054f5d9283c75240c93395cfd8c75167e7aa6b9bbb642e"
+    },
+    {
+      "path": "data/audit/phase12_6/10_RESEARCH_INTEGRITY_CHECK.md",
+      "sha256": "bc9fad26a06211c7850cd53dafbd8861781fb7906517a588d42b34ec06c2fc0f"
+    },
+    {
+      "path": "data/audit/phase12_6/11_FINAL_RESEARCH_DECISION.md",
+      "sha256": "f0ffe439b56ba43f159b4fcab26625369d3899009eee761a234af23ac55c31c8"
+    },
+    {
+      "path": "data/audit/phase12_6/build_phase12_6_package.py",
+      "sha256": "8f9575aab727f9551226d120089b73a703e46f831b66fbbb793f4f434d770f99"
+    }
+  ],
+  "manifest_hash_note": "This manifest omits its own hash and the ZIP hash to avoid self-reference; compute archive SHA-256 externally.",
+  "package_contents": [
+    "01_ORIGINAL_OBJECTIVES_VERIFICATION.md",
+    "02_COMPLETE_EXPERIMENT_REGISTRY.csv",
+    "03_RESEARCH_COVERAGE_MATRIX.csv",
+    "04_REJECTED_HYPOTHESES_REGISTER.csv",
+    "05_DUPLICATION_AND_OVERLAP_AUDIT.md",
+    "06_ACCURACY_GOAL_GAP_ANALYSIS.md",
+    "07_INDEPENDENT_HYPOTHESIS_FEASIBILITY.md",
+    "08_CANDIDATE_APPROVAL_GATES.csv",
+    "09_PROPOSED_NEXT_EXPERIMENT_PROTOCOL.md",
+    "10_RESEARCH_INTEGRITY_CHECK.md",
+    "11_FINAL_RESEARCH_DECISION.md",
+    "12_RESEARCH_MANIFEST.json",
+    "build_phase12_6_package.py"
+  ]
+}

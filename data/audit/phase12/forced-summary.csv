@@ -1,0 +1,11 @@
+feature,value,n,wins,wr,net,pf
+ordinal,1,148,80,54.05,31.48,1.46
+ordinal,2,116,53,45.69,3.04,1.05
+ordinal,3,55,22,40.0,-4.8,0.85
+ordinal,4,17,11,64.71,7.12,2.17
+followingLoss,0,167,86,51.5,25.89,1.32
+followingLoss,1,169,80,47.34,10.95,1.12
+sameDayRepeatedPlaybookDirection,0,232,118,50.86,34.38,1.31
+sameDayRepeatedPlaybookDirection,1,104,48,46.15,2.46,1.04
+sameDayDirectionReversal,0,298,154,51.68,46.35,1.32
+sameDayDirectionReversal,1,38,12,31.58,-9.51,0.61

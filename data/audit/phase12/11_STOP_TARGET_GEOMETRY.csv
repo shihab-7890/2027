@@ -1,0 +1,5 @@
+feature,value,n,wins,losses,winRatePct,netR,expectancyR,profitFactor
+playbookId,RANGE_SWEEP_REVERSION,146,67,78,45.89,4.99,0.0342,1.06
+playbookId,TREND_VALUE_PULLBACK,190,99,91,52.11,31.85,0.1676,1.35
+direction,LONG,198,97,100,48.99,19.67,0.0993,1.2
+direction,SHORT,138,69,69,50.0,17.17,0.1244,1.25

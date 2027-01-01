@@ -63,6 +63,8 @@ export interface DeepReportInput {
   snapshot: EngineSnapshot;
   /** Signals already re-hydrated with latest SQLite Human Veto decisions/outcomes */
   signals: TradeDossier[];
+  /** Decision-time suppressions, separate from the actionable feed. */
+  suppressedSignals?: TradeDossier[];
   candidates: CandidateAuditRecord[];
   signalPhysics: SignalPhysicsAudit[];
   generatedAt?: number;
@@ -208,6 +210,7 @@ export interface DeepDiagnosticReport {
     dossier: TradeDossier;
     physics: SignalPhysicsAudit | null;
   }[];
+  suppressedSignals: TradeDossier[];
   rejectedOrBlockedCandidates: CandidateAuditRecord[];
 }
 
@@ -846,6 +849,7 @@ export function buildDeepReportJson(input: DeepReportInput): DeepDiagnosticRepor
       dossier,
       physics: physicsById.get(dossier.id) ?? null,
     })),
+    suppressedSignals: input.suppressedSignals ?? [],
     rejectedOrBlockedCandidates,
   };
 }

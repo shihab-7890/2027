@@ -1,0 +1,5 @@
+{
+  "status": "NO_CANDIDATE_SELECTED",
+  "reason": "No authorized market data was loaded and no strategy-cost configuration was evaluated.",
+  "productionActivation": false
+}

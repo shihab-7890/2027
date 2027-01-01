@@ -1,0 +1,5 @@
+profile,status,total_emitted_signals,executed_fills,wins,losses,flats,wr_pct,stress_pf,stress_r,zero_cost_r,avg_stress_r,max_dd_pct,max_consecutive_losses,fills_per_day,zero_trade_days,seven_month_ex_dec_r,jan_feb_2025_r,five_month_2026_ex_dec_r,reason
+B0,PRIOR_REPLAY_REFERENCE,524,318,147,171,0,46.23,1.06,10.57,36.84,0.0332,5.26,11,1.87,22,-9.79,-20.03,10.24,No new Phase 12B replay
+E02,PRIOR_REPLAY_REFERENCE,507,342,161,181,0,47.08,1.1,17.67,48.88,0.0517,5.08,12,2.01,17,-5.24,-19.22,13.98,No new Phase 12B replay
+E02_NO_LMP1,PRIOR_REPLAY_REFERENCE,,315,154,161,,48.89,1.18,29.23,56.94,0.0928,5.45,,1.85,,8.22,-21.04,29.26,No new Phase 12B replay
+E02_ENTRY_QUALITY_RECOVERY,NOT_RUN,,,,,,,,,,,,,,,,,,No distinct credible untested pre-entry mechanism established; frozen hypothesis decision

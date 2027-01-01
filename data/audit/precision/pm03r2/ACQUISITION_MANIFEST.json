@@ -1,0 +1,30 @@
+{
+  "phase": "PM-03R2",
+  "status": "NOT_ACQUIRED",
+  "purpose": "DEVELOPMENT_ONLY_NOT_INDEPENDENTLY_VALIDATED",
+  "provider": "FINAGE",
+  "instrument": "XAUUSD",
+  "resolution": "M1",
+  "cutoffExclusive": "2026-12-30T00:00:00Z",
+  "scopedAuthorization": "SCOPED_RETRIEVAL_AUTHORIZATION.json",
+  "scopedAuthorizationActive": false,
+  "independentReviewerDisposition": "PENDING",
+  "accountPreflight": "INCOMPLETE",
+  "requestBudgetMaximum": 60,
+  "requestCount": 0,
+  "retryCount": 0,
+  "additionalChargesIncurredUsd": 0,
+  "segments": [
+    {"segmentId":"2025-01","startInclusive":"2025-01-01T00:00:00Z","endExclusive":"2025-02-01T00:00:00Z","requestCount":0,"rowCount":null,"sha256":null,"status":"NOT_ACQUIRED"},
+    {"segmentId":"2025-02","startInclusive":"2025-02-01T00:00:00Z","endExclusive":"2025-03-01T00:00:00Z","requestCount":0,"rowCount":null,"sha256":null,"status":"NOT_ACQUIRED"},
+    {"segmentId":"2026-01","startInclusive":"2026-01-01T00:00:00Z","endExclusive":"2026-02-01T00:00:00Z","requestCount":0,"rowCount":null,"sha256":null,"status":"NOT_ACQUIRED"},
+    {"segmentId":"2026-02","startInclusive":"2026-02-01T00:00:00Z","endExclusive":"2026-03-01T00:00:00Z","requestCount":0,"rowCount":null,"sha256":null,"status":"NOT_ACQUIRED"},
+    {"segmentId":"2026-03","startInclusive":"2026-03-01T00:00:00Z","endExclusive":"2026-04-01T00:00:00Z","requestCount":0,"rowCount":null,"sha256":null,"status":"NOT_ACQUIRED"},
+    {"segmentId":"2026-04","startInclusive":"2026-04-01T00:00:00Z","endExclusive":"2026-05-01T00:00:00Z","requestCount":0,"rowCount":null,"sha256":null,"status":"NOT_ACQUIRED"},
+    {"segmentId":"2026-08","startInclusive":"2026-08-01T00:00:00Z","endExclusive":"2026-09-01T00:00:00Z","requestCount":0,"rowCount":null,"sha256":null,"status":"NOT_ACQUIRED"},
+    {"segmentId":"2026-12","startInclusive":"2026-12-01T00:00:00Z","endExclusive":"2026-12-30T00:00:00Z","requestCount":0,"rowCount":null,"sha256":null,"status":"NOT_ACQUIRED"}
+  ],
+  "plannedFiveDayChunks": 52,
+  "maximumRetriesPerChunk": 3,
+  "note": "The cap is 52 planned chunks plus at most 8 retry requests; the hard total cap is 60. Account quota and no-charge entitlement have not been verified."
+}

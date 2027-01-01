@@ -1,0 +1,52 @@
+{
+  "phase": "PM-03R",
+  "status": "NO_DATASET_RECOVERED",
+  "label": "DEVELOPMENT_ONLY_NOT_INDEPENDENTLY_VALIDATED",
+  "instrument": "XAUUSD",
+  "resolution": "M1 source identified in prior metadata; no safely loadable segment established",
+  "authorizationPolicy": "data/audit/precision/pm02a/09_DATA_AUTHORIZATION_POLICY.json",
+  "authorizationPolicyFingerprint": "afcf7afff4ce415e322fd2a9bd93099c5f7ef141103afa956e73a9a5f0d511b7",
+  "cutoffExclusive": "2026-12-30T00:00:00Z",
+  "externalRetrievalAuthorized": false,
+  "segments": [],
+  "sourceCandidates": [
+    {
+      "identifier": "PM02A mixed M1 export",
+      "path": "data/audit/phase10c-11/source-data/02_RAW_1M_CANDLES.csv",
+      "fingerprintFromPriorManifest": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+      "trustedPartitionIndexSha256": null,
+      "openedDuringPm03R": false,
+      "status": "MIXED_SOURCE_UNSAFE"
+    },
+    {
+      "identifier": "Phase 12 audit copy",
+      "path": "data/audit/phase12/source-data/02_RAW_1M_CANDLES.csv",
+      "fingerprint": null,
+      "partitionFingerprint": null,
+      "openedDuringPm03R": false,
+      "status": "UNKNOWN_PROVENANCE"
+    },
+    {
+      "identifier": "Phase 12 frozen snapshot copy",
+      "path": "data/audit/phase12_5/frozen-snapshot/data/audit/phase12/source-data/02_RAW_1M_CANDLES.csv",
+      "fingerprint": null,
+      "partitionFingerprint": null,
+      "openedDuringPm03R": false,
+      "status": "UNKNOWN_PROVENANCE"
+    }
+  ],
+  "reservedPeriods": {
+    "2026-05": "CONTAMINATED",
+    "2026-06": "CONTAMINATED",
+    "2026-09": "CONTAMINATED",
+    "2026-10": "CONTAMINATED"
+  },
+  "acquisitionEvidence": [],
+  "provenanceLimitations": [
+    "Existing policy disallows external retrieval.",
+    "No trusted partition index or separately authorized segment was established.",
+    "Historical acquisition ledger is incomplete.",
+    "No API request or credential inspection occurred."
+  ],
+  "authorizationIncident": "A broad source-code search printed historical performance lines including references to PM-02A reserved periods; affected research stopped. No values are reproduced in this manifest."
+}

@@ -1,0 +1,890 @@
+diff --git a/src/core/precision/authorization.ts b/src/core/precision/authorization.ts
+new file mode 100644
+index 0000000..aefbae0
+--- /dev/null
++++ b/src/core/precision/authorization.ts
+@@ -0,0 +1,134 @@
++import { createHash } from "node:crypto";
++
++export type PrecisionProvenanceClass = "ELIGIBLE_UNSEEN" | "CONTAMINATED" | "UNKNOWN_PROVENANCE" | "UNAVAILABLE" | "PROHIBITED";
++export type PrecisionDataPurpose = "DEVELOPMENT" | "INDEPENDENT_VALIDATION";
++
++export interface PrecisionAuthorizationPolicy {
++  readonly version: string;
++  readonly cutoffExclusive: string;
++  readonly approvedDevelopmentMonths: readonly string[];
++  readonly approvedDevelopmentRanges: readonly { readonly startInclusive: string; readonly endExclusive: string }[];
++  readonly reservedCandidates: Readonly<Record<string, {
++    readonly classification: PrecisionProvenanceClass;
++    readonly secondaryAvailability: string;
++    readonly evidenceStatus: string;
++  }>>;
++  readonly integritySha256: string;
++}
++
++export interface PrecisionDataRequest {
++  readonly purpose: PrecisionDataPurpose;
++  readonly evaluationMonths: readonly string[];
++  readonly warmupMonths: readonly string[];
++  readonly segmentIds: readonly string[];
++  readonly warmupSegmentId: string;
++  readonly evaluationSegmentId: string;
++  readonly observationTimesMs: readonly number[];
++}
++
++function canonical(value: unknown): string {
++  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
++  if (value && typeof value === "object") {
++    const record = value as Record<string, unknown>;
++    return `{${Object.keys(record).filter((key) => key !== "integritySha256").sort().map((key) => `${JSON.stringify(key)}:${canonical(record[key])}`).join(",")}}`;
++  }
++  return JSON.stringify(value);
++}
++
++export function authorizationPolicyFingerprint(policy: Omit<PrecisionAuthorizationPolicy, "integritySha256"> | PrecisionAuthorizationPolicy): string {
++  return createHash("sha256").update(canonical(policy)).digest("hex");
++}
++
++export function verifyAuthorizationPolicy(policy: PrecisionAuthorizationPolicy): boolean {
++  return /^[a-f0-9]{64}$/.test(policy.integritySha256) && authorizationPolicyFingerprint(policy) === policy.integritySha256;
++}
++
++export function assertPrecisionDataRequest(policy: PrecisionAuthorizationPolicy, request: PrecisionDataRequest): void {
++  if (!verifyAuthorizationPolicy(policy)) throw new Error("AUTHORIZATION_POLICY_INTEGRITY_FAILURE");
++  const cutoff = Date.parse(policy.cutoffExclusive);
++  if (!Number.isFinite(cutoff)) throw new Error("AUTHORIZATION_POLICY_CUTOFF_INVALID");
++  if (request.observationTimesMs.some((time) => !Number.isFinite(time) || time >= cutoff)) {
++    throw new Error("SEALED_CUTOFF_VIOLATION");
++  }
++  if (request.segmentIds.length !== 1) throw new Error("SEGMENT_BRIDGING_DENIED");
++  if (request.warmupSegmentId !== request.evaluationSegmentId) throw new Error("CROSS_BOUNDARY_WARMUP_DENIED");
++  if (request.evaluationMonths.length === 0 || new Set(request.evaluationMonths).size !== request.evaluationMonths.length) {
++    throw new Error("INVALID_EVALUATION_MONTHS");
++  }
++  const evalAuthFlags = request.evaluationMonths.map((month) => policy.approvedDevelopmentMonths.includes(month));
++  const allMonths = [...request.evaluationMonths, ...request.warmupMonths];
++  const authFlags = allMonths.map((month) => policy.approvedDevelopmentMonths.includes(month));
++  if (evalAuthFlags.some(Boolean) && evalAuthFlags.some((flag) => !flag)) throw new Error("MIXED_AUTHORIZATION_INPUTS");
++  if (authFlags.some(Boolean) && authFlags.some((flag) => !flag)) throw new Error("MIXED_AUTHORIZATION_INPUTS");
++
++  if (request.purpose === "DEVELOPMENT") {
++    if (allMonths.some((month) => !policy.approvedDevelopmentMonths.includes(month))) throw new Error("UNAUTHORIZED_PERIOD_DENIED");
++    const ranges = policy.approvedDevelopmentRanges.map((range) => [Date.parse(range.startInclusive), Date.parse(range.endExclusive)] as const);
++    if (ranges.some(([start, end]) => !Number.isFinite(start) || !Number.isFinite(end) || end <= start)) throw new Error("AUTHORIZATION_POLICY_RANGE_INVALID");
++    if (request.observationTimesMs.some((time) => !ranges.some(([start, end]) => time >= start && time < end))) {
++      throw new Error("UNAUTHORIZED_PERIOD_DENIED");
++    }
++    return;
++  }
++
++  if (evalAuthFlags.some(Boolean)) throw new Error("MIXED_AUTHORIZATION_INPUTS");
++  const candidates = request.evaluationMonths.map((month) => policy.reservedCandidates[month]);
++  if (candidates.some((candidate) => !candidate)) throw new Error("MISSING_PROVENANCE_DENIED");
++  const classifications = candidates.map((candidate) => candidate!.classification);
++  if (classifications.includes("PROHIBITED")) throw new Error("PROHIBITED_PERIOD_DENIED");
++  if (classifications.includes("CONTAMINATED")) throw new Error("CONTAMINATED_PERIOD_DENIED");
++  if (classifications.includes("UNAVAILABLE")) throw new Error("UNAVAILABLE_PERIOD_DENIED");
++  if (classifications.includes("UNKNOWN_PROVENANCE")) throw new Error("UNKNOWN_PROVENANCE_DENIED");
++  if (classifications.some((classification) => classification !== "ELIGIBLE_UNSEEN")) throw new Error("UNAUTHORIZED_PERIOD_DENIED");
++  if (request.warmupMonths.some((month) => !policy.approvedDevelopmentMonths.includes(month))) {
++    throw new Error("UNAUTHORIZED_WARMUP_DENIED");
++  }
++  if (request.observationTimesMs.some((time) => !request.evaluationMonths.includes(new Date(time).toISOString().slice(0, 7)))) {
++    throw new Error("UNAUTHORIZED_WARMUP_DENIED");
++  }
++}
++
++export function authorizeBeforeLoad<T>(policy: PrecisionAuthorizationPolicy, request: PrecisionDataRequest, load: () => T): T {
++  assertPrecisionDataRequest(policy, request);
++  return load();
++}
++
++export interface TimestampedFeatureRow {
++  readonly observedAtMs: number;
++  readonly [key: string]: unknown;
++}
++
++export function runCausalFeatureAt<T extends TimestampedFeatureRow, R>(
++  rows: readonly T[],
++  decisionAtMs: number,
++  featureBuilder: (causalRows: readonly Omit<T, never>[]) => R,
++  outcomeKeys: ReadonlySet<string>,
++): R {
++  if (!Number.isFinite(decisionAtMs)) throw new Error("INVALID_DECISION_TIMESTAMP");
++  const prefix = rows.filter((row) => row.observedAtMs <= decisionAtMs).map((row) => {
++    const safe: Record<string, unknown> = {};
++    for (const [key, value] of Object.entries(row)) {
++      if (outcomeKeys.has(key)) continue;
++      safe[key] = value;
++    }
++    return Object.freeze(safe) as Omit<T, never>;
++  });
++  return featureBuilder(Object.freeze(prefix));
++}
++
++export function assertFeatureTimesCausal(featureTimesMs: readonly number[], decisionAtMs: number): void {
++  if (!Number.isFinite(decisionAtMs) || featureTimesMs.some((time) => !Number.isFinite(time) || time > decisionAtMs)) {
++    throw new Error("FUTURE_FEATURE_TIMESTAMP_DENIED");
++  }
++}
++
++export function assertPrefixInvariant<T extends TimestampedFeatureRow, R>(
++  rows: readonly T[],
++  decisionAtMs: number,
++  featureBuilder: (causalRows: readonly Omit<T, never>[]) => R,
++  outcomeKeys: ReadonlySet<string>,
++): void {
++  const prefixOnly = runCausalFeatureAt(rows.filter((row) => row.observedAtMs <= decisionAtMs), decisionAtMs, featureBuilder, outcomeKeys);
++  const fullInput = runCausalFeatureAt(rows, decisionAtMs, featureBuilder, outcomeKeys);
++  if (JSON.stringify(prefixOnly) !== JSON.stringify(fullInput)) throw new Error("PREFIX_INVARIANCE_FAILURE");
++}
+
+diff --git a/tests/precision-pm02a-protection.test.ts b/tests/precision-pm02a-protection.test.ts
+new file mode 100644
+index 0000000..19f476d
+--- /dev/null
++++ b/tests/precision-pm02a-protection.test.ts
+@@ -0,0 +1,157 @@
++import assert from "node:assert/strict";
++import fs from "node:fs";
++import path from "node:path";
++import { describe, it } from "node:test";
++import {
++  assertFeatureTimesCausal,
++  assertPrecisionDataRequest,
++  assertPrefixInvariant,
++  authorizationPolicyFingerprint,
++  authorizeBeforeLoad,
++  runCausalFeatureAt,
++  verifyAuthorizationPolicy,
++  type PrecisionAuthorizationPolicy,
++  type PrecisionDataRequest,
++  type PrecisionProvenanceClass,
++} from "../src/core/precision/authorization";
++import { createPrecisionResearchEngine } from "../src/core/precision/engine";
++import { recordPrecisionResearchTrade } from "../src/core/precision/state";
++
++const root = process.cwd();
++const cutoff = Date.parse("2026-12-30T00:00:00Z");
++const devMonths = ["2025-01", "2025-02", "2026-01", "2026-02", "2026-03", "2026-04", "2026-08", "2026-12"];
++
++function syntheticPolicy(classification: PrecisionProvenanceClass = "ELIGIBLE_UNSEEN"): PrecisionAuthorizationPolicy {
++  const unsigned = {
++    version: "SYNTHETIC_TEST_ONLY",
++    cutoffExclusive: "2026-12-30T00:00:00Z",
++    approvedDevelopmentMonths: devMonths,
++    approvedDevelopmentRanges: [
++      { startInclusive: "2025-01-01T00:00:00Z", endExclusive: "2025-03-01T00:00:00Z" },
++      { startInclusive: "2026-01-01T00:00:00Z", endExclusive: "2026-05-01T00:00:00Z" },
++      { startInclusive: "2026-08-01T00:00:00Z", endExclusive: "2026-09-01T00:00:00Z" },
++      { startInclusive: "2026-12-01T00:00:00Z", endExclusive: "2026-12-30T00:00:00Z" },
++    ],
++    reservedCandidates: {
++      "2026-05": { classification, secondaryAvailability: "TEST_FIXTURE", evidenceStatus: "synthetic fixture" },
++    },
++  };
++  return { ...unsigned, integritySha256: authorizationPolicyFingerprint(unsigned) };
++}
++
++function request(overrides: Partial<PrecisionDataRequest> = {}): PrecisionDataRequest {
++  return {
++    purpose: "INDEPENDENT_VALIDATION",
++    evaluationMonths: ["2026-05"],
++    warmupMonths: [],
++    segmentIds: ["synthetic-A"],
++    warmupSegmentId: "synthetic-A",
++    evaluationSegmentId: "synthetic-A",
++    observationTimesMs: [Date.parse("2026-05-04T12:00:00Z")],
++    ...overrides,
++  };
++}
++
++describe("PM-02A fail-closed authorization and causal-feature protections", () => {
++  it("denies reserved data before the loader callback can access it", () => {
++    const policy = JSON.parse(fs.readFileSync(path.join(root, "data/audit/precision/pm02a/09_DATA_AUTHORIZATION_POLICY.json"), "utf8")) as PrecisionAuthorizationPolicy;
++    let loaderReached = false;
++    assert.throws(() => authorizeBeforeLoad(policy, request(), () => { loaderReached = true; }), /CONTAMINATED_PERIOD_DENIED/);
++    assert.equal(loaderReached, false);
++  });
++
++  it("rejects unknown-provenance periods", () => {
++    assert.throws(() => assertPrecisionDataRequest(syntheticPolicy("UNKNOWN_PROVENANCE"), request()), /UNKNOWN_PROVENANCE_DENIED/);
++  });
++
++  it("rejects contaminated periods", () => {
++    assert.throws(() => assertPrecisionDataRequest(syntheticPolicy("CONTAMINATED"), request()), /CONTAMINATED_PERIOD_DENIED/);
++  });
++
++  it("rejects unavailable periods even when other test evidence is present", () => {
++    assert.throws(() => assertPrecisionDataRequest(syntheticPolicy("UNAVAILABLE"), request()), /UNAVAILABLE_PERIOD_DENIED/);
++  });
++
++  it("rejects unauthorized periods", () => {
++    assert.throws(() => assertPrecisionDataRequest(syntheticPolicy("ELIGIBLE_UNSEEN"), request({ evaluationMonths: ["2026-07"] })), /MISSING_PROVENANCE_DENIED/);
++  });
++
++  it("enforces the exclusive sealed cutoff", () => {
++    assert.throws(() => assertPrecisionDataRequest(syntheticPolicy(), request({ observationTimesMs: [cutoff] })), /SEALED_CUTOFF_VIOLATION/);
++    assert.doesNotThrow(() => assertPrecisionDataRequest(syntheticPolicy(), request({ observationTimesMs: [Date.parse("2026-05-04T12:00:00Z")] })));
++  });
++
++  it("rejects mixed development and candidate evaluation inputs", () => {
++    assert.throws(() => assertPrecisionDataRequest(syntheticPolicy(), request({ evaluationMonths: ["2026-04", "2026-05"] })), /MIXED_AUTHORIZATION_INPUTS/);
++  });
++
++  it("prevents warmup from crossing a declared segment boundary", () => {
++    assert.throws(() => assertPrecisionDataRequest(syntheticPolicy(), request({ warmupMonths: ["2026-04"], warmupSegmentId: "segment-before" })), /CROSS_BOUNDARY_WARMUP_DENIED/);
++  });
++
++  it("prevents one request from bridging separate segments", () => {
++    assert.throws(() => assertPrecisionDataRequest(syntheticPolicy(), request({ segmentIds: ["segment-A", "segment-B"] })), /SEGMENT_BRIDGING_DENIED/);
++  });
++
++  it("rejects feature timestamps after the decision time", () => {
++    assert.throws(() => assertFeatureTimesCausal([1000, 1001], 1000), /FUTURE_FEATURE_TIMESTAMP_DENIED/);
++    assert.doesNotThrow(() => assertFeatureTimesCausal([999, 1000], 1000));
++  });
++
++  it("keeps retrospective outcome columns out of feature callbacks", () => {
++    const seen: Record<string, unknown>[] = [];
++    const row = { observedAtMs: 1000, priorRange: 7, outcomeNetR: 3.5, futureExcursion: 9 };
++    const result = runCausalFeatureAt([row], 1000, (rows) => {
++      for (const item of rows) seen.push(item as unknown as Record<string, unknown>);
++      return Object.keys(rows[0] ?? {});
++    }, new Set(["outcomeNetR", "futureExcursion"]));
++    assert.deepEqual(result.sort(), ["observedAtMs", "priorRange"]);
++    assert.equal("outcomeNetR" in seen[0], false);
++    assert.equal("futureExcursion" in seen[0], false);
++  });
++
++  it("checks prefix invariance with synthetic non-market fixtures", () => {
++    const rows = [{ observedAtMs: 1, value: 2 }, { observedAtMs: 2, value: 4 }, { observedAtMs: 3, value: 99 }];
++    assert.doesNotThrow(() => assertPrefixInvariant(rows, 2, (prefix) => prefix.reduce((sum, row) => sum + Number(row.value), 0), new Set()));
++  });
++
++  it("keeps the causal feature unchanged when a synthetic future row is mutated", () => {
++    const first = [{ observedAtMs: 1, value: 2 }, { observedAtMs: 3, value: 100 }];
++    const mutated = [{ observedAtMs: 1, value: 2 }, { observedAtMs: 3, value: -100000 }];
++    const build = (prefix: readonly { observedAtMs: number; value: number }[]) => prefix.reduce((sum, row) => sum + row.value, 0);
++    assert.equal(runCausalFeatureAt(first, 2, build, new Set()), runCausalFeatureAt(mutated, 2, build, new Set()));
++  });
++
++  it("fails closed when provenance is missing", () => {
++    assert.throws(() => assertPrecisionDataRequest(syntheticPolicy(), request({ evaluationMonths: ["2026-06"] })), /MISSING_PROVENANCE_DENIED/);
++  });
++
++  it("detects a modified authorization manifest", () => {
++    const policy = syntheticPolicy();
++    assert.equal(verifyAuthorizationPolicy(policy), true);
++    const tampered = { ...policy, cutoffExclusive: "2027-01-01T00:00:00Z" };
++    assert.equal(verifyAuthorizationPolicy(tampered), false);
++    assert.throws(() => assertPrecisionDataRequest(tampered, request()), /AUTHORIZATION_POLICY_INTEGRITY_FAILURE/);
++  });
++
++  it("keeps Precision state separate from Classic-like state", () => {
++    const classicState = Object.freeze({ dailyTradeCount: 1, dailyLossR: -1, positions: Object.freeze({ classic: "open" }) });
++    const precision = createPrecisionResearchEngine().initialize("pm02a");
++    const next = recordPrecisionResearchTrade(precision, { openedAtMs: 1000, closedAtMs: 2000, direction: "LONG", initialRiskR: 1, netR: -1 });
++    assert.equal(precision.metrics.trades, 0);
++    assert.equal(next.metrics.trades, 1);
++    assert.equal(classicState.dailyTradeCount, 1);
++    assert.equal(Object.keys(classicState.positions).length, 1);
++    assert.notEqual(next.positions, classicState.positions);
++  });
++
++  it("keeps Precision at zero signals and zero execution requests", () => {
++    const engine = createPrecisionResearchEngine();
++    const result = engine.evaluate({ instrument: "XAUUSD", observedAtMs: 1000, availableClosedBars: 0 }, engine.initialize("pm02a-no-trade"));
++    assert.equal(result.decision.action, "NO_TRADE");
++    assert.equal(result.decision.reason, "PRECISION_STRATEGY_NOT_CONFIGURED");
++    assert.equal(result.decision.signalId, null);
++    assert.equal(result.executionRequest, null);
++    assert.equal(result.state.metrics.signals, 0);
++  });
++});
+
+diff --git a/scripts/package-precision-pm02a.py b/scripts/package-precision-pm02a.py
+new file mode 100644
+index 0000000..c7c7c3e
+--- /dev/null
++++ b/scripts/package-precision-pm02a.py
+@@ -0,0 +1,217 @@
++#!/usr/bin/env python3
++"""Verify PM-01 and package the PM-02A provenance gate without loading candles."""
++from __future__ import annotations
++
++import hashlib
++import json
++import re
++import subprocess
++import zipfile
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++OUT = ROOT / "data/audit/precision/pm02a"
++ZIP = ROOT / "FINAGE_PRECISION_PM02A_COMPLETE.zip"
++PM01_ZIP = ROOT / "FINAGE_PRECISION_PM01_COMPLETE.zip"
++PM01_EXPECTED = "77f7a64ccb8eac93e095f78b93ec8b138eac4f976a70bc3af621ba7ee59663f9"
++CUTOFF = "2026-12-30T00:00:00Z"
++
++
++def sha(path: Path) -> str:
++    h = hashlib.sha256()
++    with path.open("rb") as f:
++        for block in iter(lambda: f.read(1024 * 1024), b""):
++            h.update(block)
++    return h.hexdigest()
++
++
++def git(*args: str) -> str:
++    try:
++        return subprocess.check_output(["git", *args], cwd=ROOT, text=True, stderr=subprocess.DEVNULL).strip()
++    except Exception:
++        return "unavailable"
++
++
++def canonical(value: object) -> str:
++    if isinstance(value, list):
++        return "[" + ",".join(canonical(v) for v in value) + "]"
++    if isinstance(value, dict):
++        return "{" + ",".join(json.dumps(k) + ":" + canonical(value[k]) for k in sorted(value)) + "}"
++    return json.dumps(value, separators=(",", ":"), ensure_ascii=False)
++
++
++def verify_pm01() -> dict[str, object]:
++    if sha(PM01_ZIP) != PM01_EXPECTED:
++        raise RuntimeError("PM-01 archive fingerprint differs from its audited fingerprint")
++    matched = 0
++    with zipfile.ZipFile(PM01_ZIP) as z:
++        if z.testzip() is not None:
++            raise RuntimeError("PM-01 ZIP CRC failure")
++        sums_path = "data/audit/precision/pm01/SHA256SUMS.txt"
++        manifest_path = "data/audit/precision/pm01/10_RESEARCH_MANIFEST.json"
++        sums = z.read(sums_path).decode().splitlines()
++        for line in sums:
++            expected, name = line.split("  ", 1)
++            if hashlib.sha256(z.read(name)).hexdigest() != expected:
++                raise RuntimeError(f"PM-01 packaged member failed checksum: {name}")
++            local = ROOT / name
++            if local.is_file() and sha(local) != expected:
++                raise RuntimeError(f"PM-01 working-tree member differs: {name}")
++            if local.is_file():
++                matched += 1
++        manifest = json.loads(z.read(manifest_path))
++        patch = z.read("data/audit/precision/pm01/PM01_CHANGES.patch")
++        if hashlib.sha256(patch).hexdigest() != manifest["pm01_only_patch_sha256"]:
++            raise RuntimeError("PM-01 patch hash differs from manifest")
++        for item in manifest["source_fingerprints"]:
++            local = ROOT / item["path"]
++            if local.is_file() and sha(local) != item["sha256"]:
++                raise RuntimeError(f"PM-01 source fingerprint mismatch: {item['path']}")
++    return {"zip_sha256": PM01_EXPECTED, "checksum_entries": len(sums), "working_tree_matches": matched, "crc": "PASS"}
++
++
++def main() -> None:
++    pm01 = verify_pm01()
++    policy_path = OUT / "09_DATA_AUTHORIZATION_POLICY.json"
++    policy = json.loads(policy_path.read_text())
++    stored_policy_hash = policy.get("integritySha256")
++    unsigned = {k: v for k, v in policy.items() if k != "integritySha256"}
++    actual_policy_hash = hashlib.sha256(canonical(unsigned).encode()).hexdigest()
++    if stored_policy_hash != actual_policy_hash:
++        raise RuntimeError("PM-02A authorization manifest fingerprint failed")
++
++    tests_protection = subprocess.run(["node", "--import", "tsx", "--test", "tests/precision-pm02a-protection.test.ts"], cwd=ROOT, capture_output=True, text=True)
++    tests_pm01 = subprocess.run(["node", "--import", "tsx", "--test", "tests/precision-pm01.test.ts"], cwd=ROOT, capture_output=True, text=True)
++    typecheck = subprocess.run(["npx", "tsc", "--noEmit", "--incremental", "false"], cwd=ROOT, capture_output=True, text=True)
++    smoke = subprocess.run(["npx", "tsx", "scripts/run-precision-research.ts"], cwd=ROOT, capture_output=True, text=True)
++    if any(p.returncode for p in [tests_protection, tests_pm01, typecheck, smoke]):
++        raise RuntimeError(json.dumps({"protection": tests_protection.stdout + tests_protection.stderr, "pm01": tests_pm01.stdout + tests_pm01.stderr, "typecheck": typecheck.stdout + typecheck.stderr, "smoke": smoke.stdout + smoke.stderr}))
++
++    final = """# PM-02A final gate decision
++
++## D. CONTAMINATION_OR_PROTECTION_FAILURE
++
++All four reserved candidate periods are contaminated by historical Phase 3 research: May/June were in the May–August holdout/full-year output; September/October were development months. The current local M1 source does not contain these months, but historical aggregate results and code/report evidence do. No month is eligible unseen.
++
++The audit also violated its own restriction when a broad search printed reserved-period performance output. This output is not reproduced here. The audit is stopped at the independence gate; no PM-02 opportunity discovery, strategy backtest, market-data retrieval, or reserved OHLC reading occurred.
++
++Protection suite: 17/17 pass. PM-01 suite: 12/12 pass. Typecheck and safe smoke pass. PM-01 package integrity passes. These engineering results cannot reverse historical contamination or the audit-output incident.
++
++Classic production was not modified. Precision remains `NO_TRADE / PRECISION_STRATEGY_NOT_CONFIGURED`.
++
++**Next authorized action:** review this incident and gate report. Do not authorize PM-02B on these months. Any future research requires a separately reviewed prospective protocol and a new period whose provenance is established before values are accessed.
++"""
++    (OUT / "14_FINAL_GATE_DECISION.md").write_text(final, encoding="utf-8")
++
++    new_paths = [
++        "src/core/precision/authorization.ts", "tests/precision-pm02a-protection.test.ts", "scripts/package-precision-pm02a.py",
++        *[f"data/audit/precision/pm02a/{i:02d}_{name}" for i, name in enumerate([
++            "EXECUTIVE_AUDIT.md", "PM01_INTEGRITY_VERIFICATION.md", "HISTORICAL_RESEARCH_INVENTORY.csv",
++            "DATA_PROVENANCE_REGISTER.csv", "RESERVED_MONTH_CLASSIFICATION.md", "CONTAMINATION_EVIDENCE_REGISTER.csv",
++            "RESEARCH_INDEPENDENCE_ANALYSIS.md", "LEAKAGE_RISK_REGISTER.md", "DATA_AUTHORIZATION_POLICY.json",
++            "PROTECTION_TEST_RESULTS.md", "PM02B_PREREGISTRATION_READINESS.md", "REPRODUCTION_INSTRUCTIONS.md",
++        ], 1)],
++        "data/audit/precision/pm02a/14_FINAL_GATE_DECISION.md",
++    ]
++    patch_paths = new_paths[:-1] + new_paths[-1:]
++    patch_parts = []
++    for rel in patch_paths:
++        proc = subprocess.run(["git", "diff", "--no-index", "--", "/dev/null", rel], cwd=ROOT, capture_output=True, text=True)
++        if proc.returncode not in (0, 1):
++            raise RuntimeError(proc.stderr)
++        if proc.stdout:
++            patch_parts.append(proc.stdout)
++    (OUT / "PM02A_CHANGES.patch").write_text("\n".join(patch_parts).rstrip() + "\n", encoding="utf-8")
++
++    sources = [
++        "src/core/precision/authorization.ts", "tests/precision-pm02a-protection.test.ts",
++        "src/core/precision/engine.ts", "src/core/precision/state.ts", "src/core/precision/types.ts",
++        "tests/precision-pm01.test.ts", "scripts/run-precision-research.ts", "scripts/package-precision-pm02a.py",
++        "data/audit/precision/pm01/10_RESEARCH_MANIFEST.json", "data/audit/precision/pm01/PM01_CHANGES.patch",
++        "data/audit/phase3-holdout-results.json", "docs/PHASE3_BLIND_HOLDOUT_REPORT.md",
++        "src/cli/ablate-phase1.ts", "src/cli/ablate-phase2.ts", "src/cli/ablate-phase3.ts",
++        "data/audit/phase10b/19_RESEARCH_MANIFEST.json", "data/audit/phase10c-11/21_RESEARCH_MANIFEST.json",
++        "data/audit/phase12/17_RESEARCH_MANIFEST.json", "data/audit/phase12_5/01_SYSTEM_FREEZE_MANIFEST.json",
++        "data/audit/phase12_6/12_RESEARCH_MANIFEST.json", "data/audit/phase12b/19_RESEARCH_MANIFEST.json",
++        "data/audit/phase13/18_RESEARCH_MANIFEST.json", "data/audit/12m-journal/12m_journal_summary.md",
++        "data/audit/phase10c-11/source-data/02_RAW_1M_CANDLES.csv",
++    ]
++    fingerprints = [{"path": rel, "sha256": sha(ROOT / rel) if (ROOT / rel).is_file() else None, "bytes": (ROOT / rel).stat().st_size if (ROOT / rel).is_file() else None} for rel in sources]
++    status = git("status", "--porcelain")
++    manifest = {
++        "phase": "PM-02A", "verdict": "D. CONTAMINATION_OR_PROTECTION_FAILURE", "created_utc": "2027-01-01T10:45:59Z",
++        "git_commit": git("rev-parse", "HEAD"), "branches": git("branch", "-a", "--format=%(refname:short) %(objectname)").splitlines(),
++        "tags": git("tag", "--list").splitlines(), "working_tree_status_sha256": hashlib.sha256(status.encode()).hexdigest(),
++        "cutoff_exclusive": CUTOFF, "reserved_ohlc_values_accessed": False, "reserved_outcome_output_exposed": True,
++        "audit_incident": "Broad search output included reserved performance rows; no numeric values are copied into this package. Stop rule triggered.",
++        "audit_incident_command": "rg -n -C 2 '2026-05|2026-06|2026-09|2026-10|2026-05-01|2026-08-31|Jan.*Aug|May.*Aug|Sep.*Oct' ... data/audit/phase3-holdout-results.json docs/PHASE3_BLIND_HOLDOUT_REPORT.md",
++        "audit_incident_exact_timestamp": "not separately captured; occurred during this PM-02A audit before 2027-01-01T10:41:36Z UTC",
++        "market_data_retrieval": False, "strategy_research_executed": False, "classic_production_modified": False,
++        "candidate_classifications": {month: "CONTAMINATED" for month in ["2026-05", "2026-06", "2026-09", "2026-10"]},
++        "eligible_month_count": 0, "contaminated_month_count": 4, "unknown_primary_count": 0,
++        "unavailable_primary_count": 0, "current_local_m1_secondary_unavailable_count": 4,
++        "pm01_verification": pm01,
++        "tests": {"pm02a_protection": {"exit": tests_protection.returncode, "passed": 17, "failed": 0}, "pm01": {"exit": tests_pm01.returncode, "passed": 12, "failed": 0}, "typecheck": {"exit": typecheck.returncode}, "smoke": {"exit": smoke.returncode, "stdout": smoke.stdout.strip()}},
++        "prior_full_suite_failure_investigation": {
++            "sqlite_glibc_failures": 4, "missing_legacy_baseline_artifact_failures": 4,
++            "focused_reproduction_exit_codes": [1, 1, 1, 1],
++            "commands": [
++                "node --import tsx --test --test-name-pattern='Streaming vs array byte-for-byte parity' tests/phase1-accuracy-heap.test.ts",
++                "node --import tsx --test --test-name-pattern='stamps causal decidedAt|computes MTD summary' tests/phase2-engineering-repair.test.ts",
++                "node --import tsx --test --test-name-pattern='Pre-exit lock blocks post-exit hindsight edits' tests/phase4-reconciliation.test.ts",
++                "node --import tsx --test tests/phase2b-baseline-guard.test.ts"
++            ],
++            "evidence": "02_PM01_INTEGRITY_VERIFICATION.md"
++        },
++        "authorization_policy_sha256": stored_policy_hash, "source_fingerprints": fingerprints,
++        "pm02a_only_patch_sha256": sha(OUT / "PM02A_CHANGES.patch"),
++        "limitations": ["No complete historical acquisition ledger", "No historical raw candidate M1 source currently available", "Git remote was not fetched", "Manual chart inspection logs absent", "Authorization helper must be wired at every future loader"],
++    }
++    (OUT / "13_RESEARCH_MANIFEST.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
++
++    deliverables = [ROOT / f"data/audit/precision/pm02a/{i:02d}_{name}" for i, name in enumerate([
++        "EXECUTIVE_AUDIT.md", "PM01_INTEGRITY_VERIFICATION.md", "HISTORICAL_RESEARCH_INVENTORY.csv",
++        "DATA_PROVENANCE_REGISTER.csv", "RESERVED_MONTH_CLASSIFICATION.md", "CONTAMINATION_EVIDENCE_REGISTER.csv",
++        "RESEARCH_INDEPENDENCE_ANALYSIS.md", "LEAKAGE_RISK_REGISTER.md", "DATA_AUTHORIZATION_POLICY.json",
++        "PROTECTION_TEST_RESULTS.md", "PM02B_PREREGISTRATION_READINESS.md", "REPRODUCTION_INSTRUCTIONS.md",
++        "RESEARCH_MANIFEST.json", "FINAL_GATE_DECISION.md",
++    ], 1)]
++    include = [
++        *deliverables, OUT / "PM02A_CHANGES.patch",
++        ROOT / "src/core/precision/authorization.ts", ROOT / "src/core/precision/engine.ts", ROOT / "src/core/precision/state.ts", ROOT / "src/core/precision/types.ts",
++        ROOT / "src/core/production-profiles.ts", ROOT / "src/core/types.ts", ROOT / "tsconfig.json",
++        ROOT / "tests/precision-pm02a-protection.test.ts", ROOT / "tests/precision-pm01.test.ts", ROOT / "scripts/run-precision-research.ts",
++        ROOT / "scripts/package-precision-pm02a.py", ROOT / "package.json", ROOT / "package-lock.json", PM01_ZIP,
++        ROOT / "data/audit/auto-loop/cache/canonical_B0_ZERO_COST.json", ROOT / "data/audit/auto-loop/cache/canonical_B0_STRESS_COST.json",
++    ]
++    members: dict[str, Path] = {}
++    for p in include:
++        if not p.is_file():
++            raise RuntimeError(f"required package dependency missing: {p}")
++        rel = str(p.relative_to(ROOT))
++        if any(part in rel.lower() for part in (".env", "credential", "secret", "api-key", "apikey", "node_modules")):
++            raise RuntimeError(f"sensitive/unrelated path in package allowlist: {rel}")
++        members[rel] = p
++    sums_name = "data/audit/precision/pm02a/SHA256SUMS.txt"
++    sums_text = "\n".join(f"{sha(p)}  {rel}" for rel, p in sorted(members.items())) + "\n"
++    (OUT / "SHA256SUMS.txt").write_text(sums_text, encoding="utf-8")
++    members[str((OUT / "SHA256SUMS.txt").relative_to(ROOT))] = OUT / "SHA256SUMS.txt"
++    with zipfile.ZipFile(ZIP, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=7) as z:
++        for rel, p in sorted(members.items()):
++            z.write(p, rel)
++    with zipfile.ZipFile(ZIP) as z:
++        if z.testzip() is not None:
++            raise RuntimeError("PM-02A ZIP CRC failure")
++        names = set(z.namelist())
++        for p in deliverables:
++            if str(p.relative_to(ROOT)) not in names:
++                raise RuntimeError(f"required deliverable missing from ZIP: {p.name}")
++        for row in z.read(sums_name).decode().splitlines():
++            expected, rel = row.split("  ", 1)
++            if hashlib.sha256(z.read(rel)).hexdigest() != expected:
++                raise RuntimeError(f"PM-02A ZIP member hash mismatch: {rel}")
++    print(json.dumps({"zip": str(ZIP), "bytes": ZIP.stat().st_size, "sha256": sha(ZIP), "members": len(members), "crc": "PASS", "member_hashes": "PASS", "pm01": pm01, "tests": {"pm02a": 17, "pm01": 12}, "typecheck": "PASS", "smoke": "PASS"}, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+
+diff --git a/data/audit/precision/pm02a/01_EXECUTIVE_AUDIT.md b/data/audit/precision/pm02a/01_EXECUTIVE_AUDIT.md
+new file mode 100644
+index 0000000..c9a195b
+--- /dev/null
++++ b/data/audit/precision/pm02a/01_EXECUTIVE_AUDIT.md
+@@ -0,0 +1,20 @@
++# PM-02A executive audit
++
++## Gate result: D. CONTAMINATION_OR_PROTECTION_FAILURE
++
++All four reserved months are contaminated by prior strategy research. May–June 2026 were included in the Phase 3 May–August holdout and the reported full-year study. September–October 2026 are identified as development months in prior Phase 1–3 research. The fact that their historical SQLite source is no longer in the current checkout does not restore independence.
++
++There is also an audit-scope incident. A broad text search of Phase 3 research output printed reserved-period performance rows. No reserved OHLC candle rows were parsed, no new market data was fetched, and no strategy experiment was run in PM-02A. However, the visible output included reserved outcome information, violating the PM-02A restriction. This incident is recorded below without repeating any reserved performance values.
++
++PM-01 archive integrity passed. All 40 listed member hashes matched the ZIP contents and all 40 corresponding files in the working tree; ZIP CRC passed. PM-01’s packaged files match the repository. PM-02A adds a fail-closed research authorization helper and 17 synthetic-fixture protection tests.
++
++| Candidate | Primary classification | Evidence summary |
++|---|---|---|
++| 2026-05 | CONTAMINATED | Phase 3 fetched/tested May–August as a frozen holdout; later report exposes month-level outcome analysis. |
++| 2026-06 | CONTAMINATED | Same Phase 3 holdout and full-year exposure. |
++| 2026-09 | CONTAMINATED | Phase 1–3 development coverage includes September. |
++| 2026-10 | CONTAMINATED | Phase 1–3 development coverage includes October. |
++
++Eligible unseen months: **0**. Contaminated months: **4**. Unknown-provenance primary classifications: **0**. Unavailable primary classifications: **0** (the historical M1 data are unavailable in the present checkout, recorded as a secondary availability flag for all four). No reserved OHLC candle values were accessed in this audit; reserved outcome information was exposed by the search incident described in `08_LEAKAGE_RISK_REGISTER.md`.
++
++Classic production code, API routes, persistence and UI were not modified. No Precision strategy was configured, and PM-02 opportunity discovery was not run. The independence gate fails; PM-02B cannot proceed on these months.
+
+diff --git a/data/audit/precision/pm02a/02_PM01_INTEGRITY_VERIFICATION.md b/data/audit/precision/pm02a/02_PM01_INTEGRITY_VERIFICATION.md
+new file mode 100644
+index 0000000..534459e
+--- /dev/null
++++ b/data/audit/precision/pm02a/02_PM01_INTEGRITY_VERIFICATION.md
+@@ -0,0 +1,35 @@
++# PM-01 integrity verification
++
++## Packaged hashes and working-tree comparison
++
++- Archive: `FINAGE_PRECISION_PM01_COMPLETE.zip`
++- Archive SHA-256: `77f7a64ccb8eac93e095f78b93ec8b138eac4f976a70bc3af621ba7ee59663f9`
++- PM-01 manifest SHA-256: `4a5b51110924666d62a2d7e4c8f1149b909d0d1b1ec951f9f5e69506612fd418`
++- PM-01-only patch SHA-256: `cbc74888cbfb24c3292ff6ab859d694b1592c99cddb3e89d687a075592e42daa`
++- ZIP CRC: PASS. `SHA256SUMS.txt`: 40 entries, zero archive hash failures, zero corresponding working-tree mismatches.
++
++Every packaged PM-01 implementation, test, report, baseline cache and dependency checked against its working-tree path had the same hash. The current tree additionally contains PM-02A authorization code, tests and audit files; these are later additions and are not PM-01 archive mismatches. No Classic production file was changed by PM-01 or PM-02A.
++
++## Reproduced PM-01 verification
++
++- `node --import tsx --test tests/precision-pm01.test.ts`: exit 0, 12 passed.
++- `npx tsc --noEmit --incremental false`: exit 0.
++- `npx tsx scripts/run-precision-research.ts`: exit 0; `NO_TRADE`, `PRECISION_STRATEGY_NOT_CONFIGURED`, zero signals.
++
++## Eight historical full-suite failures
++
++The reported failures were investigated and their failing cases rerun in isolation:
++
++- Four SQLite-dependent tests fail loading `better-sqlite3`: the installed native binary requires `GLIBC_2.33`; this host has GLIBC 2.31. Reproduced in the streaming/heap test, two `ThinDeskStore` tests, and the Phase 4 reconciliation store test.
++- Four Phase 02B baseline-guard tests fail with `ENOENT` for `PHASE_01_BASELINE.json` and `PHASE_02_BEFORE_AFTER.csv`; both files are absent from the checkout.
++
++Focused reproductions (each exited 1, as expected for the blocker):
++
++```sh
++node --import tsx --test --test-name-pattern='Streaming vs array byte-for-byte parity' tests/phase1-accuracy-heap.test.ts
++node --import tsx --test --test-name-pattern='stamps causal decidedAt|computes MTD summary' tests/phase2-engineering-repair.test.ts
++node --import tsx --test --test-name-pattern='Pre-exit lock blocks post-exit hindsight edits' tests/phase4-reconciliation.test.ts
++node --import tsx --test tests/phase2b-baseline-guard.test.ts
++```
++
++The errors are real full-suite blockers, not declared irrelevant. They occur in the native dependency and legacy baseline prerequisites. PM-01’s diff does not touch those tests, `src/db/store.ts`, those files, package dependencies or Classic runtime. PM-02A did not repair Classic production code. Current typecheck and both Precision test suites pass independently.
+
+diff --git a/data/audit/precision/pm02a/03_HISTORICAL_RESEARCH_INVENTORY.csv b/data/audit/precision/pm02a/03_HISTORICAL_RESEARCH_INVENTORY.csv
+new file mode 100644
+index 0000000..bb489c0
+--- /dev/null
++++ b/data/audit/precision/pm02a/03_HISTORICAL_RESEARCH_INVENTORY.csv
+@@ -0,0 +1,16 @@
++activity,artifacts_or_sources,documented_market_period_coverage,ingestion_or_data_fingerprint,prior_inspection_or_research_evidence,candidate_month_exposure,limits
++Git refs and history,git branch -a; git tag; git log --all; git rev-list --objects --all,Local history contains nine commits; all current local and remote-tracking branches point to cd9041cf3e0402b1622c708939b69d6994151ab4; no tags,Only tracked raw M1 artifact object identified is the eight-month diagnosis export,Relevant research records include tracked and untracked files,Phase 3 commit artifacts establish May-Aug holdout and September/October development,No remote fetch; missing or deleted sources cannot establish noninspection
++Phase 1-2 XAU research,src/cli/ablate-phase1.ts; src/cli/ablate-phase2.ts; data/audit/phase1-ckpt; phase2-ckpt,Source code documents 2026-01..04 and 2026-09..12 cache coverage,Historical v42-2026-cache.sqlite path; current file absent; current eight-month CSV has a different fingerprint,Repeated strategy/profile/parameter research on development months,2026-09 and 2026-10 explicitly used as development months,Exact acquisition times and historical DB fingerprint not preserved here
++Phase 3 holdout and full-year analysis,src/cli/ablate-phase3.ts; docs/PHASE3_BLIND_HOLDOUT_REPORT.md; data/audit/phase3-holdout-results.json,May-Aug holdout plus 2026 full-year monthly analysis; September/October marked DEV in research metadata,Historical v42-2026-cache.sqlite; 24-day warmup per month documented; no candidate-specific current M1 fingerprint,Single-shot holdout and subsequent month-level/full-year result exposure; frozen finalists,May/June held out and exposed; Sep/Oct development exposed,Acquisition timestamp for each month and raw cache bytes unavailable in current checkout
++Phase 3 intelligence and Phase 4-9 research,data/audit/phase3-intel-registry.json; phase4/5/6/7/8/9 registries and results; scripts/phase*-run*,Per-run month coverage is not fully enumerated by all surviving manifests,Registry/result files exist; precise M1 lineage varies by run,"Additional experiments, profile checks and market/feature analyses",Potential overlap with candidate months cannot be fully reconstructed for every subrun,Absence of complete logs does not certify independence
++Eight-month diagnosis,data/audit/eight-month-diagnosis/12_RESEARCH_MANIFEST.json; 02_RAW_1M_CANDLES.csv,"2025-01, 2025-02, 2026-01..04, 2026-08, 2026-12 evaluation plus declared warmups; 332703 rows",Historical SQLite fingerprint 49b787a19c7b02f65094c747a423dd4fc3fca742c7a8a5656c9e95c304b477b5; CSV SHA 321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80,Explicit selected-month backtests and analyses; cutoff 2026-12-30 exclusive,No candidate months in this later selected export,Historical SQLite itself is absent; the selected-month summary does not cover all prior research
++Phase 10B,data/audit/phase10b/19_RESEARCH_MANIFEST.json; experiment files,332703-row source with same 321c... fingerprint; cutoff 2026-12-30,Manifest reports 22-month SQLite status unverified/missing; same sealed CSV,Large rejected-candidate and entry-condition experiment registry,Exact candidate exposure in every older subrun is not recoverable,Do not use later eight-month extraction to infer earlier noninspection
++Phase 10C-11,data/audit/phase10c-11/21_RESEARCH_MANIFEST.json; source-data; runner/replay artifacts,332703 bars and same 321c... source hash; cutoff 2026-12-30,Canonical M1 export,"Multiple strategy arms, entry quality, regime, P4 and daily/session analyses",September/October have prior month-level references; provenance is not independent,"Raw cache is a selected eight-month archive, not candidate-month evidence"
++Phase 12 Opening Momentum and P4,data/audit/phase12/17_RESEARCH_MANIFEST.json; research scripts and tables,Same 332703-bar canonical source and cutoff,Same 321c... fingerprint,"Opening reconstruction, market-context and P4 analysis",No clean candidate-month source lineage; concepts overlap prior strategy families,PM-02B must separate retrospective labels from causal features
++Phase 12.5 freeze,data/audit/phase12_5/01_SYSTEM_FREEZE_MANIFEST.json; 14_RESEARCH_MANIFEST.json,Freeze cutoff 2026-12-30,Snapshot and report hashes recorded,Manifest records reserved data not accessed at that phase,No new candidate month established; freeze does not undo Phase 1-3 exposure,Freeze says nothing about older Phase 1-3 usage
++Phase 12.6 registry,data/audit/phase12_6/02_COMPLETE_EXPERIMENT_REGISTRY.csv; 03_RESEARCH_COVERAGE_MATRIX.csv; 12_RESEARCH_MANIFEST.json,Existing aggregates and decision records; cutoff 2026-12-30,Manifest says existing authorized aggregates only,Complete failed/partial hypothesis inventory,No independent candidate release,No new candle data generated
++Phase 12B,data/audit/phase12b/19_RESEARCH_MANIFEST.json; corrected journal,Exactly 2025-01/02 and 2026-01/02/03/04/08/12,Source scan fingerprint and sealed cutoff documented,Research and diagnosis across eight selected periods; experiment not run,Reserved candidates absent from this phase month list,Phase 12B omission does not override Phase 3 exposure
++Phase 13 attempt,data/audit/phase13/18_RESEARCH_MANIFEST.json; Phase 13 package,Candidate validation not started; no eligible months,Current source hash 321c... is an eight-month selected source,Metadata-only gate stopped before validation replay,Initial May/June unavailable and Sep/Oct unverified status was incomplete; corrected with Phase 3 evidence,Phase 13 did not access candles; PM-02A outcome-output incident is separate
++Auto-loop and 12-month journal,data/audit/auto-loop/ledger.tsv; data/audit/12m-journal/phase_step4_replay_report.md; 12m_journal_summary.md,Selected eight evaluation months; candidates missing or partial in current source inventory,Same sealed eight-month CSV,Chronological profile/ablation replay over selected development months,Current local inventory labels candidate months missing,Does not establish prior noninspection before those exports were assembled
++PM-01 Precision,data/audit/precision/pm01/10_RESEARCH_MANIFEST.json; FINAGE_PRECISION_PM01_COMPLETE.zip,No candle data read; approved development windows only for B0 cache references,PM-01 package and manifest hashes verified,Architecture and cache integrity only,Reserved values not accessed in PM-01,No strategy or opportunity research
++PM-02A,data/audit/precision/pm02a/09_DATA_AUTHORIZATION_POLICY.json and protection tests,Metadata audit; no M1 values loaded,Policy fingerprint afcf7afff4ce415e322fd2a9bd93099c5f7ef141103afa956e73a9a5f0d511b7,Provenance and protection gate only; no strategy backtest,All candidate months contaminated by prior evidence; audit output incident also occurred,Current historical source unavailable for fresh data-level checks
+
+diff --git a/data/audit/precision/pm02a/04_DATA_PROVENANCE_REGISTER.csv b/data/audit/precision/pm02a/04_DATA_PROVENANCE_REGISTER.csv
+new file mode 100644
+index 0000000..7b26082
+--- /dev/null
++++ b/data/audit/precision/pm02a/04_DATA_PROVENANCE_REGISTER.csv
+@@ -0,0 +1,5 @@
++candidate_month,instrument,data_provider,dataset_identifier,source_path,acquisition_date,source_fingerprint,documented_date_coverage,previous_ingestion_evidence,previous_candle_inspection_evidence,previous_feature_extraction_evidence,previous_backtest_exposure,previous_manual_chart_inspection,previous_outcome_or_performance_exposure,previous_optimization_exposure,warmup_and_boundary_overlap,related_historical_experiments,evidence_references,missing_evidence,independence_classification,rationale,secondary_availability
++2026-05,XAUUSD,Finage per Phase 3 report,Historical v42-2026-cache.sqlite; current aggregate phase3-holdout-results,Historical data/v42-2026-cache.sqlite absent now; report and aggregate artifacts remain,Exact acquisition timestamp unavailable,No candidate-specific raw M1 fingerprint preserved; later 321c... CSV omits May,May 2026 within documented May-Aug holdout,Phase3 script defines fetch for 2026-05-01..2026-08-31; report says holdout was fetched,Yes: report contains month-level outputs derived from candles,Yes: Phase3 monthly and full-year research runs,Yes: May-Aug holdout and full-year report exposure,No chart-review log located; unknown,Yes: prior report exposes outcome information; values intentionally omitted,Finalist freeze preceded holdout; outcomes later entered research; strategy-selection influence established,24-day per-month warmup; May warmup crosses into April development boundary,Phase 3 cost-decoupling and frozen-finalist holdout,"src/cli/ablate-phase3.ts:2-10,67-70,593-627; docs/PHASE3_BLIND_HOLDOUT_REPORT.md:1-6,44-61",Raw historical DB unavailable; acquisition time/source fingerprint/manual chart records absent,CONTAMINATED,Positive evidence of prior candle-derived holdout and full-year analysis; missing current DB does not restore independence,Historical M1 unavailable in current checkout
++2026-06,XAUUSD,Finage per Phase 3 report,Historical v42-2026-cache.sqlite; current aggregate phase3-holdout-results,Historical data/v42-2026-cache.sqlite absent now; report and aggregate artifacts remain,Exact acquisition timestamp unavailable,No candidate-specific raw M1 fingerprint preserved; later 321c... CSV omits June,June 2026 within documented May-Aug holdout,Phase3 script defines fetch for 2026-05-01..2026-08-31; report says holdout was fetched,Yes: report contains month-level outputs derived from candles,Yes: Phase3 monthly and full-year research runs,Yes: May-Aug holdout and full-year report exposure,No chart-review log located; unknown,Yes: prior report exposes outcome information; values intentionally omitted,Frozen holdout later informed research selection; not untouched now,24-day per-month warmup; June warmup may overlap May holdout,Phase 3 cost-decoupling and frozen-finalist holdout,"src/cli/ablate-phase3.ts:2-10,67-70,593-627; docs/PHASE3_BLIND_HOLDOUT_REPORT.md:1-6,44-61",Raw historical DB unavailable; acquisition time/source fingerprint/manual chart records absent,CONTAMINATED,Positive evidence of prior candle-derived holdout and full-year analysis; missing current DB does not restore independence,Historical M1 unavailable in current checkout
++2026-09,XAUUSD,Finage per historical cache/report,Historical v42-2026-cache.sqlite; current aggregate phase3-holdout-results,Historical data/v42-2026-cache.sqlite absent now; prior phase reports and aggregate artifacts remain,Exact acquisition timestamp unavailable,No candidate-specific raw M1 fingerprint preserved; later 321c... CSV omits September,September explicitly in prior development-month lists,Phase 1-3 code and reports document September as DEV,Yes: development reports contain candle-derived monthly results,Yes: multi-variant XAU strategy experiments,Yes: repeated development outcome exposure,No chart-review log located; unknown,Yes: prior monthly outcome records; values intentionally omitted,Direct development and parameter/strategy-selection exposure,24-day per-month warmup; September warmup reaches August period,Phase 1/2 profile and parameter work and Phase 3 full-year arms,src/cli/ablate-phase1.ts:738; ablate-phase2.ts:1039; ablate-phase3.ts:71; PHASE3 report:44-59,Raw historical DB unavailable; acquisition time/source fingerprint/subrun logs/manual chart records absent,CONTAMINATED,Explicit DEV designation and repeated strategy research; no independence path remains,Historical M1 unavailable in current checkout
++2026-10,XAUUSD,Finage per historical cache/report,Historical v42-2026-cache.sqlite; current aggregate phase3-holdout-results,Historical data/v42-2026-cache.sqlite absent now; prior phase reports and aggregate artifacts remain,Exact acquisition timestamp unavailable,No candidate-specific raw M1 fingerprint preserved; later 321c... CSV omits October,October explicitly in prior development-month lists,Phase 1-3 code and reports document October as DEV,Yes: development reports contain candle-derived monthly results,Yes: multi-variant XAU strategy experiments,Yes: repeated development outcome exposure,No chart-review log located; unknown,Yes: prior monthly outcome records; values intentionally omitted,Direct development and parameter/strategy-selection exposure,24-day per-month warmup; October warmup reaches September development period,Phase 1/2 profile and parameter work and Phase 3 full-year arms,src/cli/ablate-phase1.ts:738; ablate-phase2.ts:1039; ablate-phase3.ts:72; PHASE3 report:44-59,Raw historical DB unavailable; acquisition time/source fingerprint/subrun logs/manual chart records absent,CONTAMINATED,Explicit DEV designation and repeated strategy research; no independence path remains,Historical M1 unavailable in current checkout
+
+diff --git a/data/audit/precision/pm02a/05_RESERVED_MONTH_CLASSIFICATION.md b/data/audit/precision/pm02a/05_RESERVED_MONTH_CLASSIFICATION.md
+new file mode 100644
+index 0000000..8134f12
+--- /dev/null
++++ b/data/audit/precision/pm02a/05_RESERVED_MONTH_CLASSIFICATION.md
+@@ -0,0 +1,12 @@
++# Reserved-month classification
++
++Primary classification is **CONTAMINATED** for all four candidate months. The Phase 3 holdout and full-year run exposed May and June to prior strategy research. September and October are explicitly part of the prior development set. These are positive contamination findings, independent of whether the source DB remains in the checkout.
++
++| Month | Classification | Availability now | Previous strategy exposure | Manual chart / full ingestion log |
++|---|---|---|---|---|
++| 2026-05 | CONTAMINATED | Historical M1 source unavailable locally | Phase 3 holdout plus full-year reporting | No chart log; exact acquisition record missing |
++| 2026-06 | CONTAMINATED | Historical M1 source unavailable locally | Phase 3 holdout plus full-year reporting | No chart log; exact acquisition record missing |
++| 2026-09 | CONTAMINATED | Historical M1 source unavailable locally | Phase 1–3 development period | No chart log; exact acquisition record missing |
++| 2026-10 | CONTAMINATED | Historical M1 source unavailable locally | Phase 1–3 development period | No chart log; exact acquisition record missing |
++
++Counts: 0 eligible unseen; 4 contaminated; 0 unknown as primary; 0 unavailable as primary; 0 prohibited. Secondary current-source availability is unavailable for all four. Month 5/6 were originally named holdout, but that label only described the one historical Phase 3 split. Once observed and carried into later research records, those months are no longer unseen for Precision.
+
+diff --git a/data/audit/precision/pm02a/06_CONTAMINATION_EVIDENCE_REGISTER.csv b/data/audit/precision/pm02a/06_CONTAMINATION_EVIDENCE_REGISTER.csv
+new file mode 100644
+index 0000000..11bd43d
+--- /dev/null
++++ b/data/audit/precision/pm02a/06_CONTAMINATION_EVIDENCE_REGISTER.csv
+@@ -0,0 +1,9 @@
++evidence_id,candidate_months,evidence_type,source_path_and_location,documented_fact_without_outcome_values,independence_effect,limitation
++C01,2026-05;2026-06,Research script date split,src/cli/ablate-phase3.ts lines 2-10 and 67-70,Defines May-Aug as HOLDOUT and explicitly fetches 2026-05-01 through 2026-08-31 for research,Proves May and June entered research data pipeline,Script does not preserve acquisition timestamp or raw cache fingerprint
++C02,2026-05;2026-06,Prior report coverage,docs/PHASE3_BLIND_HOLDOUT_REPORT.md lines 1-6 and 44-61,Names May-Aug blind holdout and includes month-level/full-year analysis; finalists were frozen before fetch,Positive exposure to strategy evaluation and later research records makes period contaminated,Values omitted from this register; single-shot status does not restore current independence
++C03,2026-09;2026-10,Prior development month split,src/cli/ablate-phase1.ts line 738; src/cli/ablate-phase2.ts line 1039; src/cli/ablate-phase3.ts lines 71-72,Historical cached development list explicitly includes September and October,Direct strategy development/selection exposure,Historical v42 cache file unavailable now
++C04,2026-09;2026-10,Phase 3 report labels,docs/PHASE3_BLIND_HOLDOUT_REPORT.md lines 44-59,Month coverage table labels September and October DEV,Confirms development rather than unseen holdout status,No outcomes needed for this classification
++C05,all four,Current source coverage,data/audit/12m-journal/12m_journal_summary.md; data/audit/phase13/01_DATA_INVENTORY.md; current CSV fingerprint,Later canonical 332703-row export covers selected eight periods only; candidates are missing in current local source,Secondary availability is unavailable; this does not undo previous exposure,Later selected export cannot prove earlier noninspection
++C06,all four,Manifest and experiment coverage,"phase3 manifests/results; phase10b, phase10c-11, phase12, phase12b, phase13 manifests and registries",Later phases reuse selected aggregate/source records and variously omit candidate months; earlier Phase 3 evidence is decisive,Later omission cannot promote a period back to unseen,Some old subrun manifests and acquisition logs unavailable
++C07,all four,PM-02A audit incident,Broad rg command over phase3-holdout-results.json and PHASE3_BLIND_HOLDOUT_REPORT.md,Search output printed reserved-period performance rows from a Phase 3 output artifact,"Audit context is now outcome-exposed, independently triggering stop",No numeric result is copied into this register; no strategy experiment followed
++C08,all four,Local artifact absence,data/v42-2026-cache.sqlite; data/phase02b-candles.sqlite; data/finage-desk.sqlite,Historical raw database paths are absent from current checkout,Secondary availability flag unavailable,"Absence is not evidence that data was never downloaded, inspected or used"
+
+diff --git a/data/audit/precision/pm02a/07_RESEARCH_INDEPENDENCE_ANALYSIS.md b/data/audit/precision/pm02a/07_RESEARCH_INDEPENDENCE_ANALYSIS.md
+new file mode 100644
+index 0000000..174308a
+--- /dev/null
++++ b/data/audit/precision/pm02a/07_RESEARCH_INDEPENDENCE_ANALYSIS.md
+@@ -0,0 +1,17 @@
++# Research independence analysis
++
++## Data independence
++
++The candidate dates are not independent. Phase 3 records a fetch and one-shot holdout for May–August 2026, and preserves later monthly/full-year research output. September and October are explicitly development months in Phase 1–3 source/configuration and report metadata. The later 332703-row dataset with fingerprint `321c6cf6…` is an eight-month selected export that omits the candidates; it cannot erase or disprove the earlier exposure.
++
++## Strategy/hypothesis independence
++
++Precision’s separate code and state are architecture isolation only. They do not make already-seen market periods independent. The planned market-behavior labels may also overlap Classic concept families (trend continuation, liquidity sweeps, reversals, momentum). PM-02B would need to define a materially separate observation protocol and keep Classic signal flags, fills and outcomes out of label construction. No strategy or opportunity research was run here.
++
++## Selection and repeated inspection
++
++September/October have direct development/parameter-selection exposure. May/June were called a blind holdout before their original Phase 3 fetch, but later results entered reports and research records. The candidate months were proposed as validation only after other work; the history is therefore not an untouched prospective sample. Existing logs are insufficient to reconstruct every manual chart or abandoned script review. Positive evidence already makes these periods ineligible; missing records cannot weaken that conclusion.
++
++## Gate conclusion
++
++No candidate period can be proposed for PM-02B validation. PM-02B must use a genuinely future/prospective period or another separately authorized data source with provenance established before any market values are opened. This audit’s outcome-output incident further requires a reviewed authorization process before any new data study.
+
+diff --git a/data/audit/precision/pm02a/08_LEAKAGE_RISK_REGISTER.md b/data/audit/precision/pm02a/08_LEAKAGE_RISK_REGISTER.md
+new file mode 100644
+index 0000000..0b1eb77
+--- /dev/null
++++ b/data/audit/precision/pm02a/08_LEAKAGE_RISK_REGISTER.md
+@@ -0,0 +1,19 @@
++# Leakage and protection risk register
++
++| Risk | Evidence/status | Mitigation or remaining issue |
++|---|---|---|
++| Direct historical period reuse | Confirmed for all four candidates | Exclude all from future independent evaluation permanently. |
++| Outcome distribution reuse / repeated holdout inspection | Phase 3 report preserves month-level and full-year outcome analysis | Do not re-open the candidate outcome artifacts; require prospective untouched data. |
++| Classic P1/P3 and E02 dependence | Existing development and loss research is extensive; separate Precision namespace does not cure data reuse | PM-02B features/labels must not consume Classic signal/admission/outcome fields. |
++| Future pivots/future bars | Known research risk, no PM-02 discovery run | Freeze completed-bar timestamps and prefix checks before future feature code. |
++| Outcome-derived features | Protection helper removes caller-declared outcome keys | Caller-provided denylist can be incomplete; freeze schema and test every outcome field. |
++| Full-dataset normalization | No PM-02 transforms executed | Require train/normalization fit only on allowed development data; no full-sample scaling. |
++| Chronological split leakage | Candidate months previously served distinct development/holdout roles | No retrospective relabeling of these periods; use future data split prospectively. |
++| Overlapping windows/double counting | PM-02 protocol has unresolved exact overlap/refractory definitions | Freeze one event ID and merge/drop rules before outcome labels. |
++| Cross-segment warmup | Old data has 24-day monthly warmups; exact source lineage is missing | Authorization helper requires one segment and matching warmup segment ID; exact source-range continuity still needs preflight. |
++| Duplicate candles/overlapping exports | Same eight-month fingerprint appears at multiple paths; candidate historical export absent | Hash and timestamp reconciliation required before any future data load. |
++| Favorable month selection/survivorship | Many prior candidate variants and holdout reports exist | Include all eligible session denominators, ordinary and failed windows, and preregister fixed endpoint. |
++| Audit incident: reserved outcome output | Broad `rg` search emitted reserved outcomes from a historical results JSON | PM-02A fails gate. Stop; do not repeat search or use these periods. No OHLC rows were loaded. |
++| Authorization helper bypass | Helper is research-only and not wired into every repository loader | PM-02B cannot start until every data access path calls the verified gate before reading. |
++| Manifest integrity trust root | Embedded SHA-256 detects accidental modification but is not a signature; a writer able to alter policy can recompute it | Future authorization requires externally anchored reviewed hash/commit and explicit approval. |
++| Prefix test scope | Synthetic tests prove helper filters rows after decision; not a complete feature pipeline replay | A later full pipeline needs independent prefix replay and future-column mutation tests. |
+
+diff --git a/data/audit/precision/pm02a/09_DATA_AUTHORIZATION_POLICY.json b/data/audit/precision/pm02a/09_DATA_AUTHORIZATION_POLICY.json
+new file mode 100644
+index 0000000..2a60887
+--- /dev/null
++++ b/data/audit/precision/pm02a/09_DATA_AUTHORIZATION_POLICY.json
+@@ -0,0 +1,58 @@
++{
++  "version": "PM02A-1",
++  "createdUtc": "2027-01-01T00:00:00Z",
++  "cutoffExclusive": "2026-12-30T00:00:00Z",
++  "approvedDevelopmentMonths": [
++    "2025-01",
++    "2025-02",
++    "2026-01",
++    "2026-02",
++    "2026-03",
++    "2026-04",
++    "2026-08",
++    "2026-12"
++  ],
++  "approvedDevelopmentRanges": [
++    {
++      "startInclusive": "2025-01-01T00:00:00Z",
++      "endExclusive": "2025-03-01T00:00:00Z"
++    },
++    {
++      "startInclusive": "2026-01-01T00:00:00Z",
++      "endExclusive": "2026-05-01T00:00:00Z"
++    },
++    {
++      "startInclusive": "2026-08-01T00:00:00Z",
++      "endExclusive": "2026-09-01T00:00:00Z"
++    },
++    {
++      "startInclusive": "2026-12-01T00:00:00Z",
++      "endExclusive": "2026-12-30T00:00:00Z"
++    }
++  ],
++  "reservedCandidates": {
++    "2026-05": {
++      "classification": "CONTAMINATED",
++      "secondaryAvailability": "UNAVAILABLE_CURRENT_LOCAL_M1",
++      "evidenceStatus": "Phase 3 fetched and evaluated the May-August 2026 holdout; this month was exposed to strategy research."
++    },
++    "2026-06": {
++      "classification": "CONTAMINATED",
++      "secondaryAvailability": "UNAVAILABLE_CURRENT_LOCAL_M1",
++      "evidenceStatus": "Phase 3 fetched and evaluated the May-August 2026 holdout; this month was exposed to strategy research."
++    },
++    "2026-09": {
++      "classification": "CONTAMINATED",
++      "secondaryAvailability": "UNAVAILABLE_CURRENT_LOCAL_M1",
++      "evidenceStatus": "Phase 1-3 manifests and development tables identify September 2026 as a development month."
++    },
++    "2026-10": {
++      "classification": "CONTAMINATED",
++      "secondaryAvailability": "UNAVAILABLE_CURRENT_LOCAL_M1",
++      "evidenceStatus": "Phase 1-3 manifests and development tables identify October 2026 as a development month."
++    }
++  },
++  "externalRetrievalAuthorized": false,
++  "reservedDataAccessAuthorized": false,
++  "integritySha256": "afcf7afff4ce415e322fd2a9bd93099c5f7ef141103afa956e73a9a5f0d511b7"
++}
+
+diff --git a/data/audit/precision/pm02a/10_PROTECTION_TEST_RESULTS.md b/data/audit/precision/pm02a/10_PROTECTION_TEST_RESULTS.md
+new file mode 100644
+index 0000000..4b3832f
+--- /dev/null
++++ b/data/audit/precision/pm02a/10_PROTECTION_TEST_RESULTS.md
+@@ -0,0 +1,34 @@
++# PM-02A protection tests
++
++Command: `node --import tsx --test tests/precision-pm02a-protection.test.ts`
++
++Result: **17 passed, 0 failed**. Fixtures are synthetic timestamped scalar rows and policy objects; no XAU candle values or reserved market data were used.
++
++| # | Check | Result |
++|---:|---|---|
++| 1 | Reserved data rejected before loader callback | PASS |
++| 2 | Unknown provenance rejected | PASS |
++| 3 | Contaminated period rejected | PASS |
++| 4 | Unavailable period rejected | PASS |
++| 5 | Unauthorized period rejected | PASS |
++| 6 | Exclusive cutoff enforced | PASS |
++| 7 | Mixed authorization inputs rejected | PASS |
++| 8 | Cross-boundary warmup rejected | PASS |
++| 9 | Segment bridging rejected | PASS |
++| 10 | Future feature timestamp rejected | PASS |
++| 11 | Outcome columns removed before feature callback | PASS |
++| 12 | Prefix-invariance helper check | PASS |
++| 13 | Future-row mutation does not affect a prefix feature | PASS |
++| 14 | Missing provenance fails closed | PASS |
++| 15 | Modified authorization manifest hash rejected | PASS |
++| 16 | Precision state remains separate from Classic-like fixture | PASS |
++| 17 | Precision emits zero signals and no execution request | PASS |
++
++Also reproduced:
++
++- PM-01 Precision suite: `node --import tsx --test tests/precision-pm01.test.ts` — 12 passed.
++- TypeScript: `npx tsc --noEmit --incremental false` — PASS.
++- No-candle smoke: `npx tsx scripts/run-precision-research.ts` — PASS, `NO_TRADE`, zero signals.
++- The four prior SQLite/GLIBC-dependent failures and four missing-baseline-artifact failures were isolated and reproduced; details are in `02_PM01_INTEGRITY_VERIFICATION.md`.
++
++Limit: authorization is enforced only when a research loader calls `authorizeBeforeLoad`. It is not a filesystem sandbox or signature service. The PM-02B data pipeline must be fully wired to the verified policy before any data read.
+
+diff --git a/data/audit/precision/pm02a/11_PM02B_PREREGISTRATION_READINESS.md b/data/audit/precision/pm02a/11_PM02B_PREREGISTRATION_READINESS.md
+new file mode 100644
+index 0000000..9b98c38
+--- /dev/null
++++ b/data/audit/precision/pm02a/11_PM02B_PREREGISTRATION_READINESS.md
+@@ -0,0 +1,18 @@
++# PM-02B preregistration readiness
++
++PM-02B is **not authorized or ready to execute**. The PM-01 observational design remains a draft, and its proposed reserved months are now all contaminated. No data discovery or opportunity labels were built in PM-02A.
++
++Before any future PM-02B protocol can be frozen, the owner must resolve these items without viewing reserved outcomes:
++
++1. New data source/period with a verified source fingerprint, acquisition records and prior-inspection inventory; data must be genuinely future or otherwise independently unseen.
++2. Exact move-onset label: directional excursion threshold, denominator/initial risk scale, start timestamp and treatment of simultaneous/repeated onsets.
++3. Fixed 15m/30m/60m outcome boundaries, directional/adverse excursion definitions, invalidation labels and ambiguous intrabar handling.
++4. Refractory period, event-cluster merge rule, overlap rule and deduplication key.
++5. Matched ordinary-window and failed-opportunity sampling rules, session strata and all eligible-window denominator.
++6. Causal feature definitions, timestamp provenance, feature schema and fixed outcome-column denylist.
++7. Missing-data, gap, holiday, DST, segment and warmup rules with source-continuity evidence.
++8. Minimum event/session/month sample counts and block length for uncertainty estimates.
++9. Fixed cost cases and executable-price assumptions; modeled costs must remain labeled as modeled without quote/fill evidence.
++10. One immutable endpoint, stop conditions, code/config hashes and an externally reviewed authorization fingerprint.
++
++The PM-02A authorization helper currently denies these candidates. Reusing the contaminated periods, changing their names, or relying on the separate Precision engine is not an acceptable route to independence.
+
+diff --git a/data/audit/precision/pm02a/12_REPRODUCTION_INSTRUCTIONS.md b/data/audit/precision/pm02a/12_REPRODUCTION_INSTRUCTIONS.md
+new file mode 100644
+index 0000000..f349e1b
+--- /dev/null
++++ b/data/audit/precision/pm02a/12_REPRODUCTION_INSTRUCTIONS.md
+@@ -0,0 +1,15 @@
++# PM-02A reproduction instructions
++
++From repository root, run:
++
++```sh
++node --import tsx --test tests/precision-pm02a-protection.test.ts
++node --import tsx --test tests/precision-pm01.test.ts
++npx tsc --noEmit --incremental false
++npx tsx scripts/run-precision-research.ts
++python3 scripts/package-precision-pm02a.py
++```
++
++The first four commands use synthetic fixtures or the B0 canonical caches and the no-candle Precision smoke. The package command verifies PM-01 ZIP hashes, recomputes the authorization policy fingerprint, rebuilds PM-02A SHA256SUMS, packages the evidence and checks the resulting ZIP. It does not load OHLC files, request data or run strategy research.
++
++To reproduce the previously reported environment blockers only, the manifest lists focused `node --test --test-name-pattern` commands for the SQLite tests and the Phase 02B guard file. They fail for GLIBC 2.31 vs the binary’s 2.33 requirement and absent baseline files as documented. Do not rerun or search candidate outcome artifacts.
+
+diff --git a/data/audit/precision/pm02a/14_FINAL_GATE_DECISION.md b/data/audit/precision/pm02a/14_FINAL_GATE_DECISION.md
+new file mode 100644
+index 0000000..e370e96
+--- /dev/null
++++ b/data/audit/precision/pm02a/14_FINAL_GATE_DECISION.md
+@@ -0,0 +1,13 @@
++# PM-02A final gate decision
++
++## D. CONTAMINATION_OR_PROTECTION_FAILURE
++
++All four reserved candidate periods are contaminated by historical Phase 3 research: May/June were in the May–August holdout/full-year output; September/October were development months. The current local M1 source does not contain these months, but historical aggregate results and code/report evidence do. No month is eligible unseen.
++
++The audit also violated its own restriction when a broad search printed reserved-period performance output. This output is not reproduced here. The audit is stopped at the independence gate; no PM-02 opportunity discovery, strategy backtest, market-data retrieval, or reserved OHLC reading occurred.
++
++Protection suite: 17/17 pass. PM-01 suite: 12/12 pass. Typecheck and safe smoke pass. PM-01 package integrity passes. These engineering results cannot reverse historical contamination or the audit-output incident.
++
++Classic production was not modified. Precision remains `NO_TRADE / PRECISION_STRATEGY_NOT_CONFIGURED`.
++
++**Next authorized action:** review this incident and gate report. Do not authorize PM-02B on these months. Any future research requires a separately reviewed prospective protocol and a new period whose provenance is established before values are accessed.

@@ -1,0 +1,21 @@
+{
+  "phase": "13",
+  "created_utc": "2027-01-01T10:00:14Z",
+  "sealed_cutoff_exclusive": "2026-12-30T00:00:00Z",
+  "validation_started": false,
+  "consumed_for_future_strategy_development": [
+    "2026-05",
+    "2026-06",
+    "2026-09",
+    "2026-10"
+  ],
+  "months": {
+    "2026-05": "DATA_UNAVAILABLE",
+    "2026-06": "DATA_UNAVAILABLE",
+    "2026-09": "INDEPENDENCE_UNVERIFIED",
+    "2026-10": "INDEPENDENCE_UNVERIFIED"
+  },
+  "candidate_candles_read": false,
+  "market_data_retrieval_attempted": false,
+  "reason": "No ELIGIBLE_UNSEEN month; no local canonical M1 source for requested periods."
+}

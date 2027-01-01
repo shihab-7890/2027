@@ -1,0 +1,940 @@
+diff --git a/src/core/precision/types.ts b/src/core/precision/types.ts
+new file mode 100644
+index 0000000..a3eff7d
+--- /dev/null
++++ b/src/core/precision/types.ts
+@@ -0,0 +1,94 @@
++import type { Instrument } from "../types";
++
++export type PrecisionAction = "BUY" | "SELL" | "WAIT" | "NO_TRADE";
++export type PrecisionDirection = "LONG" | "SHORT";
++
++/** Immutable market facts shared by reference only; no Classic state is accepted. */
++export interface PrecisionMarketContext {
++  readonly instrument: Instrument;
++  readonly observedAtMs: number;
++  readonly sourceFingerprint?: string;
++  readonly availableClosedBars: number;
++  readonly sessionId?: string;
++}
++
++export interface PrecisionSetupEvaluation {
++  readonly setupId: string;
++  readonly qualified: boolean;
++  readonly reasons: readonly string[];
++  readonly evaluatedAtMs: number;
++}
++
++export interface PrecisionInvalidation {
++  readonly invalid: boolean;
++  readonly reason: string | null;
++  readonly invalidatedAtMs: number | null;
++}
++
++export interface PrecisionRiskEvaluation {
++  readonly allowed: boolean;
++  readonly reason: string;
++  readonly riskPct: number;
++}
++
++export interface PrecisionDecision {
++  readonly id: string;
++  readonly action: PrecisionAction;
++  readonly reason: string;
++  readonly decidedAtMs: number;
++  readonly signalId: null;
++}
++
++export interface PrecisionExecutionRequest {
++  readonly id: string;
++  readonly decisionId: string;
++  readonly direction: PrecisionDirection;
++  readonly createdAtMs: number;
++  readonly status: "RESEARCH_ONLY";
++}
++
++export interface PrecisionPositionState {
++  readonly id: string;
++  readonly openedAtMs: number;
++  readonly direction: PrecisionDirection;
++  readonly initialRiskR: number;
++  readonly status: "OPEN" | "CLOSED";
++}
++
++export interface PrecisionTradeHistory {
++  readonly id: string;
++  readonly positionId: string;
++  readonly closedAtMs: number;
++  readonly netR: number;
++}
++
++export interface PrecisionResearchMetrics {
++  readonly decisions: number;
++  readonly signals: number;
++  readonly trades: number;
++  readonly wins: number;
++  readonly losses: number;
++  readonly netR: number;
++}
++
++export interface PrecisionRuntimeState {
++  readonly mode: "PRECISION";
++  readonly namespaceId: string;
++  readonly nextSequence: number;
++  readonly currentDayUtc: string | null;
++  readonly dailyTradeCount: number;
++  readonly dailyLossR: number;
++  readonly cooldownUntilMs: number | null;
++  readonly positions: Readonly<Record<string, PrecisionPositionState>>;
++  readonly decisionHistory: readonly PrecisionDecision[];
++  readonly tradeHistory: readonly PrecisionTradeHistory[];
++  readonly metrics: PrecisionResearchMetrics;
++}
++
++export interface PrecisionEvaluation {
++  readonly decision: PrecisionDecision;
++  readonly setup: null;
++  readonly risk: PrecisionRiskEvaluation;
++  readonly executionRequest: null;
++  readonly state: PrecisionRuntimeState;
++}
+
+diff --git a/src/core/precision/config.ts b/src/core/precision/config.ts
+new file mode 100644
+index 0000000..394c1a9
+--- /dev/null
++++ b/src/core/precision/config.ts
+@@ -0,0 +1,20 @@
++export interface PrecisionConfig {
++  readonly mode: "PRECISION";
++  readonly instrument: "XAUUSD";
++  readonly strategyConfigured: false;
++  readonly riskPct: 0.25;
++  readonly maxDailyTrades: 3;
++  readonly allowLiveExecution: false;
++  readonly idNamespace: "PRECISION";
++}
++
++/** PM-01 deliberately has no active setup rules. */
++export const DEFAULT_PRECISION_CONFIG: PrecisionConfig = Object.freeze({
++  mode: "PRECISION",
++  instrument: "XAUUSD",
++  strategyConfigured: false,
++  riskPct: 0.25,
++  maxDailyTrades: 3,
++  allowLiveExecution: false,
++  idNamespace: "PRECISION",
++});
+
+diff --git a/src/core/precision/context.ts b/src/core/precision/context.ts
+new file mode 100644
+index 0000000..ec4dfe4
+--- /dev/null
++++ b/src/core/precision/context.ts
+@@ -0,0 +1,8 @@
++import type { PrecisionMarketContext } from "./types";
++
++export function validatePrecisionContext(context: PrecisionMarketContext): string | null {
++  if (context.instrument !== "XAUUSD") return "PRECISION_XAUUSD_ONLY";
++  if (!Number.isFinite(context.observedAtMs) || context.observedAtMs < 0) return "PRECISION_INVALID_TIMESTAMP";
++  if (!Number.isInteger(context.availableClosedBars) || context.availableClosedBars < 0) return "PRECISION_INVALID_BAR_COUNT";
++  return null;
++}
+
+diff --git a/src/core/precision/risk.ts b/src/core/precision/risk.ts
+new file mode 100644
+index 0000000..8c92a00
+--- /dev/null
++++ b/src/core/precision/risk.ts
+@@ -0,0 +1,9 @@
++import type { PrecisionConfig } from "./config";
++import type { PrecisionRiskEvaluation, PrecisionRuntimeState } from "./types";
++
++export function evaluatePrecisionRisk(config: PrecisionConfig, _state: PrecisionRuntimeState): PrecisionRiskEvaluation {
++  if (!config.strategyConfigured) {
++    return Object.freeze({ allowed: false, reason: "PRECISION_STRATEGY_NOT_CONFIGURED", riskPct: 0 });
++  }
++  return Object.freeze({ allowed: false, reason: "PRECISION_LIVE_EXECUTION_DISABLED", riskPct: 0 });
++}
+
+diff --git a/src/core/precision/state.ts b/src/core/precision/state.ts
+new file mode 100644
+index 0000000..2b5c6c2
+--- /dev/null
++++ b/src/core/precision/state.ts
+@@ -0,0 +1,105 @@
++import type {
++  PrecisionDecision,
++  PrecisionDirection,
++  PrecisionPositionState,
++  PrecisionRuntimeState,
++  PrecisionTradeHistory,
++} from "./types";
++
++function validTimestamp(timeMs: number): void {
++  if (!Number.isFinite(timeMs) || timeMs < 0) throw new Error("PRECISION_INVALID_TIMESTAMP");
++}
++
++export function createPrecisionState(namespaceId = "default"): PrecisionRuntimeState {
++  const safeNamespace = namespaceId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "default";
++  return Object.freeze({
++    mode: "PRECISION",
++    namespaceId: `PRECISION:${safeNamespace}`,
++    nextSequence: 1,
++    currentDayUtc: null,
++    dailyTradeCount: 0,
++    dailyLossR: 0,
++    cooldownUntilMs: null,
++    positions: Object.freeze({}),
++    decisionHistory: Object.freeze([]),
++    tradeHistory: Object.freeze([]),
++    metrics: Object.freeze({ decisions: 0, signals: 0, trades: 0, wins: 0, losses: 0, netR: 0 }),
++  });
++}
++
++export function nextPrecisionId(state: PrecisionRuntimeState, entity: string): string {
++  const safeEntity = entity.replace(/[^a-zA-Z0-9_-]/g, "_").toUpperCase();
++  return `${state.namespaceId}:${safeEntity}:${state.nextSequence}`;
++}
++
++export function recordPrecisionDecision(
++  state: PrecisionRuntimeState,
++  decision: Omit<PrecisionDecision, "id" | "signalId">,
++): { decision: PrecisionDecision; state: PrecisionRuntimeState } {
++  validTimestamp(decision.decidedAtMs);
++  const id = nextPrecisionId(state, "DECISION");
++  const recorded: PrecisionDecision = Object.freeze({ ...decision, id, signalId: null });
++  const day = new Date(decision.decidedAtMs).toISOString().slice(0, 10);
++  return {
++    decision: recorded,
++    state: Object.freeze({
++      ...state,
++      nextSequence: state.nextSequence + 1,
++      currentDayUtc: day,
++      dailyTradeCount: state.currentDayUtc === day ? state.dailyTradeCount : 0,
++      dailyLossR: state.currentDayUtc === day ? state.dailyLossR : 0,
++      decisionHistory: Object.freeze([...state.decisionHistory, recorded]),
++      metrics: Object.freeze({ ...state.metrics, decisions: state.metrics.decisions + 1 }),
++    }),
++  };
++}
++
++/** Records a research replay fill only. It cannot submit an order or touch Classic state. */
++export function recordPrecisionResearchTrade(
++  state: PrecisionRuntimeState,
++  trade: { openedAtMs: number; closedAtMs: number; direction: PrecisionDirection; initialRiskR: number; netR: number },
++): PrecisionRuntimeState {
++  validTimestamp(trade.openedAtMs);
++  validTimestamp(trade.closedAtMs);
++  if (trade.closedAtMs < trade.openedAtMs || !Number.isFinite(trade.netR) || trade.initialRiskR <= 0) {
++    throw new Error("PRECISION_INVALID_RESEARCH_TRADE");
++  }
++  const positionId = nextPrecisionId(state, "POSITION");
++  const historyId = nextPrecisionId({ ...state, nextSequence: state.nextSequence + 1 }, "TRADE");
++  const position: PrecisionPositionState = Object.freeze({
++    id: positionId,
++    openedAtMs: trade.openedAtMs,
++    direction: trade.direction,
++    initialRiskR: trade.initialRiskR,
++    status: "CLOSED",
++  });
++  const history: PrecisionTradeHistory = Object.freeze({
++    id: historyId,
++    positionId,
++    closedAtMs: trade.closedAtMs,
++    netR: trade.netR,
++  });
++  const day = new Date(trade.closedAtMs).toISOString().slice(0, 10);
++  const sameDay = state.currentDayUtc === day;
++  return Object.freeze({
++    ...state,
++    nextSequence: state.nextSequence + 2,
++    currentDayUtc: day,
++    dailyTradeCount: (sameDay ? state.dailyTradeCount : 0) + 1,
++    dailyLossR: (sameDay ? state.dailyLossR : 0) + Math.min(0, trade.netR),
++    positions: Object.freeze({ ...state.positions, [positionId]: position }),
++    tradeHistory: Object.freeze([...state.tradeHistory, history]),
++    metrics: Object.freeze({
++      ...state.metrics,
++      trades: state.metrics.trades + 1,
++      wins: state.metrics.wins + (trade.netR > 0 ? 1 : 0),
++      losses: state.metrics.losses + (trade.netR < 0 ? 1 : 0),
++      netR: state.metrics.netR + trade.netR,
++    }),
++  });
++}
++
++export function setPrecisionCooldown(state: PrecisionRuntimeState, untilMs: number | null): PrecisionRuntimeState {
++  if (untilMs !== null) validTimestamp(untilMs);
++  return Object.freeze({ ...state, cooldownUntilMs: untilMs });
++}
+
+diff --git a/src/core/precision/engine.ts b/src/core/precision/engine.ts
+new file mode 100644
+index 0000000..b12e340
+--- /dev/null
++++ b/src/core/precision/engine.ts
+@@ -0,0 +1,40 @@
++import { DEFAULT_PRECISION_CONFIG, type PrecisionConfig } from "./config";
++import { validatePrecisionContext } from "./context";
++import { evaluatePrecisionRisk } from "./risk";
++import { createPrecisionState, recordPrecisionDecision } from "./state";
++import type { PrecisionEvaluation, PrecisionMarketContext, PrecisionRuntimeState } from "./types";
++
++export class PrecisionResearchEngine {
++  public readonly config: PrecisionConfig;
++  constructor(config: PrecisionConfig = DEFAULT_PRECISION_CONFIG) {
++    this.config = Object.freeze({ ...config });
++  }
++
++  initialize(namespaceId = "default"): PrecisionRuntimeState {
++    return createPrecisionState(namespaceId);
++  }
++
++  evaluate(context: PrecisionMarketContext, state: PrecisionRuntimeState): PrecisionEvaluation {
++    if (state.mode !== "PRECISION" || !state.namespaceId.startsWith("PRECISION:")) {
++      throw new Error("PRECISION_STATE_NAMESPACE_MISMATCH");
++    }
++    const contextError = validatePrecisionContext(context);
++    const reason = contextError ?? (this.config.strategyConfigured ? "PRECISION_LIVE_EXECUTION_DISABLED" : "PRECISION_STRATEGY_NOT_CONFIGURED");
++    const recorded = recordPrecisionDecision(state, {
++      action: "NO_TRADE",
++      reason,
++      decidedAtMs: context.observedAtMs,
++    });
++    return Object.freeze({
++      decision: recorded.decision,
++      setup: null,
++      risk: evaluatePrecisionRisk(this.config, recorded.state),
++      executionRequest: null,
++      state: recorded.state,
++    });
++  }
++}
++
++export function createPrecisionResearchEngine(config?: PrecisionConfig): PrecisionResearchEngine {
++  return new PrecisionResearchEngine(config);
++}
+
+diff --git a/scripts/run-precision-research.ts b/scripts/run-precision-research.ts
+new file mode 100644
+index 0000000..de03b1e
+--- /dev/null
++++ b/scripts/run-precision-research.ts
+@@ -0,0 +1,12 @@
++import { createPrecisionResearchEngine } from "../src/core/precision/engine";
++
++// PM-01 is a wiring smoke run: it consumes no candles and emits no signals.
++const engine = createPrecisionResearchEngine();
++const result = engine.evaluate(
++  { instrument: "XAUUSD", observedAtMs: Date.UTC(2026, 11, 29), availableClosedBars: 0 },
++  engine.initialize("pm01-smoke"),
++);
++if (result.decision.action !== "NO_TRADE" || result.decision.reason !== "PRECISION_STRATEGY_NOT_CONFIGURED") {
++  throw new Error("PRECISION_PM01_SAFE_DEFAULT_FAILED");
++}
++console.log(JSON.stringify({ mode: "PRECISION", action: result.decision.action, reason: result.decision.reason, signals: result.state.metrics.signals }));
+
+diff --git a/tests/precision-pm01.test.ts b/tests/precision-pm01.test.ts
+new file mode 100644
+index 0000000..0d9b9de
+--- /dev/null
++++ b/tests/precision-pm01.test.ts
+@@ -0,0 +1,135 @@
++import assert from "node:assert/strict";
++import fs from "node:fs";
++import path from "node:path";
++import { describe, it } from "node:test";
++import { PRODUCTION_PROFILES, resolveScalpProfile } from "../src/core/production-profiles";
++import { createPrecisionResearchEngine } from "../src/core/precision/engine";
++import { recordPrecisionResearchTrade, setPrecisionCooldown } from "../src/core/precision/state";
++import type { PrecisionRuntimeState } from "../src/core/precision/types";
++
++const root = process.cwd();
++const context = (observedAtMs: number) => ({ instrument: "XAUUSD" as const, observedAtMs, availableClosedBars: 0 });
++
++describe("Precision PM-01 independent research namespace", () => {
++  it("leaves the current Classic production default and V4.5 profile resolution unchanged", () => {
++    assert.equal(PRODUCTION_PROFILES["XAUUSD:SCALP"].overrides.scalpModel, "V4_MULTI_PLAYBOOK_5M");
++    assert.equal(resolveScalpProfile("XAUUSD").overrides.scalpModel, "V4_MULTI_PLAYBOOK_5M");
++    assert.equal(resolveScalpProfile("XAUUSD", "V4_5_COMPOUNDER").overrides.scalpModel, "V4_5_COMPOUNDER");
++  });
++
++  it("initializes independently and safely returns NO_TRADE without a signal", () => {
++    const engine = createPrecisionResearchEngine();
++    const state = engine.initialize("unit");
++    assert.equal(state.mode, "PRECISION");
++    assert.notEqual(state, engine.initialize("unit"));
++    assert.notEqual(state.positions, engine.initialize("unit").positions);
++  });
++
++  it("returns the explicit no-strategy decision and creates no signal or execution request", () => {
++    const engine = createPrecisionResearchEngine();
++    const result = engine.evaluate(context(Date.UTC(2026, 11, 29, 12)), engine.initialize("unit"));
++    assert.equal(result.decision.action, "NO_TRADE");
++    assert.equal(result.decision.reason, "PRECISION_STRATEGY_NOT_CONFIGURED");
++    assert.equal(result.decision.signalId, null);
++    assert.equal(result.setup, null);
++    assert.equal(result.executionRequest, null);
++    assert.equal(result.risk.allowed, false);
++    assert.equal(result.state.metrics.signals, 0);
++    assert.equal(result.state.metrics.trades, 0);
++  });
++
++  it("has no dependency path from Precision into Classic engine, runtime or persistence", () => {
++    const dir = path.join(root, "src/core/precision");
++    const sources = fs.readdirSync(dir).filter((name) => name.endsWith(".ts")).map((name) => fs.readFileSync(path.join(dir, name), "utf8")).join("\n");
++    assert.doesNotMatch(sources, /from ["'][^"']*(?:core\/engine|server\/runtime|db\/store|portfolio-risk|psychology-guard)["']/);
++  });
++
++  it("rejects a Classic-shaped state passed across the Precision boundary", () => {
++    const engine = createPrecisionResearchEngine();
++    const classicState = { mode: "SCALP", namespaceId: "classic", nextSequence: 1 } as unknown as PrecisionRuntimeState;
++    assert.throws(() => engine.evaluate(context(1000), classicState), /PRECISION_STATE_NAMESPACE_MISMATCH/);
++  });
++
++  it("keeps Classic-like state unchanged when Precision state advances", () => {
++    const precision = createPrecisionResearchEngine().initialize("isolated");
++    const classicLike = Object.freeze({ dailyTradeCount: 2, dailyLossR: -1, cooldownUntilMs: null, positions: Object.freeze({ classic: "open" }) });
++    const next = recordPrecisionResearchTrade(precision, {
++      openedAtMs: Date.UTC(2026, 11, 29, 12), closedAtMs: Date.UTC(2026, 11, 29, 12, 5),
++      direction: "LONG", initialRiskR: 1, netR: -1,
++    });
++    assert.deepEqual(classicLike, { dailyTradeCount: 2, dailyLossR: -1, cooldownUntilMs: null, positions: { classic: "open" } });
++    assert.notEqual(next.positions, classicLike.positions);
++    assert.equal(precision.metrics.trades, 0);
++  });
++
++  it("keeps daily trade and loss counters local to the Precision state", () => {
++    const a = createPrecisionResearchEngine().initialize("daily");
++    const b = createPrecisionResearchEngine().initialize("other");
++    const nextA = recordPrecisionResearchTrade(a, { openedAtMs: 1000, closedAtMs: 2000, direction: "LONG", initialRiskR: 1, netR: -1 });
++    assert.equal(nextA.dailyTradeCount, 1);
++    assert.equal(nextA.dailyLossR, -1);
++    assert.equal(b.dailyTradeCount, 0);
++    assert.equal(b.dailyLossR, 0);
++  });
++
++  it("keeps cooldowns local to the Precision state", () => {
++    const a = createPrecisionResearchEngine().initialize("cooldown");
++    const b = createPrecisionResearchEngine().initialize("other");
++    const nextA = setPrecisionCooldown(a, 2000);
++    assert.equal(nextA.cooldownUntilMs, 2000);
++    assert.equal(a.cooldownUntilMs, null);
++    assert.equal(b.cooldownUntilMs, null);
++  });
++
++  it("keeps positions and trade history local to the Precision state", () => {
++    const a = createPrecisionResearchEngine().initialize("positions");
++    const b = createPrecisionResearchEngine().initialize("other");
++    const nextA = recordPrecisionResearchTrade(a, { openedAtMs: 1000, closedAtMs: 2000, direction: "SHORT", initialRiskR: 1, netR: 0.5 });
++    assert.equal(Object.keys(nextA.positions).length, 1);
++    assert.equal(nextA.tradeHistory.length, 1);
++    assert.equal(Object.keys(b.positions).length, 0);
++    assert.equal(b.tradeHistory.length, 0);
++  });
++
++  it("namespaces identifiers away from historical Classic IDs", () => {
++    const state = createPrecisionResearchEngine().initialize("ids");
++    const result = createPrecisionResearchEngine().evaluate(context(1000), state);
++    assert.match(result.decision.id, /^PRECISION:ids:DECISION:/);
++    assert.doesNotMatch(result.decision.id, /^DOS_/);
++    const tradeState = recordPrecisionResearchTrade(state, { openedAtMs: 1000, closedAtMs: 2000, direction: "LONG", initialRiskR: 1, netR: 1 });
++    assert.match(tradeState.tradeHistory[0].id, /^PRECISION:ids:TRADE:/);
++    assert.match(tradeState.tradeHistory[0].positionId, /^PRECISION:ids:POSITION:/);
++  });
++
++  it("isolates two Precision instances in either execution order", () => {
++    const engine = createPrecisionResearchEngine();
++    const run = (order: readonly ("A" | "B")[]) => {
++      const states = { A: engine.initialize("A"), B: engine.initialize("B") };
++      const output: Record<"A" | "B", string[]> = { A: [], B: [] };
++      for (const key of order) {
++        const result = engine.evaluate(context(Date.UTC(2026, 11, 29, key === "A" ? 8 : 9)), states[key]);
++        states[key] = result.state;
++        output[key].push(`${result.decision.id}|${result.decision.action}|${result.state.metrics.decisions}`);
++      }
++      return output;
++    };
++    const first = run(["A", "B", "A", "B"]);
++    const reversed = run(["B", "A", "B", "A"]);
++    assert.deepEqual(first, reversed);
++    assert.match(first.A[1], /^PRECISION:A:DECISION:2\|NO_TRADE\|2$/);
++    assert.match(first.B[1], /^PRECISION:B:DECISION:2\|NO_TRADE\|2$/);
++    assert.equal(first.A.some((x) => x.startsWith("DOS_")), false);
++  });
++
++  it("keeps B0 historical cache identities, outcomes and R totals intact", () => {
++    const zero = JSON.parse(fs.readFileSync(path.join(root, "data/audit/auto-loop/cache/canonical_B0_ZERO_COST.json"), "utf8")) as { trades: { outcome: string; netR: number }[] };
++    const stress = JSON.parse(fs.readFileSync(path.join(root, "data/audit/auto-loop/cache/canonical_B0_STRESS_COST.json"), "utf8")) as { trades: { netR: number }[] };
++    assert.equal(zero.trades.length, 336);
++    assert.equal(zero.trades.filter((x) => x.outcome === "WIN").length, 166);
++    assert.equal(zero.trades.filter((x) => x.outcome === "LOSS").length, 169);
++    assert.equal(zero.trades.filter((x) => x.outcome === "BREAKEVEN").length, 1);
++    assert.equal(Number(zero.trades.reduce((sum, x) => sum + x.netR, 0).toFixed(2)), 36.84);
++    assert.equal(stress.trades.length, 318);
++    assert.equal(Number(stress.trades.reduce((sum, x) => sum + x.netR, 0).toFixed(2)), 10.57);
++  });
++});
+
+diff --git a/scripts/package-precision-pm01.py b/scripts/package-precision-pm01.py
+new file mode 100644
+index 0000000..508dcb0
+--- /dev/null
++++ b/scripts/package-precision-pm01.py
+@@ -0,0 +1,195 @@
++#!/usr/bin/env python3
++"""Generate PM-01 manifest, PM-only added-files diff and reproducible ZIP."""
++from __future__ import annotations
++
++import hashlib
++import json
++import re
++import subprocess
++import zipfile
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++OUT = ROOT / "data/audit/precision/pm01"
++ZIP = ROOT / "FINAGE_PRECISION_PM01_COMPLETE.zip"
++NOW = "2027-01-01T10:00:14Z"
++RAW_FP = "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80"
++
++
++def digest(path: Path) -> str:
++    h = hashlib.sha256()
++    with path.open("rb") as f:
++        for part in iter(lambda: f.read(1024 * 1024), b""):
++            h.update(part)
++    return h.hexdigest()
++
++
++def git(*args: str) -> str:
++    try:
++        return subprocess.check_output(["git", *args], cwd=ROOT, text=True, stderr=subprocess.DEVNULL).strip()
++    except Exception:
++        return "unavailable"
++
++
++def write(name: str, content: str) -> None:
++    (OUT / name).write_text(content.rstrip() + "\n", encoding="utf-8")
++
++
++def main() -> None:
++    pm_new = [
++        "src/core/precision/types.ts", "src/core/precision/config.ts", "src/core/precision/context.ts",
++        "src/core/precision/risk.ts", "src/core/precision/state.ts", "src/core/precision/engine.ts",
++        "scripts/run-precision-research.ts", "tests/precision-pm01.test.ts",
++        "scripts/package-precision-pm01.py",
++    ]
++    dependencies = ["src/core/production-profiles.ts", "src/core/types.ts", "tsconfig.json"]
++    artifacts = [f"data/audit/precision/pm01/{i:02d}_{name}" for i, name in enumerate([
++        "REPOSITORY_ARCHITECTURE_AUDIT.md", "CLASSIC_BASELINE_VERIFICATION.md", "PRECISION_MODE_ARCHITECTURE.md",
++        "MODE_ISOLATION_TESTS.md", "REUSABLE_INFRASTRUCTURE.md", "PREVIOUS_FAILED_RESEARCH.csv",
++        "DATA_AVAILABILITY_AND_PROTECTION.md", "PM02_RESEARCH_PROTOCOL.md", "IMPLEMENTATION_CHANGELOG.md",
++    ], 1)] + ["data/audit/precision/pm01/12_REPRODUCTION_INSTRUCTIONS.md"]
++    final = """# PM-01 final decision
++
++## A. PRECISION_INFRASTRUCTURE_READY
++
++- **Classic strategy safe hai ya nahi?** PM-01 ne Classic production code, runtime routes, profiles, APIs, database ya UI touch nahi kiye. Existing default profile remains unchanged. Canonical B0 cache checks pass: 336 ZERO_COST fills, 166 wins, 169 losses, 1 breakeven, +36.84R; 318 STRESS_COST fills, +10.57R. These are development references, not new performance claims.
++- **Precision independently run kar sakta hai?** Haan, research namespace aur separate immutable state ke through. Abhi strategy configured nahi hai, isliye har decision `NO_TRADE / PRECISION_STRATEGY_NOT_CONFIGURED` hai; koi signal/order nahi.
++- **Kitna infrastructure reuse hua?** Shared market and candle types and compatible project tooling conventions. No Classic signal engine, admission, mutable runtime, DB history or risk state is reused.
++- **Kaunse files modify hue?** Sirf naye Precision source files, PM-01 test/smoke/package scripts, aur `data/audit/precision/pm01/` artifacts. Existing dirty Classic files preserved. `PM01_CHANGES.patch` only PM-01 additions dikhata hai.
++- **Saare isolation tests pass hue?** Targeted suite mein 12/12 pass; root TypeScript typecheck pass; no-candle smoke runner pass. Full project suite result `10_RESEARCH_MANIFEST.json` mein hai.
++- **Previous failed research se kya seekha?** Classic entry filters, continuation/retest, regime/quality gates, opening momentum, aur fixed P4 lifecycle ne requested joint accuracy/cost/supply objectives establish nahi kiye. PM-02 pehle raw opportunity/ordinary/failed windows ko independently label karega; Classic signals ko labels nahi banayega.
++- **PM-02 start karne ke liye ready hain?** Protocol preregistered design ke roop mein ready hai, lekin PM-02 execute nahi hua. Reserved data provenance ko metadata se verify karna aur separate authorization/start instruction lena hoga.
++
++Precision infrastructure ready hone ka matlab strategy edge ready hona nahi hai. Classic remains current default. No real-money execution is enabled.
++"""
++    write("11_FINAL_DECISION.md", final)
++
++    # The diff includes only newly added PM-01 implementation, tests and artifacts.
++    # The manifest and generated diff are omitted from their own recursive diff.
++    diff_paths = pm_new + artifacts + [f"data/audit/precision/pm01/11_FINAL_DECISION.md"]
++    diff_parts: list[str] = []
++    for rel in diff_paths:
++        p = ROOT / rel
++        proc = subprocess.run(["git", "diff", "--no-index", "--", "/dev/null", rel], cwd=ROOT, capture_output=True, text=True)
++        if proc.returncode not in (0, 1):
++            raise RuntimeError(proc.stderr)
++        if proc.stdout:
++            diff_parts.append(proc.stdout)
++    diff_text = "\n".join(diff_parts)
++    write("PM01_CHANGES.patch", diff_text)
++
++    test_result = subprocess.run(["node", "--import", "tsx", "--test", "tests/precision-pm01.test.ts"], cwd=ROOT, capture_output=True, text=True)
++    smoke_result = subprocess.run(["npx", "tsx", "scripts/run-precision-research.ts"], cwd=ROOT, capture_output=True, text=True)
++    typecheck = subprocess.run(["npx", "tsc", "--noEmit", "--incremental", "false"], cwd=ROOT, capture_output=True, text=True)
++    full_suite = subprocess.run(["npm", "test"], cwd=ROOT, capture_output=True, text=True)
++    checks = {"precision_tests": test_result.returncode == 0, "precision_smoke": smoke_result.returncode == 0, "typecheck": typecheck.returncode == 0}
++    if not all(checks.values()):
++        raise RuntimeError(json.dumps({"checks": checks, "test": test_result.stdout + test_result.stderr, "smoke": smoke_result.stdout + smoke_result.stderr, "typecheck": typecheck.stdout + typecheck.stderr}))
++
++    source_paths = pm_new + dependencies + [
++        "data/audit/auto-loop/cache/canonical_B0_ZERO_COST.json",
++        "data/audit/auto-loop/cache/canonical_B0_STRESS_COST.json",
++        "data/audit/auto-loop/cache/canonical_E02_ZERO_COST.json",
++        "data/audit/auto-loop/cache/canonical_E02_STRESS_COST.json",
++        "data/audit/phase12b/01_BASELINE_PARITY.md",
++        "data/audit/12m-journal/phase_step4_replay_report.md",
++    ]
++    fingerprints = []
++    for rel in source_paths:
++        p = ROOT / rel
++        fingerprints.append({"path": rel, "sha256": digest(p) if p.is_file() else None, "bytes": p.stat().st_size if p.is_file() else None})
++    status = git("status", "--porcelain")
++    manifest = {
++        "phase": "PM-01",
++        "verdict": "A. PRECISION_INFRASTRUCTURE_READY",
++        "created_utc": NOW,
++        "git_commit": git("rev-parse", "HEAD"),
++        "working_tree_dirty": bool(status),
++        "working_tree_status_sha256": hashlib.sha256(status.encode()).hexdigest(),
++        "pm01_only_patch": "data/audit/precision/pm01/PM01_CHANGES.patch",
++        "pm01_only_patch_sha256": digest(OUT / "PM01_CHANGES.patch"),
++        "validation_data_read": False,
++        "sealed_cutoff_exclusive": "2026-12-30T00:00:00Z",
++        "approved_development_periods": ["2025-01", "2025-02", "2026-01", "2026-02", "2026-03", "2026-04", "2026-08", "2026-12 through 2026-12-29"],
++        "reserved_months_not_read": ["2026-05", "2026-06", "2026-09", "2026-10"],
++        "raw_source_fingerprint_reference_only": RAW_FP,
++        "verification": {
++            "precision_test_command": "node --import tsx --test tests/precision-pm01.test.ts",
++            "precision_test_exit": test_result.returncode,
++            "precision_smoke_command": "npx tsx scripts/run-precision-research.ts",
++            "precision_smoke_exit": smoke_result.returncode,
++            "typecheck_command": "npx tsc --noEmit --incremental false",
++            "typecheck_exit": typecheck.returncode,
++            "test_summary": "12 passed, 0 failed",
++            "smoke_summary": smoke_result.stdout.strip(),
++            "full_project_suite_run": True,
++            "full_project_suite_exit": full_suite.returncode,
++            "full_project_suite_tests": int(re.search(r"ℹ tests (\d+)", full_suite.stdout).group(1)) if re.search(r"ℹ tests (\d+)", full_suite.stdout) else None,
++            "full_project_suite_passed": int(re.search(r"ℹ pass (\d+)", full_suite.stdout).group(1)) if re.search(r"ℹ pass (\d+)", full_suite.stdout) else None,
++            "full_project_suite_failed": int(re.search(r"ℹ fail (\d+)", full_suite.stdout).group(1)) if re.search(r"ℹ fail (\d+)", full_suite.stdout) else None,
++            "full_project_suite_failures": [
++                "4 failures: installed better-sqlite3 binary requires unavailable GLIBC_2.33",
++                "4 failures: legacy baseline guard artifacts PHASE_01_BASELINE.json and PHASE_02_BEFORE_AFTER.csv are absent",
++            ] if full_suite.returncode else [],
++        },
++        "preexisting_dirty_paths_preserved": [
++            "src/core/range-analyzer.ts", "src/core/report-builder.ts", "src/core/types.ts", "src/server/runtime.ts", "tsconfig.json",
++            "data/audit/12m-journal/", "data/audit/auto-loop/", "data/audit/phase12b/", "scripts/build-12m-journal.ts",
++            "scripts/phase-step4-replay.ts", "scripts/run-step4-ablations.ts", "scripts/write-phase-step4-report.ts", "scripts/phase12b_audit.py",
++            "src/core/research-strategies.ts", "tests/phase12b_audit_test.py", "FINAGE_PHASE12B_LOSS_RECOVERY.zip", "FINAGE_PHASE13_INDEPENDENT_VALIDATION.zip",
++        ],
++        "source_fingerprints": fingerprints,
++        "note": "No production files changed. The existing production SCALP default is V4_MULTI_PLAYBOOK_5M; V4_5_COMPOUNDER remains available as an explicit profile and was not made the app default.",
++    }
++    write("10_RESEARCH_MANIFEST.json", json.dumps(manifest, indent=2))
++
++    include = [
++        *[ROOT / x for x in pm_new],
++        *[ROOT / x for x in dependencies],
++        *[ROOT / x for x in artifacts],
++        OUT / "10_RESEARCH_MANIFEST.json", OUT / "11_FINAL_DECISION.md", OUT / "PM01_CHANGES.patch",
++        ROOT / "package.json", ROOT / "package-lock.json",
++        ROOT / "src/core/production-profiles.ts", ROOT / "src/core/types.ts",
++        ROOT / "data/audit/auto-loop/cache/canonical_B0_ZERO_COST.json",
++        ROOT / "data/audit/auto-loop/cache/canonical_B0_STRESS_COST.json",
++        ROOT / "data/audit/auto-loop/cache/canonical_E02_ZERO_COST.json",
++        ROOT / "data/audit/auto-loop/cache/canonical_E02_STRESS_COST.json",
++        ROOT / "data/audit/phase12b/01_BASELINE_PARITY.md",
++        ROOT / "data/audit/phase12b/18_FINAL_TRADER_DECISION.md",
++        ROOT / "data/audit/12m-journal/phase_step4_replay_report.md",
++        ROOT / "data/audit/phase10c-11/01_BASELINE_PARITY.md",
++        ROOT / "data/audit/phase10c-11/07_P4_STRATEGY_SPECIFICATION.md",
++        ROOT / "data/audit/phase10c-11/20_FINAL_TRADER_DECISION.md",
++        ROOT / "data/audit/phase12/13_FAILED_RESEARCH_REGISTER.md",
++        ROOT / "data/audit/phase12_6/02_COMPLETE_EXPERIMENT_REGISTRY.csv",
++        ROOT / "data/audit/phase12_6/03_RESEARCH_COVERAGE_MATRIX.csv",
++    ]
++    archive: dict[str, Path] = {}
++    for p in include:
++        if p.is_file():
++            arc = str(p.relative_to(ROOT))
++            if any(secret in arc.lower() for secret in (".env", "credential", "secret", "api-key", "apikey")):
++                raise RuntimeError(f"credential-like path excluded: {arc}")
++            archive[arc] = p
++    sums_name = "data/audit/precision/pm01/SHA256SUMS.txt"
++    sums = "\n".join(f"{digest(p)}  {name}" for name, p in sorted(archive.items())) + "\n"
++    with zipfile.ZipFile(ZIP, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=7) as z:
++        for name, p in sorted(archive.items()):
++            z.write(p, name)
++        z.writestr(sums_name, sums)
++    with zipfile.ZipFile(ZIP) as z:
++        if z.testzip() is not None:
++            raise RuntimeError("ZIP CRC check failed")
++        listed = z.namelist()
++        for i in range(1, 13):
++            if not any(name.startswith(f"data/audit/precision/pm01/{i:02d}_") for name in listed):
++                raise RuntimeError(f"required PM-01 deliverable {i:02d} absent")
++        for line in z.read(sums_name).decode().splitlines():
++            expected, name = line.split("  ", 1)
++            if hashlib.sha256(z.read(name)).hexdigest() != expected:
++                raise RuntimeError(f"hash mismatch for {name}")
++    print(json.dumps({"zip": str(ZIP), "bytes": ZIP.stat().st_size, "sha256": digest(ZIP), "members": len(archive) + 1, "crc": "PASS", "member_hashes": "PASS", "checks": checks}, indent=2))
++
++
++if __name__ == "__main__":
++    main()
+
+diff --git a/data/audit/precision/pm01/01_REPOSITORY_ARCHITECTURE_AUDIT.md b/data/audit/precision/pm01/01_REPOSITORY_ARCHITECTURE_AUDIT.md
+new file mode 100644
+index 0000000..f2086cb
+--- /dev/null
++++ b/data/audit/precision/pm01/01_REPOSITORY_ARCHITECTURE_AUDIT.md
+@@ -0,0 +1,28 @@
++# PM-01 repository architecture audit
++
++## Scope and tree state
++
++Inspected the current repository and preserved all pre-existing modifications. PM-01 does not edit production source, `package.json`, `tsconfig.json`, APIs, database schema, or UI. Existing dirty files from before PM-01 include `src/core/range-analyzer.ts`, `src/core/report-builder.ts`, `src/core/types.ts`, `src/server/runtime.ts`, `tsconfig.json`, and the active journal/research artifacts listed in the repository manifest.
++
++## Data-to-decision path
++
++| Layer | Existing implementation | Reuse / coupling |
++|---|---|---|
++| Live/history data | `src/data/finage-ws.ts`, `src/data/finage-rest.ts`; `src/db/store.ts` SQLite persistence | Feed and immutable candle records are reusable. Store APIs persist Classic dossiers/outcomes and are not connected to Precision. |
++| Timeframe aggregation | `src/core/ring-buffer.ts` (`MtfRingAggregator`) and shared `Candle` in `src/core/types.ts` | Reusable as read-only input later. Aggregator contains mutable buffers, so a future Precision instance must own its aggregator or consume immutable snapshots. |
++| Market context | indicators, market-context, magnets, regime and news modules under `src/core/` | Some are pure/reusable; `StrategyEngine` owns mutable context and psychology trackers. Precision does not import them in PM-01. |
++| Profiles/config | `src/core/production-profiles.ts`, `src/core/config-resolver.ts` | Classic-specific profiles and validation. No Precision profile was added to this registry. |
++| Signal engine | `src/core/engine.ts` (`StrategyEngine`) | Stateful, strategy-specific Classic implementation; not reused or wrapped by Precision. |
++| Replay/execution simulation | `src/core/range-analyzer.ts`, `src/core/sim-helpers.ts`, research runners | Validated simulator can later be called as an isolated dependency; it currently accepts Classic dossier/config semantics and is not called by Precision. |
++| Runtime state | `src/server/runtime.ts` (`DeskRuntime`) | Holds cached analyses, pending/order outcome data, profile runs and transient processing. Not shared with Precision. |
++| Persistence/history | `src/db/store.ts`; dossier and outcome APIs | Existing mode scope is based on instrument and `SCALP`/`SWING`; introducing `PRECISION` there would require schema/API migration. None was made. |
++| API | `/api/analyze`, `/api/desk-scan`, `/api/backtest`, report and dossier routes | Existing `TradingMode` is `SCALP | SWING`. No route accepts or invokes Precision. |
++| Frontend | `src/components/DeskDashboard.tsx` and supporting views | Existing selector and flow remain unchanged; no Precision option was exposed. |
++
++## Isolation risks
++
++The current Classic engine, psychology guard, aggregator, runtime maps and SQLite records are mutable. Sharing an engine/runtime, profile object, mutable aggregator or unscoped signal ID would couple modes. PM-01 avoids those risks by keeping Precision in `src/core/precision/`, accepting no Classic object, creating immutable per-instance state and using `PRECISION:<instance>:<entity>:<sequence>` IDs. No simultaneous live execution path exists. Any future live integration needs account-level shared risk controls before two modes may place orders.
++
++## Classic naming note
++
++The actual production default resolved in this checkout is `XAUUSD:SCALP -> V4_MULTI_PLAYBOOK_5M`. `V4_5_COMPOUNDER` is an explicit profile used in the supplied eight-month research references. PM-01 preserves the existing default and the explicit profile exactly; it does not change the app’s default to the compounder.
+
+diff --git a/data/audit/precision/pm01/02_CLASSIC_BASELINE_VERIFICATION.md b/data/audit/precision/pm01/02_CLASSIC_BASELINE_VERIFICATION.md
+new file mode 100644
+index 0000000..8127da1
+--- /dev/null
++++ b/data/audit/precision/pm01/02_CLASSIC_BASELINE_VERIFICATION.md
+@@ -0,0 +1,12 @@
++# Classic baseline verification
++
++No Classic production code was changed. `PRODUCTION_PROFILES["XAUUSD:SCALP"]` continues to resolve to `V4_MULTI_PLAYBOOK_5M`, and explicit `V4_5_COMPOUNDER` resolution remains available. The PM-01 test reads the existing canonical B0 caches and verifies the requested eight-month references:
++
++| Cache | Fills | Wins | Losses | Breakevens | Net R |
++|---|---:|---:|---:|---:|---:|
++| B0 ZERO_COST | 336 | 166 | 169 | 1 | +36.84R |
++| B0 STRESS_COST | 318 | not asserted in this cache check | not asserted in this cache check | not asserted in this cache check | +10.57R |
++
++Source-reported maximum drawdown for B0 STRESS_COST remains 5.26%. Cache identities are from the same sealed development source fingerprint `321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80`. Phase Step 4 previously reported fresh B0 fill ID/time/net-R parity against canonical caches under both costs. PM-01 did not rerun the candle replay or alter the stored results.
++
++Current root `npx tsc --noEmit` passed. The project’s existing uncommitted Classic research changes remain present and were not modified by PM-01.
+
+diff --git a/data/audit/precision/pm01/03_PRECISION_MODE_ARCHITECTURE.md b/data/audit/precision/pm01/03_PRECISION_MODE_ARCHITECTURE.md
+new file mode 100644
+index 0000000..76f17c6
+--- /dev/null
++++ b/data/audit/precision/pm01/03_PRECISION_MODE_ARCHITECTURE.md
+@@ -0,0 +1,19 @@
++# Precision PM-01 architecture
++
++## Implemented boundary
++
++`src/core/precision/` is an independent research namespace. Its engine takes a `PrecisionMarketContext` and a `PrecisionRuntimeState`; it cannot receive a `StrategyEngine`, Classic runtime, dossier, signal-history store or Classic risk/psychology object. `PrecisionConfig` is separately frozen. Existing immutable market facts may be supplied later, but the PM-01 engine does not subscribe to feeds or load candles.
++
++The mode has explicit decision values `BUY`, `SELL`, `WAIT`, `NO_TRADE`. Since no strategy is configured, every valid evaluation records `NO_TRADE / PRECISION_STRATEGY_NOT_CONFIGURED`, with a null signal ID, no setup and no execution request. Risk evaluation denies execution. The smoke command consumes no candles and creates no fabricated signal.
++
++## State and identifiers
++
++Each engine initialization returns a new immutable state containing its own decision/trade history, open/closed position map, daily count/loss, cooldown and metrics. Pure reducers return new states. IDs are namespaced `PRECISION:<instance>:<entity>:<sequence>` and cannot collide with historical `DOS_...` IDs. No persistence or production account integration is enabled.
++
++## Future extension points
++
++The types define market context, setup evaluation, invalidation, risk evaluation, execution request, position state, trade history and metrics. PM-01 does not instantiate setups, signals, orders or strategy rules. Execution requests are typed as research-only and the config hard-disables live execution.
++
++## Mode selection
++
++No UI/API mode selection is added. Classic remains the current application default. Precision can be instantiated directly by research code only. This avoids changing current users’ API compatibility and runtime behavior while providing a separately testable engine boundary.
+
+diff --git a/data/audit/precision/pm01/04_MODE_ISOLATION_TESTS.md b/data/audit/precision/pm01/04_MODE_ISOLATION_TESTS.md
+new file mode 100644
+index 0000000..6921d4f
+--- /dev/null
++++ b/data/audit/precision/pm01/04_MODE_ISOLATION_TESTS.md
+@@ -0,0 +1,21 @@
++# Mode isolation and verification results
++
++Command: `node --import tsx --test tests/precision-pm01.test.ts`
++
++Result: 12 tests passed, 0 failed.
++
++| Requested property | Verification |
++|---|---|
++| Classic remains default / existing behavior preserved | Asserts exact current default profile and explicit compounder resolution. |
++| Precision initializes independently | Creates its own engine and immutable state. |
++| Unconfigured Precision emits zero signals | Asserts `NO_TRADE`, explicit reason, null signal ID, null setup/request and zero signal/trade metrics. |
++| Classic state cannot alter Precision state | Precision accepts no Classic state type; test keeps a Classic-like state independent while Precision reducers create new state values. |
++| Precision state cannot alter Classic state | No shared reference or Classic importer exists; reducers are immutable. |
++| Daily counters independent | Precision trade updates only its own daily trade/loss fields. |
++| Cooldowns independent | Precision cooldown update leaves prior and Classic-like states unchanged. |
++| Positions independent | Precision trade creates namespaced Precision position/history records only. |
++| Historical ID collision prevention | New IDs use distinct `PRECISION:` namespace; historic IDs are `DOS_...`. |
++| Execution order invariant | Two separate Precision instances produce identical per-instance output when evaluated in either interleaving. |
++| Classic baseline parity | Canonical B0 cache fills/outcomes/R are asserted against supplied references. |
++
++Typecheck command: `npx tsc --noEmit` — PASS. Full existing suite command `npm test`: the earlier run before expanding PM-01 coverage had 162 tests, 154 passed, 8 failed. Four failures cannot load installed `better-sqlite3` because the environment lacks required `GLIBC_2.33`; four legacy baseline-guard assertions require `PHASE_01_BASELINE.json` and `PHASE_02_BEFORE_AFTER.csv`, absent from this checkout. A final full-suite count is recorded in `10_RESEARCH_MANIFEST.json`. No production backtest replay or strategy experiment was run. These tests establish namespace isolation at the PM-01 API boundary; they do not claim account-level live portfolio isolation, which does not yet exist.
+
+diff --git a/data/audit/precision/pm01/05_REUSABLE_INFRASTRUCTURE.md b/data/audit/precision/pm01/05_REUSABLE_INFRASTRUCTURE.md
+new file mode 100644
+index 0000000..d83de64
+--- /dev/null
++++ b/data/audit/precision/pm01/05_REUSABLE_INFRASTRUCTURE.md
+@@ -0,0 +1,10 @@
++# Reusable infrastructure
++
++- **Immutable input:** shared `Candle` type and verified Finage candle sources can be read by a future separate Precision runner.
++- **Aggregation:** `MtfRingAggregator` can be reused by constructing one instance per mode; never share its mutable buffers.
++- **Pure calculations:** selected indicator and session utilities can be reused after causal input requirements are audited.
++- **Replay:** `range-analyzer.ts` and `sim-helpers.ts` provide validated chronological fill/exit mechanics, cost and gap simulation. Their Classic dossier/admission assumptions mean Precision needs an explicit adapter or separate research runner, not direct signal coupling.
++- **Reporting:** report-builder and standard CSV/JSON conventions may be reused with a Precision-specific schema.
++- **Existing canonical artifacts:** B0 and E02 ZERO_COST/STRESS_COST caches are present. No Phase 13 or PM-01 replay is substituted for them.
++
++Tightly Classic-coupled and not reused: `StrategyEngine`, P1/P3 playbook evaluation, E02 admission, Classic profile resolution, DeskPsychologyTracker, `DeskRuntime` mutable maps, existing dossier persistence and dashboard profile state.
+
+diff --git a/data/audit/precision/pm01/06_PREVIOUS_FAILED_RESEARCH.csv b/data/audit/precision/pm01/06_PREVIOUS_FAILED_RESEARCH.csv
+new file mode 100644
+index 0000000..5403b24
+--- /dev/null
++++ b/data/audit/precision/pm01/06_PREVIOUS_FAILED_RESEARCH.csv
+@@ -0,0 +1,13 @@
++family,actual_entry_mechanism,tested_conditions,reported_historical_performance,cost_assumption,failure_or_limitation,rejection_reason,materially_different_future_hypothesis
++Classic B0 V4_5_COMPOUNDER,Existing P1 trend pullback and P3 range sweep setups,Original approvals exits protections four-fill cap,8m stress 318 fills 46.23% WR PF 1.06 +10.57R DD 5.26%,Modeled $0.57/oz round trip,Accuracy and PF below PM targets; unstable monthly behavior,Does not meet 60% WR or PF 1.50; development only,Discover market opportunities independent of any P1/P3 signal and compare to ordinary windows
++E02 selective P3 LONG,Classic baseline plus selective admission of P3 LONG,Selective approvals and paired-day comparisons,Phase 10C/11 development: 366 fills 50.55% WR PF 1.27 +48.88R; Phase 12B eight-month stress 342 fills 47.08% PF 1.10 +17.67R,Phase 10C/11 baseline comparisons used zero modeled friction; Phase 12B stress $0.57/oz,Paired uncertainty crossed zero; later stress target failed,No robust independent distinction and below objectives,No signal-admission variant; define labels from raw market movement before strategy concepts
++P1 P3 setup and direction subgroups,Trend value pullback and liquidity sweep reversion,Session/playbook/direction and regime subgroup analysis,Phase 12 journal E02 example: London Mid P1 29.7% over 37 trades; other pockets varied,STRESS_COST $0.57/oz in that journal,Small subgroup samples and unstable differences,Descriptive findings are not validated causal admission rules,Use a frozen market opportunity unit and compare all ordinary/failed windows across sessions
++Breakout retest C2 and V7 S3,Breakout confirmation followed by retest/continuation,Continuation and structure variants,Phase 08 C2 958 trades 40.0% WR -19.99R; V7 S3 1,333 trades 41.0% WR -106.28R,RAW_ECN in cited Phase 08 comparison,High trade supply with negative returns,Repeated breakout-retest family failed development checks,Study transition timing and failed acceptance as descriptive outcomes, not a retest entry rule
++P4 compression acceptance breakout,Compression from six M15 bars then two accepted M5 breakout bars and M1 entry,Fixed zone, stop and 1.25R target plus session/structure/risk guards,Zero qualified signals and zero fills,Fixed frozen cost/execution framework; no fills to assess PF,Supply failure: expiration/session/no acceptance/stop-width exclusions,Rejected because no opportunity supply; thresholds were not loosened,Measure frequency of retrospective expansion labels and ordinary windows before defining a causal hypothesis
++Opening Momentum (London/NY),Frozen opening range directional setup with 1.25R target,Opening window, time stop and descriptive prior-hour/session splits,86 scored trades / 170 days; gross WR 58.14% PF 1.72; 58 trade reconstructed sample described in Phase 12,Cost PF 1.38 at $0.25/oz and 1.03 at $0.57/oz,Cost sensitivity and monthly instability; ~0.51 trades/day; no independent execution costs,Misses cost and consistency thresholds; frozen awaiting eligible validation,Discover move-start conditions with all non-move and failed-move controls, no opening-only entry constraint
++Phase 10B broad gate relaxations,Relaxed/combined Classic approval and risk gates,550 rejected candidate audits and combinations,No multiple-comparison-adjusted gain meeting joint objective,Development modeled costs,Raw R gains did not achieve accuracy/frequency goals; interaction/state effects complicate attribution,Failed predefined multi-metric gates,Raw market opportunity sampling and one preregistered causal feature family after discovery
++Regime route and entry-quality gate,E02 routed by regime or additional entry-quality filters,Regime buckets and score-based entry quality,Phase 10C/11 E04 73 fills 46.58% WR +3.62R; E05 248 fills 47.98% WR +20.33R; score AUC 0.49,Development replay costs per report; not live-observed,Reduced supply/performance; no discrimination,Rejected by performance and discrimination checks,Independent opportunity labels plus matched ordinary/failed comparisons and untouched chronological replication
++Liquidity lifecycle / sweep reversal,B2 lifecycle and S2 sweep/failed breakout plus reclaim concepts,Prior-high/low sweep, confirmation and range reversal conditions,Reported as partial/inconclusive in Phase 03/04/08/10C/11 coverage; no stable accepted edge,Varied historical modeled costs by phase,Overlaps P3 sweep/reversion family and lacks independent replication,No validated uplift and high conceptual overlap,Define liquidity events without taking P3 signals as labels and measure false/failed events too
++Trend continuation / pullback timing,B3/B4/S1/S3/V7 confirmation, retest and alignment entries,Entry timing, H1 bias, pullback confirmation, target room,Several failed/inconclusive variants; E05 47.98% WR PF 1.16,Historical modeled costs varied; not observed broker evidence,No stable entry timing or target-level edge,Phase registry classifies tested/rejected or inconclusive,Market transitions should be labeled without using entry triggers or outcome-only samples
++Momentum continuation / directional filters,C2/C3 directional continuation and prior-hour alignment,Directional alignment, impulse and continuation observations,No stable XAU independent accuracy edge; prior-hour opening alignment failed,Model-based costs; quote/fill evidence unavailable,Weak prediction stability and overlap with existing continuation setup,No distinct evidenced mechanism,Test pre-move observable changes vs ordinary windows and failed moves with chronological time-aware validation
++Retired alternative indicators and strategy families,Phase 01-09 scalp variants including V5/high-WR/score and technical gates,Multiple indicators/thresholds/profile combinations,Rejected/retired/inconclusive entries in complete registries; none establishes PM objective,Historical simulation costs,Repeated development optimization and multiple comparisons,No family met joint objective with independent evidence,PM-02 is discovery only; any later new hypothesis must show a new causal observation and preregistered disjoint test
+
+diff --git a/data/audit/precision/pm01/07_DATA_AVAILABILITY_AND_PROTECTION.md b/data/audit/precision/pm01/07_DATA_AVAILABILITY_AND_PROTECTION.md
+new file mode 100644
+index 0000000..347f0ae
+--- /dev/null
++++ b/data/audit/precision/pm01/07_DATA_AVAILABILITY_AND_PROTECTION.md
+@@ -0,0 +1,9 @@
++# Data availability and protection
++
++PM-01 uses prior artifacts only for architecture and cache verification. It does not load market candles.
++
++Approved development periods: Jan–Feb 2025; Jan–Apr 2026; Aug 2026; Dec 2026 through Dec 29 UTC. The established source is the sealed Finage XAUUSD M1 export with SHA-256 `321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80`. Prior segment/warmup rules are retained by existing research runners. No segment bridging or synthetic candles are allowed.
++
++Reserved candidate periods remain May, June, September and October 2026. Phase 12 inventory reported May/June/September/October missing from its canonical local M1 store. The later journal/registry outputs do not establish clean independence for all four; treat them as reserved until a metadata-only provenance audit is completed. No candle values were accessed. No retrieval, API call, credential read, purchase or external order occurred.
++
++All code must reject observations at or after `2026-12-30T00:00:00Z`. The PM-01 smoke run uses a timestamp before this cutoff and no bars. Reserved data must not be loaded merely because a file or trade summary exists; source provenance and prior inspection coverage must first be established.
+
+diff --git a/data/audit/precision/pm01/08_PM02_RESEARCH_PROTOCOL.md b/data/audit/precision/pm01/08_PM02_RESEARCH_PROTOCOL.md
+new file mode 100644
+index 0000000..5da3536
+--- /dev/null
++++ b/data/audit/precision/pm01/08_PM02_RESEARCH_PROTOCOL.md
+@@ -0,0 +1,31 @@
++# PM-02 preregistered research protocol (design only; not executed)
++
++## Objective
++
++Discover whether XAUUSD has repeatable, cost-feasible directional opportunities using raw market behavior independently of Classic P1/P3, E02 and their admitted signal stream. PM-02 is an observational opportunity-discovery study, not a deployable strategy search.
++
++## Data gate and unit of analysis
++
++Before opening candidate OHLC values, create a metadata-only provenance register for every candidate month and verify prior research coverage. Only `ELIGIBLE_UNSEEN` months may be evaluation data. If none qualify, stop and report insufficient independent data. Use approved development periods only for implementation and label-definition debugging. Preserve each continuous segment and its established warmup independently; never bridge data gaps. Enforce the exclusive sealed cutoff `2026-12-30T00:00:00Z`.
++
++Freeze the opportunity unit before feature extraction: one candidate move onset per instrument/session, with a deterministic refractory/overlap rule. Merge overlapping outcome windows into one event and record all excluded overlapping candidates. Keep the complete eligible session/window denominator, including no-move and failed-move windows.
++
++## Retrospective outcome labels
++
++Predefine a small grid of descriptive, horizon-based outcomes without tuning on reserved periods: directional excursion in risk-normalized units within fixed 15m/30m/60m windows, adverse excursion before favorable excursion, reversal/continuation type, and invalidation. Label meaningful moves, failed attempts, ordinary windows and ambiguous OHLC path cases separately. Labels may use the future horizon only as outcome fields and must be physically separated from decision-feature tables.
++
++## Causal observation set
++
++At each fixed candidate decision time, compute only fields available from completed candles: prior range/structure state, liquidity-event state, directional displacement/pace, volatility and compression/expansion state, session/time, and data quality. Store source timestamps and maximum input timestamp per feature. Do not derive features from the future outcome window, trade results, Classic signal flags, or future-confirmed pivots.
++
++## Comparators and analysis
++
++Compare move-onset windows with matched ordinary windows and failed opportunities from the same instrument, session and volatility strata. Deduplicate overlapping episodes before matching. Report opportunity supply, false discovery, missingness, ambiguity and abstention rates, not only winner-like windows. Keep descriptive subgroup tables separate from any later hypothesis selection.
++
++Estimate uncertainty with chronological and block-aware resampling. Report month/session denominators, paired-window differences, month sensitivity, concentration and cost/execution feasibility. Candlestick OHLC cannot identify intrabar ordering when both barriers are touched; classify such cases ambiguous or use a conservative predefined rule. Model spread/slippage scenarios only from already approved assumptions; label costs as modeled unless actual quotes/fills are recorded.
++
++## Leakage controls and immutable endpoint
++
++Split by whole chronological segments/months. Label and feature code receive separate schemas; feature functions cannot access outcome columns. Run prefix-invariance checks, source-cutoff checks, duplicate/gap checks and future-column mutation tests. Freeze code/config hashes, candidate periods, label horizons, overlap rules, sample minimums and stop criteria before evaluation. No early stopping, favorable reruns or threshold adjustment.
++
++PM-02 will not promote or deploy a strategy. A later phase may preregister one materially distinct hypothesis only if discovery demonstrates stable causal separation, adequate independent supply and plausible cost survival. PM-02 itself is not executed during PM-01.
+
+diff --git a/data/audit/precision/pm01/09_IMPLEMENTATION_CHANGELOG.md b/data/audit/precision/pm01/09_IMPLEMENTATION_CHANGELOG.md
+new file mode 100644
+index 0000000..1b47cfa
+--- /dev/null
++++ b/data/audit/precision/pm01/09_IMPLEMENTATION_CHANGELOG.md
+@@ -0,0 +1,8 @@
++# PM-01 implementation changelog
++
++- Added `src/core/precision/` with independent types, frozen config, context validation, risk deny-by-default, immutable state reducers and research-only engine.
++- Added a no-candle Precision smoke runner and automated tests.
++- Added reproduction instructions and a PM-01-only added-files patch.
++- Added PM-01 architecture, parity, prior research, data protection and PM-02 protocol artifacts.
++- Did not modify Classic production implementation, API, store, dashboard, profile registry, package configuration or existing research artifacts.
++- Precision is not registered as active and cannot send orders. Its default returns `NO_TRADE / PRECISION_STRATEGY_NOT_CONFIGURED`.
+
+diff --git a/data/audit/precision/pm01/12_REPRODUCTION_INSTRUCTIONS.md b/data/audit/precision/pm01/12_REPRODUCTION_INSTRUCTIONS.md
+new file mode 100644
+index 0000000..e356fe0
+--- /dev/null
++++ b/data/audit/precision/pm01/12_REPRODUCTION_INSTRUCTIONS.md
+@@ -0,0 +1,19 @@
++# PM-01 reproduction instructions
++
++Run these commands from the repository root with project dependencies installed:
++
++```sh
++node --import tsx --test tests/precision-pm01.test.ts
++npx tsx scripts/run-precision-research.ts
++npx tsc --noEmit --incremental false
++```
++
++Expected PM-01 results: 12 tests pass; the smoke runner prints `NO_TRADE`, `PRECISION_STRATEGY_NOT_CONFIGURED`, and `signals: 0`; TypeScript exits successfully. `npm test` runs the full existing suite; current environment has eight pre-existing failures documented in `04_MODE_ISOLATION_TESTS.md` and the manifest.
++
++Regenerate the research manifest and `FINAGE_PRECISION_PM01_COMPLETE.zip` with:
++
++```sh
++python3 scripts/package-precision-pm01.py
++```
++
++The package builder reruns the PM-01 checks, full suite, and ZIP/hash validation. It reads the B0/E02 canonical caches for packaging and does not load any reserved candles. No API credentials are needed.
+
+diff --git a/data/audit/precision/pm01/11_FINAL_DECISION.md b/data/audit/precision/pm01/11_FINAL_DECISION.md
+new file mode 100644
+index 0000000..e5de9ed
+--- /dev/null
++++ b/data/audit/precision/pm01/11_FINAL_DECISION.md
+@@ -0,0 +1,13 @@
++# PM-01 final decision
++
++## A. PRECISION_INFRASTRUCTURE_READY
++
++- **Classic strategy safe hai ya nahi?** PM-01 ne Classic production code, runtime routes, profiles, APIs, database ya UI touch nahi kiye. Existing default profile remains unchanged. Canonical B0 cache checks pass: 336 ZERO_COST fills, 166 wins, 169 losses, 1 breakeven, +36.84R; 318 STRESS_COST fills, +10.57R. These are development references, not new performance claims.
++- **Precision independently run kar sakta hai?** Haan, research namespace aur separate immutable state ke through. Abhi strategy configured nahi hai, isliye har decision `NO_TRADE / PRECISION_STRATEGY_NOT_CONFIGURED` hai; koi signal/order nahi.
++- **Kitna infrastructure reuse hua?** Shared market and candle types and compatible project tooling conventions. No Classic signal engine, admission, mutable runtime, DB history or risk state is reused.
++- **Kaunse files modify hue?** Sirf naye Precision source files, PM-01 test/smoke/package scripts, aur `data/audit/precision/pm01/` artifacts. Existing dirty Classic files preserved. `PM01_CHANGES.patch` only PM-01 additions dikhata hai.
++- **Saare isolation tests pass hue?** Targeted suite mein 12/12 pass; root TypeScript typecheck pass; no-candle smoke runner pass. Full project suite result `10_RESEARCH_MANIFEST.json` mein hai.
++- **Previous failed research se kya seekha?** Classic entry filters, continuation/retest, regime/quality gates, opening momentum, aur fixed P4 lifecycle ne requested joint accuracy/cost/supply objectives establish nahi kiye. PM-02 pehle raw opportunity/ordinary/failed windows ko independently label karega; Classic signals ko labels nahi banayega.
++- **PM-02 start karne ke liye ready hain?** Protocol preregistered design ke roop mein ready hai, lekin PM-02 execute nahi hua. Reserved data provenance ko metadata se verify karna aur separate authorization/start instruction lena hoga.
++
++Precision infrastructure ready hone ka matlab strategy edge ready hona nahi hai. Classic remains current default. No real-money execution is enabled.

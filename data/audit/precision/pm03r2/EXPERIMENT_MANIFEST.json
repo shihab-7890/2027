@@ -1,0 +1,33 @@
+{
+  "phase": "PM-03R2",
+  "status": "HELD_BEFORE_OUTCOME_ACCESS",
+  "label": "DEVELOPMENT_ONLY_NOT_INDEPENDENTLY_VALIDATED",
+  "basePolicyFingerprint": "afcf7afff4ce415e322fd2a9bd93099c5f7ef141103afa956e73a9e5a0f511b7",
+  "scopedAmendmentFingerprint": "9f6544d2659a49af55c93c0c2a0740e537b4a64250b272f4eb10cf92d04f2be6",
+  "cutoffExclusive": "2026-12-30T00:00:00Z",
+  "providerRequests": 0,
+  "dataSegmentsAcquired": 0,
+  "marketValuesRead": false,
+  "experiments": [],
+  "plannedCostEvaluations": 27,
+  "executedCostEvaluations": 0,
+  "sensitivityConfigurationMaximum": 18,
+  "executedSensitivityConfigurations": 0,
+  "candidateSelected": false,
+  "reservedDataAccessedDuringPm03r2": false,
+  "noAdditionalChargesIncurred": true,
+  "integrityIncident": {
+    "priorPm03rIncidentPreserved": true,
+    "independentDisposition": "PENDING",
+    "researchResumed": false
+  },
+  "reproductionCommands": [
+    "node --import tsx --test tests/precision-pm03r2-acquisition.test.ts",
+    "node --import tsx --test tests/precision-pm03-loader.test.ts",
+    "node --import tsx --test tests/precision-pm02a-protection.test.ts",
+    "node --import tsx --test tests/precision-pm01.test.ts",
+    "npx tsc --noEmit --incremental false",
+    "npx tsx scripts/run-precision-research.ts",
+    "npx tsx scripts/run-precision-pm03r2-preflight.ts"
+  ]
+}

@@ -1,0 +1,38 @@
+{
+  "version": "PM03R2-SCOPED-FINAGE-1",
+  "parentPolicyVersion": "PM02A-1",
+  "parentPolicyFingerprint": "afcf7afff4ce415e322fd2a9bd93099c5f7ef141103afa956e73a9a5f0d511b7",
+  "provider": "FINAGE",
+  "instrument": "XAUUSD",
+  "resolution": "M1",
+  "purpose": "DEVELOPMENT_ONLY_NOT_INDEPENDENTLY_VALIDATED",
+  "cutoffExclusive": "2026-12-30T00:00:00Z",
+  "permittedSegments": [
+    {"segmentId": "2025-01", "startInclusive": "2025-01-01T00:00:00Z", "endExclusive": "2025-02-01T00:00:00Z"},
+    {"segmentId": "2025-02", "startInclusive": "2025-02-01T00:00:00Z", "endExclusive": "2025-03-01T00:00:00Z"},
+    {"segmentId": "2026-01", "startInclusive": "2026-01-01T00:00:00Z", "endExclusive": "2026-02-01T00:00:00Z"},
+    {"segmentId": "2026-02", "startInclusive": "2026-02-01T00:00:00Z", "endExclusive": "2026-03-01T00:00:00Z"},
+    {"segmentId": "2026-03", "startInclusive": "2026-03-01T00:00:00Z", "endExclusive": "2026-04-01T00:00:00Z"},
+    {"segmentId": "2026-04", "startInclusive": "2026-04-01T00:00:00Z", "endExclusive": "2026-05-01T00:00:00Z"},
+    {"segmentId": "2026-08", "startInclusive": "2026-08-01T00:00:00Z", "endExclusive": "2026-09-01T00:00:00Z"},
+    {"segmentId": "2026-12", "startInclusive": "2026-12-01T00:00:00Z", "endExclusive": "2026-12-30T00:00:00Z"}
+  ],
+  "maximumAdditionalChargeUsd": 0,
+  "maximumApiRequests": 60,
+  "maxRequestDays": 5,
+  "maxRetries": 3,
+  "storageRoot": "data/precision/development/xauusd/",
+  "acquisitionImplementation": "src/data/finage-rest.ts via scoped PM-03R2 authorization wrapper",
+  "ownerApprovalReference": "PM-03R2 owner instruction in the current conversation",
+  "activationStatus": "PENDING_INDEPENDENT_REVIEW",
+  "active": false,
+  "reviewer": {
+    "status": "PENDING",
+    "reviewerRole": null,
+    "reviewerId": null,
+    "reviewedAt": null,
+    "decisionSha256": null
+  },
+  "accountPreflightStatus": "NOT_VERIFIED",
+  "integritySha256": "9f6544d2659a49af55c93c0c2a0740e537b4a64250b272f4eb10cf92d04f2be6"
+}

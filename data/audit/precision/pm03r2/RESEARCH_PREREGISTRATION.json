@@ -1,0 +1,31 @@
+{
+  "phase": "PM-03R2",
+  "status": "HELD_BEFORE_DATA_ACQUISITION_AND_OUTCOME_ACCESS",
+  "purpose": "DEVELOPMENT_ONLY_NOT_INDEPENDENTLY_VALIDATED",
+  "instrument": "XAUUSD",
+  "resolution": "M1",
+  "cutoffExclusive": "2026-12-30T00:00:00Z",
+  "approvedSegments": [
+    ["2025-01-01T00:00:00Z", "2025-02-01T00:00:00Z"],
+    ["2025-02-01T00:00:00Z", "2025-03-01T00:00:00Z"],
+    ["2026-01-01T00:00:00Z", "2026-02-01T00:00:00Z"],
+    ["2026-02-01T00:00:00Z", "2026-03-01T00:00:00Z"],
+    ["2026-03-01T00:00:00Z", "2026-04-01T00:00:00Z"],
+    ["2026-04-01T00:00:00Z", "2026-05-01T00:00:00Z"],
+    ["2026-08-01T00:00:00Z", "2026-09-01T00:00:00Z"],
+    ["2026-12-01T00:00:00Z", "2026-12-30T00:00:00Z"]
+  ],
+  "excludedPeriods": ["2026-05", "2026-06", "2026-07", "2026-09", "2026-10", "2026-11", "2026-12-30 onward"],
+  "primaryMatrix": {
+    "entries": ["P01_MOMENTUM_PULLBACK", "P02_LIQUIDITY_SWEEP_RECLAIM", "P03_SESSION_BREAKOUT_CONTINUATION"],
+    "exits": ["E01_FIXED_2R", "E02_HALF_BOOK_BREAKEVEN", "E03_FIXED_1R"],
+    "costs": ["ZERO_COST_DIAGNOSTIC", "BASE_COST", "STRESS_COST"],
+    "plannedCostEvaluations": 27,
+    "sensitivityConfigurationMaximum": 18,
+    "executedConfigurations": 0
+  },
+  "strategyDefinitionsFrozen": false,
+  "costAssumptionsFrozen": false,
+  "chronologicalSplits": [],
+  "reasonHeld": "A clean independent research context, reviewed incident disposition, verified account preflight, recovered dataset, and passing data readiness gate are prerequisites. The current assistant context contains prior broad-search output. No PM-03 outcome results exist."
+}

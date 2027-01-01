@@ -1,0 +1,1 @@
+position_id,opportunity_cluster,candidate_id,entry_family,exit_model,cost_scenario,entry_timestamp,exit_timestamp,direction,entry_price,initial_stop,initial_risk_usd_per_oz,tp1_status,tp2_status,gross_r,total_cost_r,net_r,exit_reason,session,data_segment,ambiguity_flags

@@ -1,0 +1,142 @@
+{
+  "phase": "13",
+  "verdict": "D. INSUFFICIENT_INDEPENDENT_DATA",
+  "status": "BLOCKED_BEFORE_VALIDATION",
+  "created_utc": "2027-01-01T10:00:14Z",
+  "git_commit": "cd9041cf3e0402b1622c708939b69d6994151ab4",
+  "working_tree_dirty": true,
+  "git_status_porcelain": [
+    "M src/core/range-analyzer.ts",
+    " M src/core/report-builder.ts",
+    " M src/core/types.ts",
+    " M src/server/runtime.ts",
+    " M tsconfig.json",
+    "?? FINAGE_PHASE12B_LOSS_RECOVERY.zip",
+    "?? FINAGE_PHASE13_INDEPENDENT_VALIDATION.zip",
+    "?? data/audit/12m-journal/",
+    "?? data/audit/auto-loop/",
+    "?? data/audit/phase12b/",
+    "?? data/audit/phase13/",
+    "?? scripts/auto-loop-eval.ts",
+    "?? scripts/build-12m-journal.ts",
+    "?? scripts/build-phase13-blocked-package.py",
+    "?? scripts/phase-step4-replay.ts",
+    "?? scripts/phase12b_audit.py",
+    "?? scripts/run-step4-ablations.ts",
+    "?? scripts/write-phase-step4-report.ts",
+    "?? src/core/research-strategies.ts",
+    "?? tests/phase12b_audit_test.py"
+  ],
+  "protocol_sha256": "9346211a207d26ef0d8ce8013ba0d26c7c61a42ae6dad9233a063e740aa463fd",
+  "source_data_sha256": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+  "expected_source_data_sha256": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+  "prior_phase12b_manifest_sha256": "8951d7636ab7f8115888188be6bd7231efebec9f81949e6b41aa5bba1c1a9b86",
+  "baseline_parity_artifact_sha256": "52af9511333392fe94075d59cfad02dba9f2ff492fe5b25cbd86a822475891db",
+  "validation_months": {
+    "2026-05": "DATA_UNAVAILABLE",
+    "2026-06": "DATA_UNAVAILABLE",
+    "2026-09": "INDEPENDENCE_UNVERIFIED",
+    "2026-10": "INDEPENDENCE_UNVERIFIED"
+  },
+  "eligible_unseen_months": [],
+  "validation_performance_computed": false,
+  "source_fingerprints": [
+    {
+      "path": "src/core/range-analyzer.ts",
+      "exists": true,
+      "sha256": "2f4dd1e8783e586f3aabb8817b2cb4c1fe37ff9854577e47c6036c8ad42574f9",
+      "bytes": 59644
+    },
+    {
+      "path": "src/core/research-strategies.ts",
+      "exists": true,
+      "sha256": "a6d23c24fe6f6e456f37180c5a9ca422677945db144e0f794e2d1a59d4db3348",
+      "bytes": 38673
+    },
+    {
+      "path": "src/core/sim-helpers.ts",
+      "exists": true,
+      "sha256": "8913be50e45f64b254bcc2bc4bc9c0fd9dc5929eb16a93a62c45082d9a3ef2db",
+      "bytes": 29008
+    },
+    {
+      "path": "src/core/production-profiles.ts",
+      "exists": true,
+      "sha256": "b1503e722ef63ae46e32c89898fdebdd6425115d05bdeef3ae5acde14755d29e",
+      "bytes": 31957
+    },
+    {
+      "path": "scripts/phase-step4-replay.ts",
+      "exists": true,
+      "sha256": "e2a61fccb8b01a3a0f3e32726acd6481e4cdbee6e5dcd068e7c7712b7802c936",
+      "bytes": 10276
+    },
+    {
+      "path": "scripts/auto-loop-eval.ts",
+      "exists": true,
+      "sha256": "a7efef4cbe32e4a2af4be4837f8398aa618f0a901a1e70124d2a48dbc2e324f1",
+      "bytes": 26964
+    },
+    {
+      "path": "data/audit/phase12b/01_BASELINE_PARITY.md",
+      "exists": true,
+      "sha256": "52af9511333392fe94075d59cfad02dba9f2ff492fe5b25cbd86a822475891db",
+      "bytes": 510
+    },
+    {
+      "path": "data/audit/phase12b/19_RESEARCH_MANIFEST.json",
+      "exists": true,
+      "sha256": "8951d7636ab7f8115888188be6bd7231efebec9f81949e6b41aa5bba1c1a9b86",
+      "bytes": 3541
+    },
+    {
+      "path": "data/audit/phase12_5/01_SYSTEM_FREEZE_MANIFEST.json",
+      "exists": true,
+      "sha256": "a911e6404e755a65da596f449427ce8020deb3289b8a0a8052b7afd2f8d615b2",
+      "bytes": 6675
+    },
+    {
+      "path": "data/audit/phase10c-11/source-data/02_RAW_1M_CANDLES.csv",
+      "exists": true,
+      "sha256": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+      "bytes": 33017885
+    },
+    {
+      "path": "data/audit/auto-loop/cache/canonical_B0_ZERO_COST.json",
+      "exists": true,
+      "sha256": "bd0f5613fcd8b8ef9d98b5de9a4875669bd21647f1ccf753164528ec2e9b5c08",
+      "bytes": 417263
+    },
+    {
+      "path": "data/audit/auto-loop/cache/canonical_B0_STRESS_COST.json",
+      "exists": true,
+      "sha256": "f01eeb49465ef240fdb090c97f696785f3c1f77eeb8ee2a0a8ddd2f87171ee30",
+      "bytes": 402886
+    },
+    {
+      "path": "data/audit/auto-loop/cache/canonical_E02_ZERO_COST.json",
+      "exists": true,
+      "sha256": "2b0e7879e1ec14bf56964bc33d263bb2e4f2e91e2207b1932524267bf4df01d0",
+      "bytes": 459383
+    },
+    {
+      "path": "data/audit/auto-loop/cache/canonical_E02_STRESS_COST.json",
+      "exists": true,
+      "sha256": "51275cbd42a4d293bb6eeff33434533daa265e68f65ba17d9695c51909a70d62",
+      "bytes": 439175
+    },
+    {
+      "path": "data/audit/auto-loop/cache/canonical_E02_RAW_ECN.json",
+      "exists": true,
+      "sha256": "bd48848d565a139a91f8bcd9fc490a2ed169cb8a7e1eba5b5eb1586e2d4ca0c2",
+      "bytes": 452864
+    },
+    {
+      "path": "data/audit/auto-loop/cache/canonical_B0_RAW_ECN.json",
+      "exists": true,
+      "sha256": "09bd9ba618b3fe5226419ca3634b13a1e018493293c5652d1d97b6e87f565538",
+      "bytes": 412638
+    }
+  ],
+  "note": "Development references are included only to avoid losing baseline-cache provenance; no validation run occurred. No standalone E02_NO_LMP1 trade cache was present in the checkout; it was not regenerated because independent-data failure makes a repeat historical replay unnecessary."
+}

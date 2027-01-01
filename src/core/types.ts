@@ -109,6 +109,8 @@ export type DeskStatus = HumanDecision | "OVERLAP_INFO";
 export type VisibilityReason =
   | "VISIBLE_EXECUTABLE"
   | "OVERLAP_INFO"
+  | "SUPPRESSED_OPEN_POSITION"
+  | "SUPPRESSED_RISK_LOCK"
   | "PENDING_HUMAN_REVIEW"
   | "HIDDEN_SAME_ZONE_REPEAT"
   | "HIDDEN_LOW_QUALITY_BURST"
@@ -731,6 +733,13 @@ export interface StrategyExperimentConfig {
   nyLateMode?: "ALL" | "A_PLUS_P1_SWEEP_ONLY" | "HARD_CUTOFF_16";
   entryCutoffUtcMinute?: number;
   burstFilterEnabled?: boolean;
+  /**
+   * When true, signals arriving while a position/pending order is open or while daily risk/fill-cap
+   * locks are active are NOT emitted into the actionable `signals` feed; they are logged separately
+   * in `suppressedSignals` with `SUPPRESSED_OPEN_POSITION` or `SUPPRESSED_RISK_LOCK`.
+   * Default undefined/false preserves frozen B0 replay parity.
+   */
+  suppressOverlappingSignals?: boolean;
   maxVisiblePerHour?: number;
   burstWindowMinutes?: number;
   sameZoneAtrMult?: number;

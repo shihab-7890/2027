@@ -98,6 +98,8 @@ export interface RangeAnalysisParams {
    * mutate cooldowns, daily trade caps, consecutive losses, or overlap state.
    */
   autoApprovePolicy?: AutoApprovePolicy;
+  /** Research-only causal admission decision. Called at the dossier decision close (undefined for B0). */
+  researchAdmission?: (dossier: TradeDossier, decisionTimeMs: number, baselineAdmitted: boolean) => boolean;
   /**
    * Optional causal manual approvals mapping dossierId -> approval timestamp (ms UTC).
    * Orders are only eligible to fill at bars >= approvalTimeMs (never retroactively).
@@ -118,6 +120,8 @@ export interface StreamedRangeAnalysisParams
 export interface RangeAnalysisResult {
   snapshot: EngineSnapshot;
   signals: TradeDossier[];
+  /** Populated only when strategyOverrides.suppressOverlappingSignals === true. */
+  suppressedSignals?: TradeDossier[];
   candidates: CandidateAuditRecord[];
   signalPhysics: SignalPhysicsAudit[];
   dataQuality: DataQualityAudit;
@@ -725,6 +729,8 @@ function runRangeAnalysisCore(
 
   const collector = new FullWindowChartCollector(params.analysisStartMs, params.analysisEndMs);
   const signals: TradeDossier[] = [];
+  const suppressedSignals: TradeDossier[] = [];
+  const suppressOverlap = Boolean(params.strategyOverrides?.suppressOverlappingSignals);
   const physicsById = new Map<string, SignalPhysicsAudit>();
   const burstFilter = new BurstVisibilityFilter(params.strategyOverrides);
   const suppressedOrOverlapAudit = new Map<string, { dossier: TradeDossier; triggerAtr: number }>();
@@ -1232,10 +1238,6 @@ function runRangeAnalysisCore(
     }
 
     if (dossier && dossier.triggerCandleTime >= params.analysisStartMs) {
-      signals.push(dossier);
-      if (dossier.direction === "LONG") longSignals += 1;
-      else shortSignals += 1;
-
       const effectiveTriggerTf =
         isHighWr15m || isV4 || isV41 || isV5
           ? dossier.triggerTimeframe
@@ -1247,6 +1249,59 @@ function runRangeAnalysisCore(
         ? dossier.limitExpiryMinutes ?? profile.entryExpiryMinutes
         : profile.entryExpiryMinutes;
       const expiresAt = bar.time + expiryMinutes * 60_000;
+
+      // When suppressOverlappingSignals is ON, route signals blocked by an active position/pending order
+      // or active daily risk/fill-cap lock into suppressedSignals instead of actionable signals.
+      if (suppressOverlap) {
+        const mutexActive = Boolean(activePos || pendingOrder);
+        const cooldownActive = !mutexActive && lastTradeExitTime !== null &&
+          postCloseCooldownMs > 0 && bar.time - lastTradeExitTime < postCloseCooldownMs;
+        const snapMental = engine.getSnapshot().psychology?.mentalState;
+        const snapTradesToday = engine.getSnapshot().psychology?.tradesToday ?? 0;
+        const maxDaily = params.strategyOverrides?.maxDailyTrades ?? 4;
+        const riskLocked = cooldownActive ||
+          snapMental === "DAILY_DD_LOCKED" ||
+          snapMental === "TILT_LOCKED" ||
+          snapMental === "FRIDAY_CUTOFF" ||
+          snapMental === "PROFIT_PROTECTED" ||
+          snapMental === "POST_LOSS_COOLDOWN" ||
+          snapMental === "POST_WIN_COOLDOWN" ||
+          snapTradesToday >= maxDaily;
+
+        if (mutexActive || riskLocked) {
+          const reason = mutexActive ? "SUPPRESSED_OPEN_POSITION" : "SUPPRESSED_RISK_LOCK";
+          overlapSkippedSignals += 1;
+          dossier.deskStatus = "OVERLAP_INFO";
+          dossier.decision = "PENDING";
+          dossier.visibleOnChart = false;
+          dossier.alertSuppressed = true;
+          dossier.visibilityReason = reason;
+          suppressedSignals.push(dossier);
+          suppressedOrOverlapAudit.set(dossier.id, { dossier, triggerAtr });
+          physicsById.set(dossier.id, {
+            dossierId: dossier.id,
+            simStatus: "SKIPPED_WHILE_BUSY",
+            fillTime: null,
+            exitTime: null,
+            fillPrice: null,
+            exitPrice: null,
+            mfeR: 0,
+            maeR: 0,
+            barsHeld: 0,
+            netR: null,
+            overlapSkipped: true,
+            skipReason: "SKIPPED_WHILE_BUSY",
+            note: mutexActive
+              ? "[SUPPRESSED_OPEN_POSITION] Position or pending order already active"
+              : `[SUPPRESSED_RISK_LOCK] Active lock (${cooldownActive ? "COOLDOWN" : snapMental ?? "DAILY_CAP"}, tradesToday=${snapTradesToday})`,
+          });
+          continue;
+        }
+      }
+
+      signals.push(dossier);
+      if (dossier.direction === "LONG") longSignals += 1;
+      else shortSignals += 1;
 
       // Causal policy admission gate (prevents unapproved PENDING/VETO signals from contaminating state)
       if (effectivePolicy) {
@@ -1274,7 +1329,10 @@ function runRangeAnalysisCore(
           continue;
         }
 
-        const autoAdmitted = isDossierAdmittedByPolicy(dossier, effectivePolicy);
+        const baselineAdmitted = isDossierAdmittedByPolicy(dossier, effectivePolicy);
+        const autoAdmitted = params.researchAdmission
+          ? params.researchAdmission(dossier, decisionTimeMs, baselineAdmitted)
+          : baselineAdmitted;
         if (!autoAdmitted) {
           if (manualApprovalTs !== undefined && Number.isFinite(manualApprovalTs)) {
             const causalApprovalMs = Math.max(decisionTimeMs, manualApprovalTs);
@@ -1291,6 +1349,17 @@ function runRangeAnalysisCore(
           pendingReviewSignals += 1;
           dossier.deskStatus = "PENDING";
           dossier.decision = "PENDING";
+          if (suppressOverlap) {
+            // Also keep unapproved pending spam out of actionable feed when flag is ON
+            dossier.visibleOnChart = false;
+            dossier.alertSuppressed = true;
+            dossier.visibilityReason = "PENDING_HUMAN_REVIEW";
+            const idxPop = signals.indexOf(dossier);
+            if (idxPop >= 0) signals.splice(idxPop, 1);
+            if (dossier.direction === "LONG") longSignals = Math.max(0, longSignals - 1);
+            else shortSignals = Math.max(0, shortSignals - 1);
+            suppressedSignals.push(dossier);
+          }
           suppressedOrOverlapAudit.set(dossier.id, { dossier, triggerAtr });
           physicsById.set(dossier.id, {
             dossierId: dossier.id,
@@ -1542,6 +1611,7 @@ function runRangeAnalysisCore(
   return {
     snapshot: engine.getSnapshot(),
     signals,
+    ...(suppressOverlap ? { suppressedSignals } : {}),
     candidates,
     signalPhysics,
     dataQuality,

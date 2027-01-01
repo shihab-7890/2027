@@ -1,0 +1,208 @@
+{
+  "phase": "PM-02A",
+  "verdict": "D. CONTAMINATION_OR_PROTECTION_FAILURE",
+  "created_utc": "2027-01-01T10:45:59Z",
+  "git_commit": "cd9041cf3e0402b1622c708939b69d6994151ab4",
+  "branches": [
+    "feat/journal-verified-fixes cd9041cf3e0402b1622c708939b69d6994151ab4",
+    "main cd9041cf3e0402b1622c708939b69d6994151ab4",
+    "research/auto-quant-loop cd9041cf3e0402b1622c708939b69d6994151ab4",
+    "origin cd9041cf3e0402b1622c708939b69d6994151ab4",
+    "origin/main cd9041cf3e0402b1622c708939b69d6994151ab4"
+  ],
+  "tags": [],
+  "working_tree_status_sha256": "c1ad8c6bf850da9e33b5be7712ad402447884df5fb08769158e773c549c70980",
+  "cutoff_exclusive": "2026-12-30T00:00:00Z",
+  "reserved_ohlc_values_accessed": false,
+  "reserved_outcome_output_exposed": true,
+  "audit_incident": "Broad search output included reserved performance rows; no numeric values are copied into this package. Stop rule triggered.",
+  "audit_incident_command": "rg -n -C 2 '2026-05|2026-06|2026-09|2026-10|2026-05-01|2026-08-31|Jan.*Aug|May.*Aug|Sep.*Oct' ... data/audit/phase3-holdout-results.json docs/PHASE3_BLIND_HOLDOUT_REPORT.md",
+  "audit_incident_exact_timestamp": "not separately captured; occurred during this PM-02A audit before 2027-01-01T10:41:36Z UTC",
+  "market_data_retrieval": false,
+  "strategy_research_executed": false,
+  "classic_production_modified": false,
+  "candidate_classifications": {
+    "2026-05": "CONTAMINATED",
+    "2026-06": "CONTAMINATED",
+    "2026-09": "CONTAMINATED",
+    "2026-10": "CONTAMINATED"
+  },
+  "eligible_month_count": 0,
+  "contaminated_month_count": 4,
+  "unknown_primary_count": 0,
+  "unavailable_primary_count": 0,
+  "current_local_m1_secondary_unavailable_count": 4,
+  "pm01_verification": {
+    "zip_sha256": "77f7a64ccb8eac93e095f78b93ec8b138eac4f976a70bc3af621ba7ee59663f9",
+    "checksum_entries": 40,
+    "working_tree_matches": 40,
+    "crc": "PASS"
+  },
+  "tests": {
+    "pm02a_protection": {
+      "exit": 0,
+      "passed": 17,
+      "failed": 0
+    },
+    "pm01": {
+      "exit": 0,
+      "passed": 12,
+      "failed": 0
+    },
+    "typecheck": {
+      "exit": 0
+    },
+    "smoke": {
+      "exit": 0,
+      "stdout": "{\"mode\":\"PRECISION\",\"action\":\"NO_TRADE\",\"reason\":\"PRECISION_STRATEGY_NOT_CONFIGURED\",\"signals\":0}"
+    }
+  },
+  "prior_full_suite_failure_investigation": {
+    "sqlite_glibc_failures": 4,
+    "missing_legacy_baseline_artifact_failures": 4,
+    "focused_reproduction_exit_codes": [
+      1,
+      1,
+      1,
+      1
+    ],
+    "commands": [
+      "node --import tsx --test --test-name-pattern='Streaming vs array byte-for-byte parity' tests/phase1-accuracy-heap.test.ts",
+      "node --import tsx --test --test-name-pattern='stamps causal decidedAt|computes MTD summary' tests/phase2-engineering-repair.test.ts",
+      "node --import tsx --test --test-name-pattern='Pre-exit lock blocks post-exit hindsight edits' tests/phase4-reconciliation.test.ts",
+      "node --import tsx --test tests/phase2b-baseline-guard.test.ts"
+    ],
+    "evidence": "02_PM01_INTEGRITY_VERIFICATION.md"
+  },
+  "authorization_policy_sha256": "afcf7afff4ce415e322fd2a9bd93099c5f7ef141103afa956e73a9a5f0d511b7",
+  "source_fingerprints": [
+    {
+      "path": "src/core/precision/authorization.ts",
+      "sha256": "1eabc093c32cd3a06bcaf27a4b354d62b65984151358624b6cca6c4ac3cef297",
+      "bytes": 7111
+    },
+    {
+      "path": "tests/precision-pm02a-protection.test.ts",
+      "sha256": "feba68aa6865beced3eb7005e207c0f4889735d09ba3e7489585ba6145145a71",
+      "bytes": 8162
+    },
+    {
+      "path": "src/core/precision/engine.ts",
+      "sha256": "58f84c721baad4a25c6e3c9ec7434d8ee09afaee641b3ed259b4c0b2c91cd377",
+      "bytes": 1630
+    },
+    {
+      "path": "src/core/precision/state.ts",
+      "sha256": "5f85c250371b3612df87bb4914c19adf8181d91d3f327f3d00a9300a9e577ce3",
+      "bytes": 4163
+    },
+    {
+      "path": "src/core/precision/types.ts",
+      "sha256": "b02dd165e5d801553ac4ce8d02d15cb0c74cc794a1bd19d2041171db17c9194b",
+      "bytes": 2653
+    },
+    {
+      "path": "tests/precision-pm01.test.ts",
+      "sha256": "ff3e1e903cc8ab8e7f82920d05ab60f530221826f1a7d5fba3f14595b3562311",
+      "bytes": 7802
+    },
+    {
+      "path": "scripts/run-precision-research.ts",
+      "sha256": "54f1928d3e896d9a3fb4c7f0781d30c204f01032c0d19cf267d66a073ba69936",
+      "bytes": 689
+    },
+    {
+      "path": "scripts/package-precision-pm02a.py",
+      "sha256": "fb1bdffc9938f8a6aa37c78135e999c65d9fc07058b6bfe689c08d68a822d2aa",
+      "bytes": 14541
+    },
+    {
+      "path": "data/audit/precision/pm01/10_RESEARCH_MANIFEST.json",
+      "sha256": "4a5b51110924666d62a2d7e4c8f1149b909d0d1b1ec951f9f5e69506612fd418",
+      "bytes": 5808
+    },
+    {
+      "path": "data/audit/precision/pm01/PM01_CHANGES.patch",
+      "sha256": "cbc74888cbfb24c3292ff6ab859d694b1592c99cddb3e89d687a075592e42daa",
+      "bytes": 61219
+    },
+    {
+      "path": "data/audit/phase3-holdout-results.json",
+      "sha256": "2a07adc4350ab86eb7be10a75e75566f606fa5629a526e70af43a16867fe3313",
+      "bytes": 68398
+    },
+    {
+      "path": "docs/PHASE3_BLIND_HOLDOUT_REPORT.md",
+      "sha256": "523173149cfa3f5d54df380629d612ebaf79ce70d7abc46b668acd8523248411",
+      "bytes": 12749
+    },
+    {
+      "path": "src/cli/ablate-phase1.ts",
+      "sha256": "c5b48b716b7760ff07d5e3393b925baa5f85c88620d1bc04d38d88d4df357a55",
+      "bytes": 34715
+    },
+    {
+      "path": "src/cli/ablate-phase2.ts",
+      "sha256": "3bacca7d214ae46db369d45f6c17aa86b97f14a81e64f8b07ae001f0dcbc74bc",
+      "bytes": 50542
+    },
+    {
+      "path": "src/cli/ablate-phase3.ts",
+      "sha256": "aa6b9654e2be13ea1d659eed66771cfa225557a57e10cae63d6711ea692206ac",
+      "bytes": 41021
+    },
+    {
+      "path": "data/audit/phase10b/19_RESEARCH_MANIFEST.json",
+      "sha256": "cb4714f15f3325d527fea54abcbc1d33f0b9e31f55e2e89b8d72f9ae8e42e715",
+      "bytes": 3756
+    },
+    {
+      "path": "data/audit/phase10c-11/21_RESEARCH_MANIFEST.json",
+      "sha256": "b662aab617ba4d8aadbcfbd77b4db15eb8c8472f6e516ffe863ab8cad7d431c9",
+      "bytes": 29322
+    },
+    {
+      "path": "data/audit/phase12/17_RESEARCH_MANIFEST.json",
+      "sha256": "26b95d0f799c0d5edc7459d9ef595b325eff135990e747afc25d49f90b4a271d",
+      "bytes": 5386
+    },
+    {
+      "path": "data/audit/phase12_5/01_SYSTEM_FREEZE_MANIFEST.json",
+      "sha256": "a911e6404e755a65da596f449427ce8020deb3289b8a0a8052b7afd2f8d615b2",
+      "bytes": 6675
+    },
+    {
+      "path": "data/audit/phase12_6/12_RESEARCH_MANIFEST.json",
+      "sha256": "5827c7f524e8c50152754c5f309b2d15c44c21749256a9ddfe11e3ccb726f837",
+      "bytes": 9379
+    },
+    {
+      "path": "data/audit/phase12b/19_RESEARCH_MANIFEST.json",
+      "sha256": "8951d7636ab7f8115888188be6bd7231efebec9f81949e6b41aa5bba1c1a9b86",
+      "bytes": 3541
+    },
+    {
+      "path": "data/audit/phase13/18_RESEARCH_MANIFEST.json",
+      "sha256": "2b667a1db893c867e4ae07750aca10d946e01e06373c57b24242ab8acfcfce2c",
+      "bytes": 5316
+    },
+    {
+      "path": "data/audit/12m-journal/12m_journal_summary.md",
+      "sha256": "b43a6c7cb2f571cb054fd445772b53428316348c1db87b19db977dc0c62001db",
+      "bytes": 5978
+    },
+    {
+      "path": "data/audit/phase10c-11/source-data/02_RAW_1M_CANDLES.csv",
+      "sha256": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+      "bytes": 33017885
+    }
+  ],
+  "pm02a_only_patch_sha256": "d623666ffaff35d0dc0e5d878d5f60794101289e377a1c3a38fa4e79537b36b4",
+  "limitations": [
+    "No complete historical acquisition ledger",
+    "No historical raw candidate M1 source currently available",
+    "Git remote was not fetched",
+    "Manual chart inspection logs absent",
+    "Authorization helper must be wired at every future loader"
+  ]
+}

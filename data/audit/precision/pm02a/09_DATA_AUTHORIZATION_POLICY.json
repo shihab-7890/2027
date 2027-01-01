@@ -1,0 +1,58 @@
+{
+  "version": "PM02A-1",
+  "createdUtc": "2027-01-01T00:00:00Z",
+  "cutoffExclusive": "2026-12-30T00:00:00Z",
+  "approvedDevelopmentMonths": [
+    "2025-01",
+    "2025-02",
+    "2026-01",
+    "2026-02",
+    "2026-03",
+    "2026-04",
+    "2026-08",
+    "2026-12"
+  ],
+  "approvedDevelopmentRanges": [
+    {
+      "startInclusive": "2025-01-01T00:00:00Z",
+      "endExclusive": "2025-03-01T00:00:00Z"
+    },
+    {
+      "startInclusive": "2026-01-01T00:00:00Z",
+      "endExclusive": "2026-05-01T00:00:00Z"
+    },
+    {
+      "startInclusive": "2026-08-01T00:00:00Z",
+      "endExclusive": "2026-09-01T00:00:00Z"
+    },
+    {
+      "startInclusive": "2026-12-01T00:00:00Z",
+      "endExclusive": "2026-12-30T00:00:00Z"
+    }
+  ],
+  "reservedCandidates": {
+    "2026-05": {
+      "classification": "CONTAMINATED",
+      "secondaryAvailability": "UNAVAILABLE_CURRENT_LOCAL_M1",
+      "evidenceStatus": "Phase 3 fetched and evaluated the May-August 2026 holdout; this month was exposed to strategy research."
+    },
+    "2026-06": {
+      "classification": "CONTAMINATED",
+      "secondaryAvailability": "UNAVAILABLE_CURRENT_LOCAL_M1",
+      "evidenceStatus": "Phase 3 fetched and evaluated the May-August 2026 holdout; this month was exposed to strategy research."
+    },
+    "2026-09": {
+      "classification": "CONTAMINATED",
+      "secondaryAvailability": "UNAVAILABLE_CURRENT_LOCAL_M1",
+      "evidenceStatus": "Phase 1-3 manifests and development tables identify September 2026 as a development month."
+    },
+    "2026-10": {
+      "classification": "CONTAMINATED",
+      "secondaryAvailability": "UNAVAILABLE_CURRENT_LOCAL_M1",
+      "evidenceStatus": "Phase 1-3 manifests and development tables identify October 2026 as a development month."
+    }
+  },
+  "externalRetrievalAuthorized": false,
+  "reservedDataAccessAuthorized": false,
+  "integritySha256": "afcf7afff4ce415e322fd2a9bd93099c5f7ef141103afa956e73a9a5f0d511b7"
+}

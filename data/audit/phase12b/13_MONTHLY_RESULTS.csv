@@ -1,0 +1,25 @@
+profile,month,stress_fills,stress_r,source
+B0,2025-01,36,-6.92,Phase Step 4 prior chronological replay
+B0,2025-02,31,-13.11,Phase Step 4 prior chronological replay
+B0,2026-01,39,5.69,Phase Step 4 prior chronological replay
+B0,2026-02,47,4.58,Phase Step 4 prior chronological replay
+B0,2026-03,35,0.56,Phase Step 4 prior chronological replay
+B0,2026-04,36,-6.83,Phase Step 4 prior chronological replay
+B0,2026-08,50,6.24,Phase Step 4 prior chronological replay
+B0,2026-12,44,20.36,Phase Step 4 prior chronological replay
+E02,2025-01,38,-4.62,Phase Step 4 prior chronological replay
+E02,2025-02,37,-14.6,Phase Step 4 prior chronological replay
+E02,2026-01,42,9.42,Phase Step 4 prior chronological replay
+E02,2026-02,49,4.85,Phase Step 4 prior chronological replay
+E02,2026-03,39,1.07,Phase Step 4 prior chronological replay
+E02,2026-04,38,-9.0,Phase Step 4 prior chronological replay
+E02,2026-08,53,7.64,Phase Step 4 prior chronological replay
+E02,2026-12,46,22.91,Phase Step 4 prior chronological replay
+E02_NO_LMP1,2025-01,32,-7.45,Phase Step 4 prior chronological replay
+E02_NO_LMP1,2025-02,36,-13.59,Phase Step 4 prior chronological replay
+E02_NO_LMP1,2026-01,39,12.42,Phase Step 4 prior chronological replay
+E02_NO_LMP1,2026-02,48,5.75,Phase Step 4 prior chronological replay
+E02_NO_LMP1,2026-03,37,1.1,Phase Step 4 prior chronological replay
+E02_NO_LMP1,2026-04,35,-3.89,Phase Step 4 prior chronological replay
+E02_NO_LMP1,2026-08,49,13.88,Phase Step 4 prior chronological replay
+E02_NO_LMP1,2026-12,39,21.01,Phase Step 4 prior chronological replay

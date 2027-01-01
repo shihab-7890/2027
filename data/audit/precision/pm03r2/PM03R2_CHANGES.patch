@@ -1,0 +1,766 @@
+--- /dev/null
++++ src/core/precision/pm03r2-acquisition.ts
+@@ -0,0 +1,209 @@
++import { createHash } from "node:crypto";
++import {
++  assertPrecisionDataRequest,
++  authorizationPolicyFingerprint,
++  verifyAuthorizationPolicy,
++  type PrecisionAuthorizationPolicy,
++} from "./authorization";
++
++export interface ScopedRetrievalSegment {
++  readonly segmentId: string;
++  readonly startInclusive: string;
++  readonly endExclusive: string;
++}
++
++export interface ScopedRetrievalAuthorization {
++  readonly version: "PM03R2-SCOPED-FINAGE-1";
++  readonly parentPolicyVersion: string;
++  readonly parentPolicyFingerprint: string;
++  readonly provider: "FINAGE";
++  readonly instrument: "XAUUSD";
++  readonly resolution: "M1";
++  readonly purpose: "DEVELOPMENT_ONLY_NOT_INDEPENDENTLY_VALIDATED";
++  readonly cutoffExclusive: string;
++  readonly permittedSegments: readonly ScopedRetrievalSegment[];
++  readonly maximumAdditionalChargeUsd: 0;
++  readonly maximumApiRequests: number;
++  readonly maxRequestDays: number;
++  readonly maxRetries: number;
++  readonly storageRoot: string;
++  readonly acquisitionImplementation: string;
++  readonly ownerApprovalReference: string;
++  readonly activationStatus: "PENDING_INDEPENDENT_REVIEW" | "ACTIVE";
++  readonly active: boolean;
++  readonly reviewer: {
++    readonly status: "PENDING" | "APPROVED";
++    readonly reviewerRole: "INDEPENDENT_TRUSTED_REVIEWER" | null;
++    readonly reviewerId: string | null;
++    readonly reviewedAt: string | null;
++    readonly decisionSha256: string | null;
++  };
++  readonly accountPreflightStatus: "NOT_VERIFIED" | "VERIFIED_NO_ADDITIONAL_CHARGE";
++  readonly integritySha256: string;
++}
++
++export interface FinageChunkRequest {
++  readonly provider: string;
++  readonly instrument: string;
++  readonly resolution: string;
++  readonly segmentId: string;
++  readonly startInclusive: string;
++  readonly endExclusive: string;
++  readonly requestedAdditionalChargeUsd: number;
++  readonly requestOrdinal: number;
++  readonly retryNumber: number;
++}
++
++export interface FinageAccountPreflight {
++  readonly accountAvailable: boolean;
++  readonly historicalXauM1Entitlement: "VERIFIED" | "UNKNOWN" | "DENIED";
++  readonly additionalCharges: "VERIFIED_NONE" | "UNKNOWN" | "CHARGED";
++  readonly quota: "SUFFICIENT" | "UNKNOWN" | "INSUFFICIENT";
++  readonly remainingRequestQuota: number;
++  readonly dateBoundarySemantics: "VERIFIED" | "UNKNOWN";
++}
++
++export type ScopedRetrievalErrorCode =
++  | "BASE_POLICY_INTEGRITY_FAILURE"
++  | "BASE_POLICY_FINGERPRINT_MISMATCH"
++  | "SCOPED_AMENDMENT_INTEGRITY_FAILURE"
++  | "SCOPED_AMENDMENT_NOT_ACTIVE"
++  | "INDEPENDENT_REVIEW_REQUIRED"
++  | "ACCOUNT_PREFLIGHT_REQUIRED"
++  | "PROVIDER_NOT_AUTHORIZED"
++  | "INSTRUMENT_NOT_AUTHORIZED"
++  | "RESOLUTION_NOT_AUTHORIZED"
++  | "SEGMENT_NOT_AUTHORIZED"
++  | "REQUEST_BOUNDARY_INVALID"
++  | "REQUEST_CHUNK_TOO_LARGE"
++  | "REQUEST_BUDGET_EXHAUSTED"
++  | "ADDITIONAL_CHARGE_NOT_ALLOWED"
++  | "SCOPED_REQUEST_POLICY_DENIED";
++
++export class ScopedRetrievalError extends Error {
++  constructor(readonly code: ScopedRetrievalErrorCode) {
++    super(code);
++    this.name = "ScopedRetrievalError";
++  }
++}
++
++function canonical(value: unknown): string {
++  if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
++  if (value && typeof value === "object") {
++    const object = value as Record<string, unknown>;
++    return "{" + Object.keys(object)
++      .filter((key) => key !== "integritySha256")
++      .sort()
++      .map((key) => JSON.stringify(key) + ":" + canonical(object[key]))
++      .join(",") + "}";
++  }
++  return JSON.stringify(value);
++}
++
++export function scopedRetrievalFingerprint(amendment: Omit<ScopedRetrievalAuthorization, "integritySha256"> | ScopedRetrievalAuthorization): string {
++  return createHash("sha256").update(canonical(amendment)).digest("hex");
++}
++
++function requestMonth(start: number): string {
++  return new Date(start).toISOString().slice(0, 7);
++}
++
++function isCanonicalUtc(value: string, milliseconds: number): boolean {
++  const canonicalValue = new Date(milliseconds).toISOString();
++  return value === canonicalValue || value === canonicalValue.replace(".000Z", "Z");
++}
++
++/** Calls fetch only after policy, scoped amendment, review and account gates pass. */
++export function authorizeFinageChunkBeforeFetch<T>(input: {
++  readonly basePolicy: PrecisionAuthorizationPolicy;
++  readonly amendment: ScopedRetrievalAuthorization;
++  readonly accountPreflight: FinageAccountPreflight;
++  readonly request: FinageChunkRequest;
++  readonly fetch: () => T;
++}): T {
++  const { basePolicy, amendment, accountPreflight, request, fetch } = input;
++  if (!verifyAuthorizationPolicy(basePolicy)) throw new ScopedRetrievalError("BASE_POLICY_INTEGRITY_FAILURE");
++  if (authorizationPolicyFingerprint(basePolicy) !== amendment.parentPolicyFingerprint || basePolicy.version !== amendment.parentPolicyVersion) {
++    throw new ScopedRetrievalError("BASE_POLICY_FINGERPRINT_MISMATCH");
++  }
++  if (!/^[a-f0-9]{64}$/.test(amendment.integritySha256) || scopedRetrievalFingerprint(amendment) !== amendment.integritySha256) {
++    throw new ScopedRetrievalError("SCOPED_AMENDMENT_INTEGRITY_FAILURE");
++  }
++  if (amendment.activationStatus !== "ACTIVE" || amendment.active !== true) {
++    throw new ScopedRetrievalError("SCOPED_AMENDMENT_NOT_ACTIVE");
++  }
++  if (
++    amendment.reviewer.status !== "APPROVED" ||
++    amendment.reviewer.reviewerRole !== "INDEPENDENT_TRUSTED_REVIEWER" ||
++    !amendment.reviewer.reviewerId?.trim() ||
++    !amendment.reviewer.reviewedAt ||
++    !/^[a-f0-9]{64}$/.test(amendment.reviewer.decisionSha256 ?? "")
++  ) throw new ScopedRetrievalError("INDEPENDENT_REVIEW_REQUIRED");
++  if (
++    amendment.accountPreflightStatus !== "VERIFIED_NO_ADDITIONAL_CHARGE" ||
++    !accountPreflight.accountAvailable ||
++    accountPreflight.historicalXauM1Entitlement !== "VERIFIED" ||
++    accountPreflight.additionalCharges !== "VERIFIED_NONE" ||
++    accountPreflight.quota !== "SUFFICIENT" ||
++    !Number.isSafeInteger(accountPreflight.remainingRequestQuota) ||
++    accountPreflight.dateBoundarySemantics !== "VERIFIED"
++  ) throw new ScopedRetrievalError("ACCOUNT_PREFLIGHT_REQUIRED");
++  if (request.provider !== amendment.provider) throw new ScopedRetrievalError("PROVIDER_NOT_AUTHORIZED");
++  if (request.instrument !== amendment.instrument) throw new ScopedRetrievalError("INSTRUMENT_NOT_AUTHORIZED");
++  if (request.resolution !== amendment.resolution) throw new ScopedRetrievalError("RESOLUTION_NOT_AUTHORIZED");
++  if (request.requestedAdditionalChargeUsd !== 0 || amendment.maximumAdditionalChargeUsd !== 0) {
++    throw new ScopedRetrievalError("ADDITIONAL_CHARGE_NOT_ALLOWED");
++  }
++  if (!Number.isSafeInteger(request.requestOrdinal) || request.requestOrdinal < 1 || request.requestOrdinal > amendment.maximumApiRequests) {
++    throw new ScopedRetrievalError("REQUEST_BUDGET_EXHAUSTED");
++  }
++  if (
++    !Number.isSafeInteger(accountPreflight.remainingRequestQuota) ||
++    accountPreflight.remainingRequestQuota < amendment.maximumApiRequests - request.requestOrdinal + 1
++  ) throw new ScopedRetrievalError("REQUEST_BUDGET_EXHAUSTED");
++  if (!Number.isSafeInteger(request.retryNumber) || request.retryNumber < 0 || request.retryNumber > amendment.maxRetries) {
++    throw new ScopedRetrievalError("REQUEST_BUDGET_EXHAUSTED");
++  }
++
++  const segment = amendment.permittedSegments.find((item) => item.segmentId === request.segmentId);
++  if (!segment) throw new ScopedRetrievalError("SEGMENT_NOT_AUTHORIZED");
++  const segmentStart = Date.parse(segment.startInclusive);
++  const segmentEnd = Date.parse(segment.endExclusive);
++  const start = Date.parse(request.startInclusive);
++  const end = Date.parse(request.endExclusive);
++  if (
++    !Number.isFinite(segmentStart) || !Number.isFinite(segmentEnd) || segmentEnd <= segmentStart ||
++    !Number.isFinite(start) || !Number.isFinite(end) || end <= start ||
++    start < segmentStart || end > segmentEnd ||
++    !isCanonicalUtc(request.startInclusive, start) ||
++    !isCanonicalUtc(request.endExclusive, end) ||
++    end > Date.parse(amendment.cutoffExclusive)
++  ) throw new ScopedRetrievalError("REQUEST_BOUNDARY_INVALID");
++  if ((end - start) / 86_400_000 > amendment.maxRequestDays) throw new ScopedRetrievalError("REQUEST_CHUNK_TOO_LARGE");
++
++  const segmentMonth = requestMonth(segmentStart);
++  const evaluationRange = basePolicy.approvedDevelopmentRanges.some((range) =>
++    segmentStart >= Date.parse(range.startInclusive) &&
++    segmentEnd <= Date.parse(range.endExclusive) &&
++    range.startInclusive <= segment.startInclusive &&
++    range.endExclusive >= segment.endExclusive
++  );
++  if (!evaluationRange || !basePolicy.approvedDevelopmentMonths.includes(segmentMonth)) {
++    throw new ScopedRetrievalError("SCOPED_REQUEST_POLICY_DENIED");
++  }
++
++  try {
++    assertPrecisionDataRequest(basePolicy, {
++      purpose: "DEVELOPMENT",
++      evaluationMonths: [requestMonth(start)],
++      warmupMonths: [],
++      segmentIds: [request.segmentId],
++      warmupSegmentId: request.segmentId,
++      evaluationSegmentId: request.segmentId,
++      observationTimesMs: [start, end - 1],
++    });
++  } catch {
++    throw new ScopedRetrievalError("SCOPED_REQUEST_POLICY_DENIED");
++  }
++  return fetch();
++}
+--- /dev/null
++++ src/core/precision/pm03r2-finage-adapter.ts
+@@ -0,0 +1,73 @@
++import { fetchFinage1mChunk } from "../../data/finage-rest";
++import type { Candle } from "../types";
++import {
++  authorizeFinageChunkBeforeFetch,
++  type FinageAccountPreflight,
++  type FinageChunkRequest,
++  type ScopedRetrievalAuthorization,
++} from "./pm03r2-acquisition";
++import type { PrecisionAuthorizationPolicy } from "./authorization";
++
++export type FinageM1ChunkFetcher = (
++  instrument: "XAUUSD",
++  fromDate: string,
++  toDateInclusive: string,
++  apiKey: string,
++) => Promise<readonly Candle[]>;
++
++function utcDate(ms: number): string {
++  return new Date(ms).toISOString().slice(0, 10);
++}
++
++/** The only PM-03R2 route to the existing Finage M1 fetcher. */
++export async function fetchAuthorizedFinageM1Chunk(input: {
++  readonly basePolicy: PrecisionAuthorizationPolicy;
++  readonly amendment: ScopedRetrievalAuthorization;
++  readonly accountPreflight: FinageAccountPreflight;
++  readonly request: FinageChunkRequest;
++  readonly apiKey: string;
++  readonly fetcher?: FinageM1ChunkFetcher;
++  readonly onQuarantine?: (record: {
++    readonly reason: "OUT_OF_RANGE_RESPONSE";
++    readonly segmentId: string;
++    readonly requestOrdinal: number;
++    readonly responseRowCount: number;
++    readonly outOfRangeRowCount: number;
++  }) => void;
++}): Promise<readonly Candle[]> {
++  const startMs = Date.parse(input.request.startInclusive);
++  const endMs = Date.parse(input.request.endExclusive);
++  if (
++    !Number.isFinite(startMs) ||
++    !Number.isFinite(endMs) ||
++    startMs % 86_400_000 !== 0 ||
++    endMs % 86_400_000 !== 0 ||
++    endMs <= startMs
++  ) throw new Error("FINAGE_CHUNK_MUST_USE_UTC_DAY_BOUNDARIES");
++  if (!input.apiKey) throw new Error("FINAGE_API_KEY_UNAVAILABLE");
++
++  const fromDate = utcDate(startMs);
++  const toDateInclusive = utcDate(endMs - 86_400_000);
++  const fetcher = input.fetcher ?? fetchFinage1mChunk;
++  return authorizeFinageChunkBeforeFetch({
++    basePolicy: input.basePolicy,
++    amendment: input.amendment,
++    accountPreflight: input.accountPreflight,
++    request: input.request,
++    fetch: async () => {
++      const rows = await fetcher("XAUUSD", fromDate, toDateInclusive, input.apiKey);
++      const outOfRangeRowCount = rows.filter((row) => !Number.isFinite(row.time) || row.time < startMs || row.time >= endMs).length;
++      if (outOfRangeRowCount > 0) {
++        input.onQuarantine?.({
++          reason: "OUT_OF_RANGE_RESPONSE",
++          segmentId: input.request.segmentId,
++          requestOrdinal: input.request.requestOrdinal,
++          responseRowCount: rows.length,
++          outOfRangeRowCount,
++        });
++        throw new Error("FINAGE_RESPONSE_OUT_OF_RANGE_QUARANTINED");
++      }
++      return rows;
++    },
++  });
++}
+--- /dev/null
++++ tests/precision-pm03r2-acquisition.test.ts
+@@ -0,0 +1,223 @@
++import assert from "node:assert/strict";
++import fs from "node:fs";
++import path from "node:path";
++import { describe, it } from "node:test";
++import {
++  authorizeFinageChunkBeforeFetch,
++  scopedRetrievalFingerprint,
++  type FinageAccountPreflight,
++  type FinageChunkRequest,
++  type ScopedRetrievalAuthorization,
++} from "../src/core/precision/pm03r2-acquisition";
++import { fetchAuthorizedFinageM1Chunk } from "../src/core/precision/pm03r2-finage-adapter";
++import {
++  verifyAuthorizationPolicy,
++  type PrecisionAuthorizationPolicy,
++} from "../src/core/precision/authorization";
++
++const root = process.cwd();
++const policy = JSON.parse(fs.readFileSync(path.join(root, "data/audit/precision/pm02a/09_DATA_AUTHORIZATION_POLICY.json"), "utf8")) as PrecisionAuthorizationPolicy;
++const amendment = JSON.parse(fs.readFileSync(path.join(root, "data/audit/precision/pm03r2/SCOPED_RETRIEVAL_AUTHORIZATION.json"), "utf8")) as ScopedRetrievalAuthorization;
++
++const baseRequest: FinageChunkRequest = {
++  provider: "FINAGE",
++  instrument: "XAUUSD",
++  resolution: "M1",
++  segmentId: "2025-01",
++  startInclusive: "2025-01-01T00:00:00Z",
++  endExclusive: "2025-01-06T00:00:00Z",
++  requestedAdditionalChargeUsd: 0,
++  requestOrdinal: 1,
++  retryNumber: 0,
++};
++
++const verifiedAccount: FinageAccountPreflight = {
++  accountAvailable: true,
++  historicalXauM1Entitlement: "VERIFIED",
++  additionalCharges: "VERIFIED_NONE",
++  quota: "SUFFICIENT",
++  remainingRequestQuota: 60,
++  dateBoundarySemantics: "VERIFIED",
++};
++
++function approvedSyntheticAmendment(): ScopedRetrievalAuthorization {
++  const draft = {
++    ...amendment,
++    activationStatus: "ACTIVE" as const,
++    active: true,
++    reviewer: {
++      status: "APPROVED" as const,
++      reviewerRole: "INDEPENDENT_TRUSTED_REVIEWER" as const,
++      reviewerId: "synthetic-review-fixture",
++      reviewedAt: "2027-01-01T00:00:00Z",
++      decisionSha256: "b".repeat(64),
++    },
++    accountPreflightStatus: "VERIFIED_NO_ADDITIONAL_CHARGE" as const,
++  };
++  return { ...draft, integritySha256: scopedRetrievalFingerprint(draft) };
++}
++
++describe("PM-03R2 scoped acquisition gate (synthetic metadata only)", () => {
++  it("preserves the original policy and keeps the new amendment inactive", () => {
++    assert.equal(verifyAuthorizationPolicy(policy), true);
++    assert.equal((policy as PrecisionAuthorizationPolicy & { externalRetrievalAuthorized: boolean }).externalRetrievalAuthorized, false);
++    assert.equal(amendment.active, false);
++    assert.equal(amendment.activationStatus, "PENDING_INDEPENDENT_REVIEW");
++    assert.equal(amendment.maximumAdditionalChargeUsd, 0);
++    assert.equal(scopedRetrievalFingerprint(amendment), amendment.integritySha256);
++  });
++
++  it("blocks the real pending amendment before the fetch callback", () => {
++    let fetchCalls = 0;
++    assert.throws(() => authorizeFinageChunkBeforeFetch({
++      basePolicy: policy,
++      amendment,
++      accountPreflight: verifiedAccount,
++      request: baseRequest,
++      fetch: () => { fetchCalls += 1; return "never"; },
++    }), /SCOPED_AMENDMENT_NOT_ACTIVE/);
++    assert.equal(fetchCalls, 0);
++  });
++
++  it("requires verified no-charge entitlement and quota before fetch", () => {
++    let fetchCalls = 0;
++    assert.throws(() => authorizeFinageChunkBeforeFetch({
++      basePolicy: policy,
++      amendment: approvedSyntheticAmendment(),
++      accountPreflight: { ...verifiedAccount, additionalCharges: "UNKNOWN" },
++      request: baseRequest,
++      fetch: () => { fetchCalls += 1; return "never"; },
++    }), /ACCOUNT_PREFLIGHT_REQUIRED/);
++    assert.equal(fetchCalls, 0);
++  });
++
++  it("requires the exact provider, instrument and resolution", () => {
++    const active = approvedSyntheticAmendment();
++    for (const [request, error] of [
++      [{ ...baseRequest, provider: "OTHER" }, /PROVIDER_NOT_AUTHORIZED/],
++      [{ ...baseRequest, instrument: "BTCUSD" }, /INSTRUMENT_NOT_AUTHORIZED/],
++      [{ ...baseRequest, resolution: "M5" }, /RESOLUTION_NOT_AUTHORIZED/],
++    ] as const) {
++      let fetchCalls = 0;
++      assert.throws(() => authorizeFinageChunkBeforeFetch({
++        basePolicy: policy, amendment: active, accountPreflight: verifiedAccount, request,
++        fetch: () => { fetchCalls += 1; return null; },
++      }), error);
++      assert.equal(fetchCalls, 0);
++    }
++  });
++
++  it("rejects contaminated or unlisted intervals and enforces cutoff", () => {
++    const active = approvedSyntheticAmendment();
++    const badRequests = [
++      [{ ...baseRequest, segmentId: "2026-05", startInclusive: "2026-05-01T00:00:00Z", endExclusive: "2026-05-06T00:00:00Z" }, /SEGMENT_NOT_AUTHORIZED/],
++      [{ ...baseRequest, startInclusive: "2025-01-30T00:00:00Z", endExclusive: "2025-02-04T00:00:00Z" }, /REQUEST_BOUNDARY_INVALID/],
++      [{ ...baseRequest, segmentId: "2026-12", startInclusive: "2026-12-25T00:00:00Z", endExclusive: "2026-12-31T00:00:00Z" }, /REQUEST_BOUNDARY_INVALID/],
++    ] as const;
++    for (const [request, error] of badRequests) {
++      let fetchCalls = 0;
++      assert.throws(() => authorizeFinageChunkBeforeFetch({
++        basePolicy: policy, amendment: active, accountPreflight: verifiedAccount, request,
++        fetch: () => { fetchCalls += 1; return null; },
++      }), error);
++      assert.equal(fetchCalls, 0);
++    }
++  });
++
++  it("enforces the per-request range and total API-call budget", () => {
++    const active = approvedSyntheticAmendment();
++    const cases = [
++      [{ ...baseRequest, endExclusive: "2025-01-07T00:00:00Z" }, /REQUEST_CHUNK_TOO_LARGE/],
++      [{ ...baseRequest, requestOrdinal: active.maximumApiRequests + 1 }, /REQUEST_BUDGET_EXHAUSTED/],
++      [{ ...baseRequest, retryNumber: active.maxRetries + 1 }, /REQUEST_BUDGET_EXHAUSTED/],
++      [baseRequest, /REQUEST_BUDGET_EXHAUSTED/],
++    ] as const;
++    for (const [request, error] of cases) {
++      let fetchCalls = 0;
++      const account = request === baseRequest ? { ...verifiedAccount, remainingRequestQuota: 0 } : verifiedAccount;
++      assert.throws(() => authorizeFinageChunkBeforeFetch({
++        basePolicy: policy, amendment: active, accountPreflight: account, request,
++        fetch: () => { fetchCalls += 1; return null; },
++      }), error);
++      assert.equal(fetchCalls, 0);
++    }
++  });
++
++  it("rejects an altered amendment fingerprint", () => {
++    const active = approvedSyntheticAmendment();
++    const altered = { ...active, maximumApiRequests: active.maximumApiRequests + 1 };
++    let fetchCalls = 0;
++    assert.throws(() => authorizeFinageChunkBeforeFetch({
++      basePolicy: policy, amendment: altered, accountPreflight: verifiedAccount, request: baseRequest,
++      fetch: () => { fetchCalls += 1; return null; },
++    }), /SCOPED_AMENDMENT_INTEGRITY_FAILURE/);
++    assert.equal(fetchCalls, 0);
++  });
++
++  it("allows only an exact bounded synthetic request after all hypothetical gates pass", () => {
++    const active = approvedSyntheticAmendment();
++    const result = authorizeFinageChunkBeforeFetch({
++      basePolicy: policy,
++      amendment: active,
++      accountPreflight: verifiedAccount,
++      request: baseRequest,
++      fetch: () => "synthetic-fetch-sentinel",
++    });
++    assert.equal(result, "synthetic-fetch-sentinel");
++  });
++
++  it("wires the current pending amendment in front of the existing Finage fetch adapter", async () => {
++    let providerCalls = 0;
++    await assert.rejects(() => fetchAuthorizedFinageM1Chunk({
++      basePolicy: policy,
++      amendment,
++      accountPreflight: verifiedAccount,
++      request: baseRequest,
++      apiKey: "fixture-only-not-a-credential",
++      fetcher: async () => { providerCalls += 1; return []; },
++    }), /SCOPED_AMENDMENT_NOT_ACTIVE/);
++    assert.equal(providerCalls, 0);
++  });
++
++  it("maps an exact exclusive UTC end to the prior inclusive calendar day", async () => {
++    const active = approvedSyntheticAmendment();
++    const calls: Array<[string, string, string]> = [];
++    await fetchAuthorizedFinageM1Chunk({
++      basePolicy: policy,
++      amendment: active,
++      accountPreflight: verifiedAccount,
++      request: baseRequest,
++      apiKey: "fixture-only-not-a-credential",
++      fetcher: async (instrument, from, to) => {
++        calls.push([instrument, from, to]);
++        return [];
++      },
++    });
++    assert.deepEqual(calls, [["XAUUSD", "2025-01-01", "2025-01-05"]]);
++  });
++
++  it("quarantines synthetic out-of-range response metadata without releasing rows", async () => {
++    const active = approvedSyntheticAmendment();
++    const quarantines: unknown[] = [];
++    await assert.rejects(() => fetchAuthorizedFinageM1Chunk({
++      basePolicy: policy,
++      amendment: active,
++      accountPreflight: verifiedAccount,
++      request: baseRequest,
++      apiKey: "fixture-only-not-a-credential",
++      fetcher: async () => [{
++        time: Date.parse("2025-01-06T00:00:00Z"),
++        open: 1, high: 1, low: 1, close: 1, volume: 0,
++      }],
++      onQuarantine: (record) => quarantines.push(record),
++    }), /FINAGE_RESPONSE_OUT_OF_RANGE_QUARANTINED/);
++    assert.equal(quarantines.length, 1);
++    assert.deepEqual(quarantines[0], {
++      reason: "OUT_OF_RANGE_RESPONSE",
++      segmentId: "2025-01",
++      requestOrdinal: 1,
++      responseRowCount: 1,
++      outOfRangeRowCount: 1,
++    });
++  });
++});
+--- /dev/null
++++ scripts/run-precision-pm03r2-preflight.ts
+@@ -0,0 +1,54 @@
++import fs from "node:fs";
++import path from "node:path";
++import type { PrecisionAuthorizationPolicy } from "../src/core/precision/authorization";
++import {
++  authorizeFinageChunkBeforeFetch,
++  ScopedRetrievalError,
++  type FinageAccountPreflight,
++  type FinageChunkRequest,
++  type ScopedRetrievalAuthorization,
++} from "../src/core/precision/pm03r2-acquisition";
++
++const root = process.cwd();
++const policy = JSON.parse(fs.readFileSync(path.join(root, "data/audit/precision/pm02a/09_DATA_AUTHORIZATION_POLICY.json"), "utf8")) as PrecisionAuthorizationPolicy;
++const amendment = JSON.parse(fs.readFileSync(path.join(root, "data/audit/precision/pm03r2/SCOPED_RETRIEVAL_AUTHORIZATION.json"), "utf8")) as ScopedRetrievalAuthorization;
++const accountPreflight: FinageAccountPreflight = {
++  accountAvailable: false,
++  historicalXauM1Entitlement: "UNKNOWN",
++  additionalCharges: "UNKNOWN",
++  quota: "UNKNOWN",
++  remainingRequestQuota: 0,
++  dateBoundarySemantics: "UNKNOWN",
++};
++const request: FinageChunkRequest = {
++  provider: "FINAGE",
++  instrument: "XAUUSD",
++  resolution: "M1",
++  segmentId: "2025-01",
++  startInclusive: "2025-01-01T00:00:00Z",
++  endExclusive: "2025-01-06T00:00:00Z",
++  requestedAdditionalChargeUsd: 0,
++  requestOrdinal: 1,
++  retryNumber: 0,
++};
++
++try {
++  authorizeFinageChunkBeforeFetch({
++    basePolicy: policy,
++    amendment,
++    accountPreflight,
++    request,
++    fetch: () => { throw new Error("PM03R2_PREFLIGHT_MUST_NOT_FETCH"); },
++  });
++  throw new Error("PM03R2_EXPECTED_GATE_BLOCK");
++} catch (error) {
++  if (!(error instanceof ScopedRetrievalError)) throw error;
++  console.log(JSON.stringify({
++    phase: "PM-03R2",
++    acquisitionStatus: "BLOCKED_BEFORE_PROVIDER_REQUEST",
++    reason: error.code,
++    providerRequests: 0,
++    amendmentActive: false,
++    accountPreflight: "NOT_VERIFIED",
++  }));
++}
+--- /dev/null
++++ scripts/package-precision-pm03r2.py
+@@ -0,0 +1,192 @@
++#!/usr/bin/env python3
++"""Run the bounded PM-03R2 protection checks and package an allowlist."""
++
++from __future__ import annotations
++
++import difflib
++import hashlib
++import json
++import re
++import subprocess
++import sys
++import zipfile
++from pathlib import Path
++
++ROOT = Path(__file__).resolve().parents[1]
++REPORT = ROOT / "data/audit/precision/pm03r2"
++ARCHIVE = ROOT / "FINAGE_PRECISION_PM03R2_COMPLETE.zip"
++CHECKSUMS = REPORT / "SHA256SUMS.txt"
++
++COMMANDS = [
++    ("PM-03R2 scoped acquisition", ["node", "--import", "tsx", "--test", "tests/precision-pm03r2-acquisition.test.ts"], 11),
++    ("PM-03 loader", ["node", "--import", "tsx", "--test", "tests/precision-pm03-loader.test.ts"], 6),
++    ("PM-02A protection", ["node", "--import", "tsx", "--test", "tests/precision-pm02a-protection.test.ts"], 17),
++    ("PM-01 isolation", ["node", "--import", "tsx", "--test", "tests/precision-pm01.test.ts"], 12),
++    ("TypeScript", ["npx", "tsc", "--noEmit", "--incremental", "false"], None),
++    ("Precision no-candle smoke", ["npx", "tsx", "scripts/run-precision-research.ts"], None),
++    ("PM-03R2 preflight", ["npx", "tsx", "scripts/run-precision-pm03r2-preflight.ts"], None),
++]
++
++
++def run_checks() -> list[dict[str, object]]:
++    result: list[dict[str, object]] = []
++    for label, command, expected_tests in COMMANDS:
++        proc = subprocess.run(command, cwd=ROOT, text=True, capture_output=True)
++        output = proc.stdout + proc.stderr
++        if proc.returncode != 0:
++            raise RuntimeError(f"{label} failed ({proc.returncode}):\n{output}")
++        count = None
++        if expected_tests is not None:
++            match = re.search(r"ℹ tests (\d+)", output)
++            failed = re.search(r"ℹ fail (\d+)", output)
++            if not match or int(match.group(1)) != expected_tests or not failed or int(failed.group(1)) != 0:
++                raise RuntimeError(f"{label} did not report its expected passing test count:\n{output}")
++            count = int(match.group(1))
++        if label == "Precision no-candle smoke":
++            parsed = json.loads(output.strip().splitlines()[-1])
++            if parsed.get("action") != "NO_TRADE" or parsed.get("signals") != 0:
++                raise RuntimeError(f"Unexpected Precision smoke: {parsed}")
++        if label == "PM-03R2 preflight":
++            parsed = json.loads(output.strip().splitlines()[-1])
++            if parsed.get("providerRequests") != 0 or parsed.get("acquisitionStatus") != "BLOCKED_BEFORE_PROVIDER_REQUEST":
++                raise RuntimeError(f"Unexpected PM-03R2 preflight: {parsed}")
++        result.append({"label": label, "command": " ".join(command), "tests": count, "output": output.strip()})
++        print(f"PASS {label}" + (f": {count} tests" if count is not None else ""))
++    return result
++
++
++def write_patch() -> None:
++    relpaths = [
++        "src/core/precision/pm03r2-acquisition.ts",
++        "src/core/precision/pm03r2-finage-adapter.ts",
++        "tests/precision-pm03r2-acquisition.test.ts",
++        "scripts/run-precision-pm03r2-preflight.ts",
++        "scripts/package-precision-pm03r2.py",
++    ]
++    output: list[str] = []
++    for rel in relpaths:
++        lines = (ROOT / rel).read_text(encoding="utf-8").splitlines(keepends=True)
++        output.extend(difflib.unified_diff([], lines, fromfile="/dev/null", tofile=rel, lineterm="\n"))
++    (REPORT / "PM03R2_CHANGES.patch").write_text("".join(output), encoding="utf-8")
++
++
++def write_results(results: list[dict[str, object]]) -> None:
++    lines = [
++        "# PM-03R2 test results", "",
++        "Final deterministic verification from the packaging run:", "",
++        "| Command | Result |", "|---|---|",
++    ]
++    for item in results:
++        if item["tests"] is not None:
++            value = f"{item['tests']} passed, 0 failed"
++        elif item["label"] == "TypeScript":
++            value = "PASS"
++        elif item["label"] == "Precision no-candle smoke":
++            value = "PASS; NO_TRADE, zero signals"
++        else:
++            value = "PASS; blocked before provider request, zero calls"
++        lines.append(f"| {item['command']} | {value} |")
++    lines += [
++        "",
++        "Focused regression suites total 46 passing tests. The PM-03R2 suite uses synthetic metadata and stub fetchers only. No Finage request was made.",
++        "",
++        "The broader project suite was not run. PM-02A previously documented four SQLite native-load failures on the host GLIBC and four missing legacy baseline artifacts. Those historical blockers were not modified.",
++        "",
++        "The full PM-01 test source and its historical cache inputs are not included in this archive because they embed prior outcome assertions. PM-01 was run in the repository and its passing result is recorded above. Other included tests are PM-03R2 acquisition-gate, PM-03 loader, and PM-02A protection tests.",
++        "",
++    ]
++    (REPORT / "TEST_RESULTS.md").write_text("\n".join(lines), encoding="utf-8")
++
++
++def package_files() -> list[Path]:
++    selected: set[Path] = {path for path in REPORT.iterdir() if path.is_file()}
++    fixed = [
++        "scripts/package-precision-pm03r2.py",
++        "scripts/run-precision-pm03r2-preflight.ts",
++        "scripts/run-precision-research.ts",
++        "src/core/precision/authorization.ts",
++        "src/core/precision/pm03-loader.ts",
++        "src/core/precision/pm03r2-acquisition.ts",
++        "src/core/precision/pm03r2-finage-adapter.ts",
++        "src/data/finage-rest.ts",
++        "tests/precision-pm03r2-acquisition.test.ts",
++        "tests/precision-pm03-loader.test.ts",
++        "tests/precision-pm02a-protection.test.ts",
++        "data/audit/precision/pm02a/09_DATA_AUTHORIZATION_POLICY.json",
++        "data/audit/precision/pm02a/10_PROTECTION_TEST_RESULTS.md",
++        "data/audit/precision/pm02a/14_FINAL_GATE_DECISION.md",
++        "data/audit/precision/pm03r/01_RECOVERY_SUMMARY.md",
++        "data/audit/precision/pm03r/09_FINAL_DECISION.md",
++        "data/audit/precision/pm03/01_PM03_EXECUTIVE_SUMMARY.md",
++        "data/audit/precision/pm03/10_TEST_RESULTS.md",
++        "package.json",
++        "package-lock.json",
++        "tsconfig.json",
++    ]
++    selected.update(ROOT / item for item in fixed)
++    missing = [path.relative_to(ROOT).as_posix() for path in selected if not path.is_file()]
++    if missing:
++        raise FileNotFoundError(f"Missing package files: {missing}")
++    return sorted(selected, key=lambda p: p.relative_to(ROOT).as_posix())
++
++
++def write_checksums(files: list[Path]) -> None:
++    lines = []
++    for path in files:
++        rel = path.relative_to(ROOT).as_posix()
++        if rel == CHECKSUMS.relative_to(ROOT).as_posix():
++            continue
++        lines.append(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {rel}")
++    CHECKSUMS.write_text("\n".join(lines) + "\n", encoding="utf-8")
++
++
++def build_and_verify() -> str:
++    files = package_files()
++    names = [path.relative_to(ROOT).as_posix() for path in files]
++    prohibited = ("02_RAW_1M_CANDLES.csv", "phase3-holdout-results.json", "v42-2026-cache.sqlite", ".env", "credentials")
++    if any(any(token.lower() in name.lower() for token in prohibited) for name in names):
++        raise RuntimeError("Prohibited path selected for archive")
++    with zipfile.ZipFile(ARCHIVE, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
++        for path in files:
++            zf.write(path, path.relative_to(ROOT).as_posix())
++    with zipfile.ZipFile(ARCHIVE, "r") as zf:
++        if zf.testzip() is not None:
++            raise RuntimeError("ZIP CRC check failed")
++        if set(zf.namelist()) != set(names):
++            raise RuntimeError("ZIP member-list mismatch")
++        for path in files:
++            rel = path.relative_to(ROOT).as_posix()
++            if hashlib.sha256(zf.read(rel)).digest() != hashlib.sha256(path.read_bytes()).digest():
++                raise RuntimeError(f"ZIP member hash mismatch: {rel}")
++        expected = {line.split("  ", 1)[1]: line.split("  ", 1)[0] for line in CHECKSUMS.read_text(encoding="utf-8").splitlines()}
++        for rel, digest in expected.items():
++            if hashlib.sha256(zf.read(rel)).hexdigest() != digest:
++                raise RuntimeError(f"SHA256SUMS mismatch: {rel}")
++    return hashlib.sha256(ARCHIVE.read_bytes()).hexdigest()
++
++
++def main() -> int:
++    results = run_checks()
++    write_results(results)
++    write_patch()
++    files = package_files()
++    write_checksums(files)
++    files = package_files()
++    archive_hash = build_and_verify()
++    print(json.dumps({
++        "archive": str(ARCHIVE),
++        "sha256": archive_hash,
++        "members": len(files),
++        "zipCrc": "PASS",
++        "packagedHashes": "PASS",
++        "providerRequests": 0,
++    }))
++    return 0
++
++
++if __name__ == "__main__":
++    try:
++        raise SystemExit(main())
++    except Exception as exc:
++        print(f"PM-03R2 packaging failed: {exc}", file=sys.stderr)
++        raise SystemExit(1)

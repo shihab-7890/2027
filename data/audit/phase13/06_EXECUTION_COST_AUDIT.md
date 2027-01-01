@@ -1,0 +1,5 @@
+# Execution cost audit
+
+Canonical comparison modes remain ZERO_COST and STRESS_COST. Existing STRESS_COST is modeled at $0.57 per ounce round trip; it is not verified live cost. Existing source reports account for spread/slippage through modeled entry/exit friction and normalize to initial risk. Historical candle archives contain OHLC, not broker bid/ask or actual fills. No reliable recorded execution evidence supports an empirical-cost scenario.
+
+The Phase 12.5 recorder audit explains that actual execution prices already embed spread/slippage, so subtracting those a second time would double count; separately billed commission and financing are deducted when observed, and missing components yield unknown net PnL. That recorder is not evidence of historical broker fills. Stop/target gap handling and unresolved same-candle order remain simulator assumptions; canonical same-bar ambiguity resolves SL first. No cost assumptions were changed after any validation result (no validation result exists).

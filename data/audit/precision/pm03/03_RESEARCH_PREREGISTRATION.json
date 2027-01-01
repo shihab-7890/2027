@@ -1,0 +1,41 @@
+{
+  "phase": "PM-03",
+  "status": "BLOCKED_BEFORE_OUTCOME_ACCESS; STRATEGY_DEFINITIONS_NOT_FROZEN",
+  "purpose": "DEVELOPMENT_ONLY_NOT_INDEPENDENTLY_VALIDATED",
+  "instrument": "XAUUSD",
+  "cutoffExclusive": "2026-12-30T00:00:00Z",
+  "authorizationPolicy": "data/audit/precision/pm02a/09_DATA_AUTHORIZATION_POLICY.json",
+  "permittedDevelopmentPeriods": [
+    "2025-01", "2025-02", "2026-01", "2026-02", "2026-03", "2026-04", "2026-08", "2026-12-01/2026-12-29"
+  ],
+  "periodsUsed": [],
+  "blockedPeriods": ["2026-05", "2026-06", "2026-09", "2026-10"],
+  "sourceFingerprint": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+  "trustedPartitionIndexSha256": null,
+  "experimentBudget": {
+    "primaryEntryFamilies": ["P01_MOMENTUM_PULLBACK", "P02_LIQUIDITY_SWEEP_RECLAIM", "P03_SESSION_BREAKOUT_CONTINUATION"],
+    "primaryExitModels": ["E01_FIXED_2R", "E02_HALF_BOOK_AND_BREAKEVEN", "E03_FIXED_1R"],
+    "costScenarios": ["ZERO_COST_DIAGNOSTIC", "BASE_COST", "STRESS_COST"],
+    "plannedPrimaryConfigurations": 9,
+    "plannedPrimaryCostEvaluations": 27,
+    "maximumAdditionalSensitivityConfigurations": 18,
+    "configurationsExecuted": 0,
+    "costEvaluationsExecuted": 0
+  },
+  "frozenDefinitions": false,
+  "reasonDefinitionsNotFrozen": "The PM-03 data gate failed before any market values could be accessed. Entry thresholds, stop geometry, observation horizon, session boundaries, execution assumptions, chronological splits, and opportunity clustering cannot be frozen from evidence in this run.",
+  "selectionObjectives": {
+    "netAccuracyMinimum": 0.6,
+    "netExpectancyRMinimum": 0.2,
+    "netProfitFactorMinimum": 1.5,
+    "stressCostExpectancyRPositive": true,
+    "drawdownObjectiveR": 15,
+    "developmentPositionsTarget": 500,
+    "selectionEvidenceCostScenario": "BASE_COST"
+  },
+  "selectionRule": "Select at most one candidate only after all preregistered base-cost and stress-cost evidence, sample support, uncertainty, stability, drawdown, and execution-feasibility checks are available. Otherwise select none.",
+  "randomSeed": null,
+  "chronologicalSplits": [],
+  "configurationFingerprints": [],
+  "statusLabelForAllResults": "DEVELOPMENT_ONLY_NOT_INDEPENDENTLY_VALIDATED"
+}

@@ -1,0 +1,10 @@
+strategy,cost_mode,fills,accuracy_pct,profit_factor,net_r,max_dd_pct,period_type,validation_status
+B0,STRESS_COST,318,46.23,1.06,10.57,5.26,existing eight-month development,not independent validation
+E02,STRESS_COST,342,47.08,1.1,17.67,5.08,existing eight-month development,not independent validation
+E02_NO_LMP1,STRESS_COST,315,48.89,1.18,29.23,5.45,existing eight-month development,not independent validation
+B0,ZERO_COST,,,,,,candidate months,NOT_RUN_DATA_UNAVAILABLE
+E02,ZERO_COST,,,,,,candidate months,NOT_RUN_DATA_UNAVAILABLE
+E02_NO_LMP1,ZERO_COST,,,,,,candidate months,NOT_RUN_DATA_UNAVAILABLE
+B0,STRESS_COST,,,,,,candidate months,NOT_RUN_DATA_UNAVAILABLE
+E02,STRESS_COST,,,,,,candidate months,NOT_RUN_DATA_UNAVAILABLE
+E02_NO_LMP1,STRESS_COST,,,,,,candidate months,NOT_RUN_DATA_UNAVAILABLE

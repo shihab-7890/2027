@@ -1,0 +1,160 @@
+{
+  "phase": "PM-01",
+  "verdict": "A. PRECISION_INFRASTRUCTURE_READY",
+  "created_utc": "2027-01-01T10:00:14Z",
+  "git_commit": "cd9041cf3e0402b1622c708939b69d6994151ab4",
+  "working_tree_dirty": true,
+  "working_tree_status_sha256": "14ef3e5c07b9ef579f2fef62d1999adc99079cef0b289ec7b00de4069b89dc22",
+  "pm01_only_patch": "data/audit/precision/pm01/PM01_CHANGES.patch",
+  "pm01_only_patch_sha256": "cbc74888cbfb24c3292ff6ab859d694b1592c99cddb3e89d687a075592e42daa",
+  "validation_data_read": false,
+  "sealed_cutoff_exclusive": "2026-12-30T00:00:00Z",
+  "approved_development_periods": [
+    "2025-01",
+    "2025-02",
+    "2026-01",
+    "2026-02",
+    "2026-03",
+    "2026-04",
+    "2026-08",
+    "2026-12 through 2026-12-29"
+  ],
+  "reserved_months_not_read": [
+    "2026-05",
+    "2026-06",
+    "2026-09",
+    "2026-10"
+  ],
+  "raw_source_fingerprint_reference_only": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+  "verification": {
+    "precision_test_command": "node --import tsx --test tests/precision-pm01.test.ts",
+    "precision_test_exit": 0,
+    "precision_smoke_command": "npx tsx scripts/run-precision-research.ts",
+    "precision_smoke_exit": 0,
+    "typecheck_command": "npx tsc --noEmit --incremental false",
+    "typecheck_exit": 0,
+    "test_summary": "12 passed, 0 failed",
+    "smoke_summary": "{\"mode\":\"PRECISION\",\"action\":\"NO_TRADE\",\"reason\":\"PRECISION_STRATEGY_NOT_CONFIGURED\",\"signals\":0}",
+    "full_project_suite_run": true,
+    "full_project_suite_exit": 1,
+    "full_project_suite_tests": 169,
+    "full_project_suite_passed": 161,
+    "full_project_suite_failed": 8,
+    "full_project_suite_failures": [
+      "4 failures: installed better-sqlite3 binary requires unavailable GLIBC_2.33",
+      "4 failures: legacy baseline guard artifacts PHASE_01_BASELINE.json and PHASE_02_BEFORE_AFTER.csv are absent"
+    ]
+  },
+  "preexisting_dirty_paths_preserved": [
+    "src/core/range-analyzer.ts",
+    "src/core/report-builder.ts",
+    "src/core/types.ts",
+    "src/server/runtime.ts",
+    "tsconfig.json",
+    "data/audit/12m-journal/",
+    "data/audit/auto-loop/",
+    "data/audit/phase12b/",
+    "scripts/build-12m-journal.ts",
+    "scripts/phase-step4-replay.ts",
+    "scripts/run-step4-ablations.ts",
+    "scripts/write-phase-step4-report.ts",
+    "scripts/phase12b_audit.py",
+    "src/core/research-strategies.ts",
+    "tests/phase12b_audit_test.py",
+    "FINAGE_PHASE12B_LOSS_RECOVERY.zip",
+    "FINAGE_PHASE13_INDEPENDENT_VALIDATION.zip"
+  ],
+  "source_fingerprints": [
+    {
+      "path": "src/core/precision/types.ts",
+      "sha256": "b02dd165e5d801553ac4ce8d02d15cb0c74cc794a1bd19d2041171db17c9194b",
+      "bytes": 2653
+    },
+    {
+      "path": "src/core/precision/config.ts",
+      "sha256": "7f75887f4723d10a24815612b43b7e4c5d36fad81ee1421d7c987f279ea51e8f",
+      "bytes": 569
+    },
+    {
+      "path": "src/core/precision/context.ts",
+      "sha256": "75c45790f09e4e325347d51f6391086137003d47f50eabe7bcc26f33d71877d5",
+      "bytes": 474
+    },
+    {
+      "path": "src/core/precision/risk.ts",
+      "sha256": "dd6b248cf71b253eeac05c2fc359876bcfa438f1931a839c3ac4d722da14d9b0",
+      "bytes": 496
+    },
+    {
+      "path": "src/core/precision/state.ts",
+      "sha256": "5f85c250371b3612df87bb4914c19adf8181d91d3f327f3d00a9300a9e577ce3",
+      "bytes": 4163
+    },
+    {
+      "path": "src/core/precision/engine.ts",
+      "sha256": "58f84c721baad4a25c6e3c9ec7434d8ee09afaee641b3ed259b4c0b2c91cd377",
+      "bytes": 1630
+    },
+    {
+      "path": "scripts/run-precision-research.ts",
+      "sha256": "54f1928d3e896d9a3fb4c7f0781d30c204f01032c0d19cf267d66a073ba69936",
+      "bytes": 689
+    },
+    {
+      "path": "tests/precision-pm01.test.ts",
+      "sha256": "ff3e1e903cc8ab8e7f82920d05ab60f530221826f1a7d5fba3f14595b3562311",
+      "bytes": 7802
+    },
+    {
+      "path": "scripts/package-precision-pm01.py",
+      "sha256": "88cfadadb10ad5a755c7f4ce65ae9b604422d3c6613b30dc56e4639d0cfb85ef",
+      "bytes": 12424
+    },
+    {
+      "path": "src/core/production-profiles.ts",
+      "sha256": "b1503e722ef63ae46e32c89898fdebdd6425115d05bdeef3ae5acde14755d29e",
+      "bytes": 31957
+    },
+    {
+      "path": "src/core/types.ts",
+      "sha256": "97a4672ca5ddbf29873fea3f7bb17bbf2e6e4ff03042aa5620575f8627c13372",
+      "bytes": 40618
+    },
+    {
+      "path": "tsconfig.json",
+      "sha256": "89301ce8f51449a21bfbb1300027887cde4d2c16561c5cd3e5cf11f1627d7b7d",
+      "bytes": 669
+    },
+    {
+      "path": "data/audit/auto-loop/cache/canonical_B0_ZERO_COST.json",
+      "sha256": "bd0f5613fcd8b8ef9d98b5de9a4875669bd21647f1ccf753164528ec2e9b5c08",
+      "bytes": 417263
+    },
+    {
+      "path": "data/audit/auto-loop/cache/canonical_B0_STRESS_COST.json",
+      "sha256": "f01eeb49465ef240fdb090c97f696785f3c1f77eeb8ee2a0a8ddd2f87171ee30",
+      "bytes": 402886
+    },
+    {
+      "path": "data/audit/auto-loop/cache/canonical_E02_ZERO_COST.json",
+      "sha256": "2b0e7879e1ec14bf56964bc33d263bb2e4f2e91e2207b1932524267bf4df01d0",
+      "bytes": 459383
+    },
+    {
+      "path": "data/audit/auto-loop/cache/canonical_E02_STRESS_COST.json",
+      "sha256": "51275cbd42a4d293bb6eeff33434533daa265e68f65ba17d9695c51909a70d62",
+      "bytes": 439175
+    },
+    {
+      "path": "data/audit/phase12b/01_BASELINE_PARITY.md",
+      "sha256": "52af9511333392fe94075d59cfad02dba9f2ff492fe5b25cbd86a822475891db",
+      "bytes": 510
+    },
+    {
+      "path": "data/audit/12m-journal/phase_step4_replay_report.md",
+      "sha256": "0ffc5604362ac3410b6a41f437d1ec7dfc21432a8be51650634974ba649f0768",
+      "bytes": 4967
+    }
+  ],
+  "note": "No production files changed. The existing production SCALP default is V4_MULTI_PLAYBOOK_5M; V4_5_COMPOUNDER remains available as an explicit profile and was not made the app default."
+}

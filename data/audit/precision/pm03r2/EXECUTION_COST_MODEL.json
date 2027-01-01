@@ -1,0 +1,22 @@
+{
+  "status": "NOT_FROZEN",
+  "label": "DEVELOPMENT_ONLY_NOT_INDEPENDENTLY_VALIDATED",
+  "sourceEvidence": {
+    "historicalBidAsk": "NOT_ESTABLISHED",
+    "historicalSpread": "NOT_ESTABLISHED",
+    "commission": "NOT_VERIFIED",
+    "entrySlippage": "NOT_MEASURED",
+    "exitSlippage": "NOT_MEASURED",
+    "stopExecutionFriction": "NOT_MEASURED",
+    "partialExitCosts": "NOT_MEASURED",
+    "latency": "NOT_MEASURED"
+  },
+  "scenarios": {
+    "ZERO_COST": {"status": "NOT_RUN", "use": "diagnostic only"},
+    "BASE_COST": {"status": "NOT_DEFINED", "observed": false, "assumptions": []},
+    "STRESS_COST": {"status": "NOT_DEFINED", "observed": false, "assumptions": []}
+  },
+  "sensitivityRange": null,
+  "brokerVerified": false,
+  "reason": "No data-readiness pass occurred and no execution-cost evidence was verified."
+}

@@ -1,0 +1,2 @@
+# Baseline parity
+B0 frozen 8m STRESS_COST: 318 fills, 46.23% WR, PF 1.06, +10.57R, 5.26% DD. E02: 342 fills, 47.08% WR, PF 1.10, +17.67R, 5.08% DD. E02_NO_LMP1: 315 fills, 48.89% WR, PF 1.18, +29.23R, 5.45% DD. These match Phase Step 4 saved results. Its fresh B0 fill-ID/time/R replay passed both costs. This phase verifies 342/342 E02 stress cache identities, +17.67R and exact 267/267 pairing with the original 2026 journal; it does not rerun a modified strategy. Four-fill baseline cap remains unchanged.

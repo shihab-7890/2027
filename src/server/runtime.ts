@@ -187,6 +187,8 @@ export interface CachedAnalysisRun {
   candlesByTf: Record<Timeframe, Candle[]>;
   emaByTf: Partial<Record<Timeframe, EmaOverlaySeries>>;
   signals: TradeDossier[];
+  /** Suppression audit kept outside the actionable signal/history list. */
+  suppressedSignals?: TradeDossier[];
   /** Strictly in-memory diagnostic telemetry (zero SQLite bloat; replaced on next Fetch) */
   candidates: CandidateAuditRecord[];
   signalPhysics: SignalPhysicsAudit[];
@@ -723,7 +725,12 @@ class OnDemandDeskRuntime {
           });
         }
       }
-      if (phys?.overlapSkipped || d.deskStatus === "OVERLAP_INFO") {
+      if (
+        phys?.overlapSkipped ||
+        d.deskStatus === "OVERLAP_INFO" ||
+        d.visibilityReason === "SUPPRESSED_OPEN_POSITION" ||
+        d.visibilityReason === "SUPPRESSED_RISK_LOCK"
+      ) {
         d.deskStatus = "OVERLAP_INFO";
       }
       store.saveDossier(d);
@@ -799,6 +806,7 @@ class OnDemandDeskRuntime {
       candlesByTf: analysis.chartCandlesByTf,
       emaByTf,
       signals,
+      suppressedSignals: analysis.suppressedSignals,
       candidates: analysis.candidates,
       signalPhysics: analysis.signalPhysics,
     };
@@ -1140,6 +1148,7 @@ class OnDemandDeskRuntime {
       dataQuality: run.dataQuality,
       snapshot: run.snapshot,
       signals: hydratedSignals,
+      suppressedSignals: run.suppressedSignals,
       candidates: run.candidates,
       signalPhysics: run.signalPhysics,
     };

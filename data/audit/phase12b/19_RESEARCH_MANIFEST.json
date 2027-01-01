@@ -1,0 +1,112 @@
+{
+  "phase": "12B",
+  "verdict": "NO_RELIABLE_PRE_ENTRY_DISTINCTION",
+  "status": "DIAGNOSTIC_COMPLETE_NO_EXPERIMENT",
+  "sealed_cutoff_exclusive": "2026-12-30T00:00:00Z",
+  "months": [
+    "2025-01",
+    "2025-02",
+    "2026-01",
+    "2026-02",
+    "2026-03",
+    "2026-04",
+    "2026-08",
+    "2026-12"
+  ],
+  "baseline_stress": {
+    "B0": {
+      "fills": 318,
+      "r": 10.57
+    },
+    "E02": {
+      "fills": 342,
+      "r": 17.67
+    },
+    "E02_NO_LMP1": {
+      "fills": 315,
+      "r": 29.23
+    }
+  },
+  "trade_count": 342,
+  "original_journal_pairs": 267,
+  "source_scan": "timestamp-gated source scan; OHLC parsed only in four approved warmup/evaluation segments",
+  "experiment": "NOT_RUN",
+  "files": {
+    "01_BASELINE_PARITY.md": {
+      "sha256": "52af9511333392fe94075d59cfad02dba9f2ff492fe5b25cbd86a822475891db",
+      "bytes": 510
+    },
+    "02_CLASSIFICATION_CODE_AUDIT.md": {
+      "sha256": "e9a050bc33ca44ea70a62ad4f830bd3b7ff10f5aee88f0e2d03026c18a60b9bf",
+      "bytes": 2016
+    },
+    "03_CORRECTED_TRADE_JOURNAL.csv": {
+      "sha256": "3c0bbdd44e986a275820808698212c05fc17f36b966312006387b3a2e998e48d",
+      "bytes": 116171
+    },
+    "04_CLASSIFICATION_BEFORE_AFTER.csv": {
+      "sha256": "29a6a0c278182baa70d521879b17828d63265b8fa98f1758c52001bc8de766eb",
+      "bytes": 51039
+    },
+    "05_IMMEDIATE_BLOWOUT_ANALYSIS.csv": {
+      "sha256": "5969bd74c5bd00165ecb0b7780d9504b36ebd5a5a1393f98acf3c78a6234f16d",
+      "bytes": 61058
+    },
+    "06_MATCHED_WINNER_LOSER_ANALYSIS.csv": {
+      "sha256": "cc224fd3e596ecbd9ddd7ba17dbc9719f038d2e6f051d653b70e2626b525f03c",
+      "bytes": 29379
+    },
+    "07_PRE_ENTRY_CONTEXT.csv": {
+      "sha256": "4005766d2fdecd03defe8dd7c85f8469fc369643b4fa5fa557ccd1ff551cb1b6",
+      "bytes": 148708
+    },
+    "08_POST_ENTRY_PATH_ANALYSIS.csv": {
+      "sha256": "e6e258bfe5f0e538bf91123133a1bfe6e8d90c1b53255c301e0c371d756f9517",
+      "bytes": 62822
+    },
+    "09_NEAR_MISS_ANALYSIS.csv": {
+      "sha256": "2b3aaa88ea78e3a8366aa3791506ba7b58d3cf4f7880dca692d0be8321dd5c09",
+      "bytes": 9297
+    },
+    "10_ROOT_CAUSE_RANKING.md": {
+      "sha256": "8bc34114358a9015e51066e8693b3096e91caf26cce5ebb35385db16c9a96c7b",
+      "bytes": 2190
+    },
+    "11_FROZEN_HYPOTHESIS.md": {
+      "sha256": "9e2b263097b0c953934539bd32cf1f9f7b783a5badaaf72152758ae2f879839c",
+      "bytes": 935
+    },
+    "12_EXPERIMENT_COMPARISON.csv": {
+      "sha256": "bee3890fe95f6075a5fe39c30a0077c46b6d5a9475fab13f58fc6786d7c35600",
+      "bytes": 799
+    },
+    "13_MONTHLY_RESULTS.csv": {
+      "sha256": "e40141c635a33a362a85cbdd5f04938d9b630d85eec5cb556ff18511357b5c64",
+      "bytes": 1578
+    },
+    "14_WINNER_RETENTION.csv": {
+      "sha256": "9316c45f7d42c906d4d174280c53af6f91ef2eb0c45b06a8420f20e51124514a",
+      "bytes": 219
+    },
+    "15_STATISTICAL_VALIDATION.md": {
+      "sha256": "79efad5dfb058e591951498f249139b8bda2d5974a96739381c84772d67cd4c0",
+      "bytes": 1886
+    },
+    "16_NO_LOOKAHEAD_TESTS.md": {
+      "sha256": "d6c3883017aad67485a21f72fcf837c4a9b462c77bfe83cb5ff32ae467030454",
+      "bytes": 827
+    },
+    "17_IMPLEMENTATION_CHANGELOG.md": {
+      "sha256": "43eb00bbbce5aa0a15a13dceb60c745edc4362e55d98f9d1dad00904192d5acb",
+      "bytes": 328
+    },
+    "18_FINAL_TRADER_DECISION.md": {
+      "sha256": "1d73aca65d0eee6b511eeac47ba48f8d8c62e0858ed5ce32fba34ca5d1daf09b",
+      "bytes": 2395
+    },
+    "phase12b_summary.json": {
+      "sha256": "9c584f46f7f7c454c2872d896103c56b65ed91ddc255ce9ebdba9397ac5cd7e2",
+      "bytes": 5776
+    }
+  }
+}

@@ -1,0 +1,2 @@
+profile,status,original_e02_winners,winners_preserved,losses_avoided,displaced_trades,newly_admitted_trades,reason
+E02_ENTRY_QUALITY_RECOVERY,NOT_RUN,161,,,,,"No modified replay, so no counterfactual retention claim"

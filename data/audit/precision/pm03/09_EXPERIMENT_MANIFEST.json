@@ -1,0 +1,43 @@
+{
+  "phase": "PM-03",
+  "status": "STOPPED_AT_DATA_GATE",
+  "verdict": "D_DATA_OR_EXECUTION_MODEL_INSUFFICIENT",
+  "resultLabel": "DEVELOPMENT_ONLY_NOT_INDEPENDENTLY_VALIDATED",
+  "createdUtc": "2027-01-01",
+  "repositoryRevision": "cd9041cf3e0402b1622c708939b69d6994151ab4",
+  "workingTree": "already contained unrelated uncommitted work before PM-03; PM-03 added only isolated precision loader/test/runner and audit artifacts",
+  "authorizationPolicyFingerprint": "afcf7afff4ce415e322fd2a9bd93099c5f7ef141103afa956e73a9a5f0d511b7",
+  "cutoffExclusive": "2026-12-30T00:00:00Z",
+  "source": {
+    "path": "data/audit/phase10c-11/source-data/02_RAW_1M_CANDLES.csv",
+    "manifestFingerprint": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+    "trustedPartitionIndexSha256": null,
+    "opened": false,
+    "readByPm03": false
+  },
+  "experiments": [],
+  "plannedMatrix": {
+    "entryFamilies": ["P01_MOMENTUM_PULLBACK", "P02_LIQUIDITY_SWEEP_RECLAIM", "P03_SESSION_BREAKOUT_CONTINUATION"],
+    "exitModels": ["E01_FIXED_2R", "E02_HALF_BOOK_AND_BREAKEVEN", "E03_FIXED_1R"],
+    "costScenarios": ["ZERO_COST_DIAGNOSTIC", "BASE_COST", "STRESS_COST"],
+    "plannedConfigurations": 9,
+    "plannedCostEvaluations": 27,
+    "additionalConfigurationMaximum": 18,
+    "executedConfigurations": 0
+  },
+  "randomSeeds": [],
+  "configurationHashes": [],
+  "dataIdentifiersUsed": [],
+  "reproductionCommands": [
+    "node --import tsx --test tests/precision-pm03-loader.test.ts",
+    "node --import tsx --test tests/precision-pm02a-protection.test.ts",
+    "node --import tsx --test tests/precision-pm01.test.ts",
+    "npx tsc --noEmit --incremental false",
+    "npx tsx scripts/run-precision-research.ts",
+    "npx tsx scripts/run-precision-pm03.ts"
+  ],
+  "reservedDataAccessedDuringPm03": false,
+  "externalDataRetrieved": false,
+  "productionPrecisionActivated": false,
+  "liveExecution": false
+}

@@ -1,0 +1,5 @@
+{
+  "status": "NO_CANDIDATE_SELECTED",
+  "reason": "No authorized market data was acquired and no strategy experiment ran.",
+  "productionActivation": false
+}

@@ -1,0 +1,20 @@
+{
+  "phase": "PM-03R2",
+  "status": "NO_DATASET_ACQUIRED",
+  "label": "DEVELOPMENT_ONLY_NOT_INDEPENDENTLY_VALIDATED",
+  "instrument": "XAUUSD",
+  "resolution": "M1",
+  "authorizationAmendment": "SCOPED_RETRIEVAL_AUTHORIZATION.json",
+  "cutoffExclusive": "2026-12-30T00:00:00Z",
+  "storageRoot": "data/precision/development/xauusd/",
+  "partitions": [],
+  "firstTimestamp": null,
+  "lastTimestamp": null,
+  "usableTradingDays": null,
+  "sourceLineage": "No provider request was made; no source response or partition exists.",
+  "knownLimitations": [
+    "Independent incident review is pending.",
+    "Finage account entitlement, quota and no-additional-charge status are unverified.",
+    "Original mixed-period source remains blocked by the PM-03 loader."
+  ]
+}

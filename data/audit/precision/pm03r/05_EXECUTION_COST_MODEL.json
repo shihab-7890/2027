@@ -1,0 +1,24 @@
+{
+  "status": "NOT_FROZEN_NO_STRATEGY_EVALUATION",
+  "label": "DEVELOPMENT_ONLY_NOT_INDEPENDENTLY_VALIDATED",
+  "instrument": "XAUUSD",
+  "evidence": {
+    "historicalBidAsk": "NOT_ESTABLISHED",
+    "historicalSpread": "NOT_ESTABLISHED",
+    "commissionSchedule": "NOT_VERIFIED_FOR_A_RESEARCH_ACCOUNT",
+    "entrySlippage": "NOT_MEASURED",
+    "exitSlippage": "NOT_MEASURED",
+    "stopSlippage": "NOT_MEASURED",
+    "partialExitCosts": "NOT_MEASURED",
+    "latency": "NOT_MEASURED"
+  },
+  "scenarios": {
+    "ZERO_COST": {"status": "NOT_RUN", "purpose": "diagnostic only"},
+    "BASE_COST": {"status": "NOT_DEFINED", "evidence": []},
+    "STRESS_COST": {"status": "NOT_DEFINED", "evidence": []}
+  },
+  "sensitivityRange": null,
+  "providerRequestMade": false,
+  "costOrSubscriptionApproval": "NOT_ESTABLISHED",
+  "note": "No cost assumptions were selected or evaluated. No cost-adjusted profitability claim is made."
+}

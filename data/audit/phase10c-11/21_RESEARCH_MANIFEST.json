@@ -1,0 +1,909 @@
+{
+  "phase": "PHASE_10C_11_DEVELOPMENT",
+  "rawCsvSha256": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+  "rawBars": 332703,
+  "eligibleDays": 170,
+  "cutoffExclusive": "2026-12-30T00:00:00Z",
+  "costs": {
+    "spread": 0,
+    "commission": 0,
+    "slippage": 0,
+    "fees": 0,
+    "signalGateReferenceCost": 0
+  },
+  "risk": {
+    "riskPctOverride": 0.25,
+    "dailyFillCap": 4,
+    "positionMutex": 1,
+    "baselinePsychologyGuards": "unchanged"
+  },
+  "experimentConfiguration": {
+    "E00": {
+      "admission": "baseline",
+      "result": {
+        "experimentId": "E00",
+        "detected": "1086",
+        "uniqueOpportunities": "1086",
+        "generatedSignals": "536",
+        "pending": "136",
+        "approvedNonoverlap": "336",
+        "overlapping": "64",
+        "trades": "336",
+        "wins": "166",
+        "losses": "169",
+        "breakevens": "1",
+        "wrPct": "49.4",
+        "fullTpRate": "49.11",
+        "profitFactor": "1.22",
+        "netR": "36.84",
+        "averageR": "0.1096",
+        "maxDrawdownR": "16.42",
+        "maxEquityDrawdownPct": "4.05",
+        "maxConsecutiveLosses": "11",
+        "averageTradesPerDay": "1.98",
+        "days0": "22",
+        "days1": "32",
+        "days2": "61",
+        "days3": "38",
+        "days4": "17",
+        "days3to4Pct": "32.35",
+        "positiveMonths": "6",
+        "netRExDec": "9.14",
+        "originalWinnersRetained": "166",
+        "originalWinnersLost": "0",
+        "originalLossesAvoided": "0",
+        "additionalWinners": "0",
+        "additionalLosses": "0",
+        "averageRawSignalsPerDay": "3.15"
+      }
+    },
+    "E01": {
+      "admission": "all_pending",
+      "result": {
+        "experimentId": "E01",
+        "detected": "1096",
+        "uniqueOpportunities": "1096",
+        "generatedSignals": "490",
+        "pending": "0",
+        "approvedNonoverlap": "391",
+        "overlapping": "99",
+        "trades": "391",
+        "wins": "197",
+        "losses": "192",
+        "breakevens": "2",
+        "wrPct": "50.38",
+        "fullTpRate": "50.13",
+        "profitFactor": "1.28",
+        "netR": "52.76",
+        "averageR": "0.1349",
+        "maxDrawdownR": "14.86",
+        "maxEquityDrawdownPct": "3.66",
+        "maxConsecutiveLosses": "10",
+        "averageTradesPerDay": "2.3",
+        "days0": "14",
+        "days1": "26",
+        "days2": "59",
+        "days3": "37",
+        "days4": "34",
+        "days3to4Pct": "41.76",
+        "positiveMonths": "6",
+        "netRExDec": "25.55",
+        "originalWinnersRetained": "150",
+        "originalWinnersLost": "16",
+        "originalLossesAvoided": "21",
+        "additionalWinners": "47",
+        "additionalLosses": "44",
+        "averageRawSignalsPerDay": "2.88"
+      }
+    },
+    "E02": {
+      "admission": "p3_long_pending",
+      "result": {
+        "experimentId": "E02",
+        "detected": "1089",
+        "uniqueOpportunities": "1089",
+        "generatedSignals": "520",
+        "pending": "74",
+        "approvedNonoverlap": "366",
+        "overlapping": "80",
+        "trades": "366",
+        "wins": "185",
+        "losses": "180",
+        "breakevens": "1",
+        "wrPct": "50.55",
+        "fullTpRate": "50.27",
+        "profitFactor": "1.27",
+        "netR": "48.88",
+        "averageR": "0.1336",
+        "maxDrawdownR": "16.23",
+        "maxEquityDrawdownPct": "4",
+        "maxConsecutiveLosses": "10",
+        "averageTradesPerDay": "2.15",
+        "days0": "17",
+        "days1": "33",
+        "days2": "55",
+        "days3": "37",
+        "days4": "28",
+        "days3to4Pct": "38.24",
+        "positiveMonths": "6",
+        "netRExDec": "17.37",
+        "originalWinnersRetained": "162",
+        "originalWinnersLost": "4",
+        "originalLossesAvoided": "8",
+        "additionalWinners": "23",
+        "additionalLosses": "19",
+        "averageRawSignalsPerDay": "3.06"
+      }
+    },
+    "E03": {
+      "admission": "other_pending",
+      "result": {
+        "experimentId": "E03",
+        "detected": "1092",
+        "uniqueOpportunities": "1092",
+        "generatedSignals": "504",
+        "pending": "57",
+        "approvedNonoverlap": "363",
+        "overlapping": "84",
+        "trades": "363",
+        "wins": "179",
+        "losses": "182",
+        "breakevens": "2",
+        "wrPct": "49.31",
+        "fullTpRate": "49.04",
+        "profitFactor": "1.23",
+        "netR": "40.91",
+        "averageR": "0.1127",
+        "maxDrawdownR": "13.82",
+        "maxEquityDrawdownPct": "3.42",
+        "maxConsecutiveLosses": "10",
+        "averageTradesPerDay": "2.14",
+        "days0": "17",
+        "days1": "28",
+        "days2": "63",
+        "days3": "39",
+        "days4": "23",
+        "days3to4Pct": "36.47",
+        "positiveMonths": "5",
+        "netRExDec": "17.51",
+        "originalWinnersRetained": "154",
+        "originalWinnersLost": "12",
+        "originalLossesAvoided": "14",
+        "additionalWinners": "25",
+        "additionalLosses": "27",
+        "averageRawSignalsPerDay": "2.96"
+      }
+    },
+    "E04": {
+      "admission": "regime_route",
+      "result": {
+        "experimentId": "E04",
+        "detected": "1068",
+        "uniqueOpportunities": "1068",
+        "generatedSignals": "640",
+        "pending": "567",
+        "approvedNonoverlap": "73",
+        "overlapping": "0",
+        "trades": "73",
+        "wins": "34",
+        "losses": "39",
+        "breakevens": "0",
+        "wrPct": "46.58",
+        "fullTpRate": "46.58",
+        "profitFactor": "1.09",
+        "netR": "3.62",
+        "averageR": "0.0496",
+        "maxDrawdownR": "6.38",
+        "maxEquityDrawdownPct": "1.59",
+        "maxConsecutiveLosses": "4",
+        "averageTradesPerDay": "0.43",
+        "days0": "113",
+        "days1": "44",
+        "days2": "11",
+        "days3": "1",
+        "days4": "1",
+        "days3to4Pct": "1.18",
+        "positiveMonths": "3",
+        "netRExDec": "4.33",
+        "originalWinnersRetained": "27",
+        "originalWinnersLost": "139",
+        "originalLossesAvoided": "137",
+        "additionalWinners": "7",
+        "additionalLosses": "7",
+        "averageRawSignalsPerDay": "3.76"
+      }
+    },
+    "E05": {
+      "admission": "entry_quality",
+      "result": {
+        "experimentId": "E05",
+        "detected": "1076",
+        "uniqueOpportunities": "1076",
+        "generatedSignals": "578",
+        "pending": "293",
+        "approvedNonoverlap": "248",
+        "overlapping": "37",
+        "trades": "248",
+        "wins": "119",
+        "losses": "128",
+        "breakevens": "1",
+        "wrPct": "47.98",
+        "fullTpRate": "47.58",
+        "profitFactor": "1.16",
+        "netR": "20.33",
+        "averageR": "0.082",
+        "maxDrawdownR": "12.91",
+        "maxEquityDrawdownPct": "3.2",
+        "maxConsecutiveLosses": "10",
+        "averageTradesPerDay": "1.46",
+        "days0": "43",
+        "days1": "44",
+        "days2": "53",
+        "days3": "22",
+        "days4": "8",
+        "days3to4Pct": "17.65",
+        "positiveMonths": "4",
+        "netRExDec": "8.76",
+        "originalWinnersRetained": "104",
+        "originalWinnersLost": "62",
+        "originalLossesAvoided": "58",
+        "additionalWinners": "15",
+        "additionalLosses": "17",
+        "averageRawSignalsPerDay": "3.4"
+      }
+    },
+    "E06": {
+      "admission": "p4_standalone",
+      "result": {
+        "experimentId": "E06",
+        "detected": "0",
+        "uniqueOpportunities": "0",
+        "generatedSignals": "0",
+        "pending": "0",
+        "approvedNonoverlap": "0",
+        "overlapping": "0",
+        "trades": "0",
+        "wins": "0",
+        "losses": "0",
+        "breakevens": "0",
+        "wrPct": "0",
+        "fullTpRate": "0",
+        "profitFactor": "0",
+        "netR": "0",
+        "averageR": "0",
+        "maxDrawdownR": "0",
+        "maxEquityDrawdownPct": "0",
+        "maxConsecutiveLosses": "0",
+        "averageTradesPerDay": "0",
+        "days0": "170",
+        "days1": "0",
+        "days2": "0",
+        "days3": "0",
+        "days4": "0",
+        "days3to4Pct": "0",
+        "positiveMonths": "0",
+        "netRExDec": "0",
+        "originalWinnersRetained": "0",
+        "originalWinnersLost": "166",
+        "originalLossesAvoided": "169",
+        "additionalWinners": "0",
+        "additionalLosses": "0",
+        "averageRawSignalsPerDay": "0"
+      }
+    },
+    "E07": {
+      "admission": "baseline_plus_p4",
+      "result": {
+        "experimentId": "E07",
+        "detected": "1086",
+        "uniqueOpportunities": "1086",
+        "generatedSignals": "536",
+        "pending": "136",
+        "approvedNonoverlap": "336",
+        "overlapping": "64",
+        "trades": "336",
+        "wins": "166",
+        "losses": "169",
+        "breakevens": "1",
+        "wrPct": "49.4",
+        "fullTpRate": "49.11",
+        "profitFactor": "1.22",
+        "netR": "36.84",
+        "averageR": "0.1096",
+        "maxDrawdownR": "16.42",
+        "maxEquityDrawdownPct": "4.05",
+        "maxConsecutiveLosses": "11",
+        "averageTradesPerDay": "1.98",
+        "days0": "22",
+        "days1": "32",
+        "days2": "61",
+        "days3": "38",
+        "days4": "17",
+        "days3to4Pct": "32.35",
+        "positiveMonths": "6",
+        "netRExDec": "9.14",
+        "originalWinnersRetained": "166",
+        "originalWinnersLost": "0",
+        "originalLossesAvoided": "0",
+        "additionalWinners": "0",
+        "additionalLosses": "0",
+        "averageRawSignalsPerDay": "3.15"
+      }
+    },
+    "E08": {
+      "admission": "p3_long_pending_plus_p4",
+      "result": {
+        "experimentId": "E08",
+        "detected": "1089",
+        "uniqueOpportunities": "1089",
+        "generatedSignals": "520",
+        "pending": "74",
+        "approvedNonoverlap": "366",
+        "overlapping": "80",
+        "trades": "366",
+        "wins": "185",
+        "losses": "180",
+        "breakevens": "1",
+        "wrPct": "50.55",
+        "fullTpRate": "50.27",
+        "profitFactor": "1.27",
+        "netR": "48.88",
+        "averageR": "0.1336",
+        "maxDrawdownR": "16.23",
+        "maxEquityDrawdownPct": "4",
+        "maxConsecutiveLosses": "10",
+        "averageTradesPerDay": "2.15",
+        "days0": "17",
+        "days1": "33",
+        "days2": "55",
+        "days3": "37",
+        "days4": "28",
+        "days3to4Pct": "38.24",
+        "positiveMonths": "6",
+        "netRExDec": "17.37",
+        "originalWinnersRetained": "162",
+        "originalWinnersLost": "4",
+        "originalLossesAvoided": "8",
+        "additionalWinners": "23",
+        "additionalLosses": "19",
+        "averageRawSignalsPerDay": "3.06"
+      }
+    },
+    "E09": {
+      "admission": "regime_route_plus_entry_quality",
+      "result": {
+        "experimentId": "E09",
+        "detected": "1065",
+        "uniqueOpportunities": "1065",
+        "generatedSignals": "650",
+        "pending": "606",
+        "approvedNonoverlap": "44",
+        "overlapping": "0",
+        "trades": "44",
+        "wins": "20",
+        "losses": "24",
+        "breakevens": "0",
+        "wrPct": "45.45",
+        "fullTpRate": "45.45",
+        "profitFactor": "1.05",
+        "netR": "1.1",
+        "averageR": "0.025",
+        "maxDrawdownR": "7.62",
+        "maxEquityDrawdownPct": "1.89",
+        "maxConsecutiveLosses": "5",
+        "averageTradesPerDay": "0.26",
+        "days0": "132",
+        "days1": "32",
+        "days2": "6",
+        "days3": "0",
+        "days4": "0",
+        "days3to4Pct": "0",
+        "positiveMonths": "4",
+        "netRExDec": "0.81",
+        "originalWinnersRetained": "16",
+        "originalWinnersLost": "150",
+        "originalLossesAvoided": "151",
+        "additionalWinners": "4",
+        "additionalLosses": "6",
+        "averageRawSignalsPerDay": "3.82"
+      }
+    },
+    "E10": {
+      "admission": "regime_route_plus_entry_quality_plus_p4",
+      "result": {
+        "experimentId": "E10",
+        "detected": "1065",
+        "uniqueOpportunities": "1065",
+        "generatedSignals": "650",
+        "pending": "606",
+        "approvedNonoverlap": "44",
+        "overlapping": "0",
+        "trades": "44",
+        "wins": "20",
+        "losses": "24",
+        "breakevens": "0",
+        "wrPct": "45.45",
+        "fullTpRate": "45.45",
+        "profitFactor": "1.05",
+        "netR": "1.1",
+        "averageR": "0.025",
+        "maxDrawdownR": "7.62",
+        "maxEquityDrawdownPct": "1.89",
+        "maxConsecutiveLosses": "5",
+        "averageTradesPerDay": "0.26",
+        "days0": "132",
+        "days1": "32",
+        "days2": "6",
+        "days3": "0",
+        "days4": "0",
+        "days3to4Pct": "0",
+        "positiveMonths": "4",
+        "netRExDec": "0.81",
+        "originalWinnersRetained": "16",
+        "originalWinnersLost": "150",
+        "originalLossesAvoided": "151",
+        "additionalWinners": "4",
+        "additionalLosses": "6",
+        "averageRawSignalsPerDay": "3.82"
+      }
+    },
+    "E11": {
+      "admission": "p3_long_pending_plus_regime_route_plus_entry_quality_plus_p4",
+      "result": {
+        "experimentId": "E11",
+        "detected": "1067",
+        "uniqueOpportunities": "1067",
+        "generatedSignals": "643",
+        "pending": "581",
+        "approvedNonoverlap": "61",
+        "overlapping": "1",
+        "trades": "61",
+        "wins": "33",
+        "losses": "28",
+        "breakevens": "0",
+        "wrPct": "54.1",
+        "fullTpRate": "54.1",
+        "profitFactor": "1.46",
+        "netR": "12.8",
+        "averageR": "0.2098",
+        "maxDrawdownR": "9.3",
+        "maxEquityDrawdownPct": "2.3",
+        "maxConsecutiveLosses": "6",
+        "averageTradesPerDay": "0.36",
+        "days0": "117",
+        "days1": "45",
+        "days2": "8",
+        "days3": "0",
+        "days4": "0",
+        "days3to4Pct": "0",
+        "positiveMonths": "5",
+        "netRExDec": "8.89",
+        "originalWinnersRetained": "16",
+        "originalWinnersLost": "150",
+        "originalLossesAvoided": "151",
+        "additionalWinners": "17",
+        "additionalLosses": "10",
+        "averageRawSignalsPerDay": "3.78"
+      }
+    }
+  },
+  "p4": {
+    "candidates": 0,
+    "overlapExistingSignals": 0,
+    "uniqueNewOpportunities": 0,
+    "executed": 0,
+    "wins": 0,
+    "losses": 0,
+    "netR": 0,
+    "wrPct": 0,
+    "avgPerDay": 0,
+    "rejects": {
+      "EXPIRED": 21,
+      "SESSION": 130,
+      "NO_ACCEPTANCE": 28,
+      "STOP_WIDTH": 27
+    }
+  },
+  "files": {
+    "01_BASELINE_PARITY.md": {
+      "sha256": "7bbbc66299fc4117b057329ed8c08a00897bb846a59e07e569be04e2ecf41991",
+      "bytes": 1118
+    },
+    "02_RESEARCH_RULES_FROZEN.md": {
+      "sha256": "3690b3939e78d4709dd5c0654e8f06b9520143e0f68ee7960151acb0ab84ad8c",
+      "bytes": 5070
+    },
+    "03_SELECTIVE_PENDING_RESULTS.csv": {
+      "sha256": "ffaf1412065b8c750aa3e22aa3b2a9016d4344e9008bd21e16c697bfd26af282",
+      "bytes": 1978
+    },
+    "04_EXECUTION_TIMING_CORRECTION.md": {
+      "sha256": "57a9975537e197c1ae298afb59853dd2d8163b145c2664beb0fb42b9f00b6fac",
+      "bytes": 1771
+    },
+    "05_MARKET_REGIME_ANALYSIS.csv": {
+      "sha256": "134097e8daac7bdaf1e0b180f57b547b5b9d83843a98aa7e921363a7a610d158",
+      "bytes": 60853
+    },
+    "06_ENTRY_QUALITY_RESULTS.csv": {
+      "sha256": "8d486d37def73c1aeee9b97efa7203e225c79befb1e38c40c1473057a9b9ce06",
+      "bytes": 1090
+    },
+    "07_P4_STRATEGY_SPECIFICATION.md": {
+      "sha256": "239d708b16e32a41f097bb943d634d1acb4f10f81e6002080468d7b52ec53d40",
+      "bytes": 1127
+    },
+    "08_P4_COMPLETE_TRADE_LEDGER.csv": {
+      "sha256": "b1cf4212aeacd5a7f1a094fb632f49d5133cdf8653c687f0eb0119dc4f60b482",
+      "bytes": 200
+    },
+    "09_CONVICTION_SCORE_EVALUATION.csv": {
+      "sha256": "4619caf6cc73e6a0c84825b111110a760bf8c49160acf9a6a8abe4669531e0fc",
+      "bytes": 33738
+    },
+    "10_ALL_EXPERIMENT_COMPARISON.csv": {
+      "sha256": "3ce9a71de46376719737e21b6aa8403f6a20a48121bec342ef6bae4ae920f558",
+      "bytes": 1991
+    },
+    "11_MONTHLY_COMPARISON.csv": {
+      "sha256": "279f8eef016cbf3b0d50c74d0070207b2910d12e5e4b4757c2ae450e4607e0b6",
+      "bytes": 8652
+    },
+    "12_DAILY_SIGNAL_COMPARISON.csv": {
+      "sha256": "a4c385c485f9fef9dee94fdc26e2396d57651bbb899b3bfe6c18c5c4d5ea0e63",
+      "bytes": 45882
+    },
+    "13_PLAYBOOK_DIRECTION_COMPARISON.csv": {
+      "sha256": "cf13a88d645540a52ec732a15afdc74c10128d2105db6da4cdbfd743086408b5",
+      "bytes": 5367
+    },
+    "14_MATCHED_TRADE_DIFFERENCES.csv": {
+      "sha256": "f395c5c5488c182fbf4ec1f10cc46fc24f4e2b2be2f1fac04e4fadf5e7e31d37",
+      "bytes": 517199
+    },
+    "15_WINNER_RETENTION_ANALYSIS.csv": {
+      "sha256": "e71b2775deaa214d2c2f781546b468b1fbd06d8510cb60e85d1c24d2ba0759a1",
+      "bytes": 470
+    },
+    "16_LOSS_RECOVERY_ANALYSIS.csv": {
+      "sha256": "359fed74db7e7062f43443fe653ac9afb3362751f23b180dfc384361c4b442fa",
+      "bytes": 1405
+    },
+    "17_STATISTICAL_VALIDATION.md": {
+      "sha256": "ab1c469c000dd56d199255ca871760bca38c2b37fd685ac83174d9ff893533b6",
+      "bytes": 1659
+    },
+    "18_NO_LOOKAHEAD_TESTS.md": {
+      "sha256": "500964e9271bd449fcb1c43d069a2f4d1d6e6eaaf0e784e10593f2187f2fa25c",
+      "bytes": 937
+    },
+    "19_COMPLETE_TRADE_LEDGERS.csv": {
+      "sha256": "0ebb09656482764b5704c86881389c690279812b0dd65f2868b3e47ca71907b1",
+      "bytes": 608020
+    },
+    "20_FINAL_TRADER_DECISION.md": {
+      "sha256": "893ef2a15252fb75a03efe8acd1f4f4eee21b141a6ee82193e5a5dd82088e13a",
+      "bytes": 4775
+    },
+    "22_IMPLEMENTATION_CHANGELOG.md": {
+      "sha256": "2df3426c81fc2df849af33139d6728943d06690d36ffd80b9a35753fc1eaf560",
+      "bytes": 1166
+    },
+    "checkpoint-E00.json": {
+      "sha256": "f915a2aa5b97db0b203a05d90ba7bf837f4fbae40976dc0fcfd48260ce1fd8e6",
+      "bytes": 165123
+    },
+    "checkpoint-E01.json": {
+      "sha256": "791208bfe6d40423490c34dd9c40c98bd109ffe2548699127753df5f7e5276be",
+      "bytes": 192084
+    },
+    "checkpoint-E02.json": {
+      "sha256": "20c200fb450a85874fde075aa2bf8db5fe762f16b2337acdd7914a798d77a248",
+      "bytes": 179811
+    },
+    "checkpoint-E03.json": {
+      "sha256": "1be8ebf2fb34d9ac11e61b5e1cd40eb8deac8a7111cee3feba3918362058da1a",
+      "bytes": 178400
+    },
+    "checkpoint-E04.json": {
+      "sha256": "2b09d9a3dc0c882fc6effbaebacc2d67a62b87eb534896d3220f6a30b1270f8b",
+      "bytes": 36337
+    },
+    "checkpoint-E05.json": {
+      "sha256": "066340d667abb84f72ec0ab900f40a76b4c43e060a38b5de1785406a19541a19",
+      "bytes": 122040
+    },
+    "checkpoint-E07.json": {
+      "sha256": "bab0daf7a1b6c8554048272d13fdb633abd419d8fc58083d3578f60ec3b828b7",
+      "bytes": 165123
+    },
+    "checkpoint-E08.json": {
+      "sha256": "d44218e157b4fa3e145bb8ba33652b61b42099d26241aebf17b5404cce685f74",
+      "bytes": 179811
+    },
+    "checkpoint-E09.json": {
+      "sha256": "ee56a3a4524ec7b36622d81819607b2ec891435af7f047c372fc603999c3d781",
+      "bytes": 22094
+    },
+    "checkpoint-E10.json": {
+      "sha256": "0528055836faaf41e8b54c4878423227be150807563ae2f4f0ef9acc425a41ca",
+      "bytes": 22094
+    },
+    "checkpoint-E11.json": {
+      "sha256": "5b6033791f7daaf6c087848d000347293f5d555a1ed056a7651880459d54d6e1",
+      "bytes": 30408
+    },
+    "context-analysis.ts": {
+      "sha256": "496262e5f2cd122b704a2d7451d4865b985dc775d64a843651cefffc17e139df",
+      "bytes": 1679
+    },
+    "finalize.py": {
+      "sha256": "873e6e320c5e97b4759cd5128e1b6782befcc7f2785578d6de908fa884505102",
+      "bytes": 15677
+    },
+    "no-lookahead.test.ts": {
+      "sha256": "f7970a8f641d66c09800267c9b0f1775f0a74f296ba40551e922e7f0961cd6b0",
+      "bytes": 1202
+    },
+    "p4-candidates.csv": {
+      "sha256": "3185392c45145e1733a011f67d5aca7938dbda9589eec0de20cdcc651eb094a8",
+      "bytes": 156
+    },
+    "p4-standalone.ts": {
+      "sha256": "6fa0c337e828a4f9f257f3858c3fb07dd18cf24896bea4ea4bad29e343484aa6",
+      "bytes": 9971
+    },
+    "p4-summary.json": {
+      "sha256": "1b6eb635655b8f7ee956ca02ca1ce39d4aac6b375f61c7ec54d1250534e3c95c",
+      "bytes": 278
+    },
+    "regime-summary.csv": {
+      "sha256": "af3c45ec995b6ccc828ff2acd0f75cf6abe2670dda29a72603c8508271158d82",
+      "bytes": 1266
+    },
+    "replay.log": {
+      "sha256": "efa742b6880337cfe3ea7aa2312f57ab2dad5f05638f44990d3e4924486d6344",
+      "bytes": 11119
+    },
+    "research-core/backtest-runner.ts": {
+      "sha256": "d83d1d217099f6712547f3683af69aa01d52a67f81662ae76c0cf8fec32beda2",
+      "bytes": 20476
+    },
+    "research-core/breakout-retest.ts": {
+      "sha256": "19da5ba6701dffc709800d2159c75ce92d3ecd89680482cbfd663cbd80fa778d",
+      "bytes": 30592
+    },
+    "research-core/btc-structure-momentum.ts": {
+      "sha256": "b54e9eff78ae541478df6d948839afb15adfd03e73a6542a19781c58f2274588",
+      "bytes": 18729
+    },
+    "research-core/burst-filter.ts": {
+      "sha256": "9b7dfef00fff32d5b8fb439ca9b72fb3a3ba64c548360080272882aa4521ad37",
+      "bytes": 12552
+    },
+    "research-core/config-resolver.ts": {
+      "sha256": "4d51bb495e9ed999b8c77cc220deadea2a7c36a0ca653bbb80f892f263b75db3",
+      "bytes": 16420
+    },
+    "research-core/conviction.ts": {
+      "sha256": "d2e0954c28ecf2be3e6834aa0a51095be082abc50589c3c416740cf3ea6895af",
+      "bytes": 13234
+    },
+    "research-core/divergence.ts": {
+      "sha256": "ae77cfd5ec90b93b4a3074a0bd9e76390b82803509ac16c3c87ffb8f8d6e8c17",
+      "bytes": 5159
+    },
+    "research-core/engine.ts": {
+      "sha256": "853ec100a68eb79b021a0aa0b3565c00d0f7dff59d652412af8454a1cf200ed3",
+      "bytes": 50504
+    },
+    "research-core/high-wr-engine.ts": {
+      "sha256": "c50496b3f060198876f0b84d9bb4adc07842fc9875dab2109154025f0ad2d11e",
+      "bytes": 26991
+    },
+    "research-core/htfTide.ts": {
+      "sha256": "8640cee8291dcf2bef25612c38a860ad217f95c2171ff94b41b628bd118d53ea",
+      "bytes": 11691
+    },
+    "research-core/indicators.ts": {
+      "sha256": "0b9cf92586889d4257534876110d3c8ad186ca0c548b386e6550b8df6793aab4",
+      "bytes": 9362
+    },
+    "research-core/lbma-guard.ts": {
+      "sha256": "90fae6a77c766153d88938a4e71315d685306a5124545694000b43de3504dcfc",
+      "bytes": 2991
+    },
+    "research-core/liquidity-trap.ts": {
+      "sha256": "5b199fb76d544800e27f2458139d2cfcd599fab1902941fbe642af277ce7027d",
+      "bytes": 9494
+    },
+    "research-core/macro-calendar.ts": {
+      "sha256": "87fd8f5a844d91d2e9adf5ddd6ce22774cfa6db4554befca220d5aadc7ec0b70",
+      "bytes": 14905
+    },
+    "research-core/magnets.ts": {
+      "sha256": "37e776191c262305fe53859616bb772475e0a3a125b43e347cf37943b1283096",
+      "bytes": 8947
+    },
+    "research-core/managed-exit.ts": {
+      "sha256": "75aeaa02a54206e6bf3e1004677e62cf8121bbe18b120a1a988ebaa223abe8fa",
+      "bytes": 18211
+    },
+    "research-core/market-behaviour.ts": {
+      "sha256": "f0cfb1eb2a8ec2f7d0c7f3d13ee1111e40b7e8efc543b7c0ae958e8c32b462b7",
+      "bytes": 16475
+    },
+    "research-core/market-context.ts": {
+      "sha256": "fe811dfdae775a854c24aa9eec4b2b83b438568800f200214d28041be3209ea4",
+      "bytes": 59949
+    },
+    "research-core/news-blackout.ts": {
+      "sha256": "7f3ac0e7d5c5d51459471e88a2f08e300fbbfd3234f9981382dda01d38f2f6f2",
+      "bytes": 2258
+    },
+    "research-core/participation.ts": {
+      "sha256": "45c41525c7c686d4f1b114c91a80cccca27014b76e76da63559fcd7b5218ec2e",
+      "bytes": 2757
+    },
+    "research-core/phase3-stats.ts": {
+      "sha256": "736156daa6cec1b02a850fe33751e8f3f792aa819743acb419e788317b1cba2b",
+      "bytes": 13386
+    },
+    "research-core/phase4-reconciliation.ts": {
+      "sha256": "8402a6b42faf5af0d4ce80115b4311eaeecd37f85424e9f04ea5bebb5dfc895d",
+      "bytes": 24581
+    },
+    "research-core/portfolio-arbitrator.ts": {
+      "sha256": "b23664512b1e0d24a7fe4635bb52a5eaf0d359e53cabb0120a5b2abe9fc8eaed",
+      "bytes": 11135
+    },
+    "research-core/portfolio-risk.ts": {
+      "sha256": "89ce3096e75286233f4e1d270dd75bbcd2ae12e1ae9eb90fe7bb7b75c64487df",
+      "bytes": 9223
+    },
+    "research-core/probability-calibrator.ts": {
+      "sha256": "b012f90006ba18c59c469d337e18562311d299dd43eb60b1ecb704b3982a032d",
+      "bytes": 15436
+    },
+    "research-core/production-profiles.ts": {
+      "sha256": "b1503e722ef63ae46e32c89898fdebdd6425115d05bdeef3ae5acde14755d29e",
+      "bytes": 31957
+    },
+    "research-core/psychology-guard.ts": {
+      "sha256": "5534577a83b3b56accf2a9fe87722aa71c3cdff1e2968b59dd19be4936bbaaf9",
+      "bytes": 16661
+    },
+    "research-core/range-analyzer.ts": {
+      "sha256": "a6a794a6c98e5be0318f6a28d2a3bb35e54055500acb2d2aedcb1585e6c84765",
+      "bytes": 56440
+    },
+    "research-core/reentry-control.ts": {
+      "sha256": "a2b3dc07271dee2a000e0ee82435a76dd7ec360a608c8c2e554671644f603288",
+      "bytes": 6435
+    },
+    "research-core/regime-gate.ts": {
+      "sha256": "bcfe679cd2ac431c717b539e35fd65908c99e042cadc5f649387a38002fbe013",
+      "bytes": 5871
+    },
+    "research-core/regime.ts": {
+      "sha256": "efc627b7c4c4b55639d22962058a0e725aaff72632edc67c9ff4781ff2521f84",
+      "bytes": 14642
+    },
+    "research-core/report-builder.ts": {
+      "sha256": "c29f3fdd72aba149ad0656a45ca1ebb4e6c8e848af0445816e4a78cecb756ce4",
+      "bytes": 54698
+    },
+    "research-core/ring-buffer.ts": {
+      "sha256": "c93788d2f774982e02d95eee5cf4f8c2f85bab1f1d55e9033254d416cc0b5b5c",
+      "bytes": 5822
+    },
+    "research-core/scalp-v2.ts": {
+      "sha256": "2cf87adf5eaa729fde135f25c02070fdddab969353f17a9942ce8c6ecb1b21af",
+      "bytes": 21439
+    },
+    "research-core/signal-quality.ts": {
+      "sha256": "16cb2f19438124160a6957616ecb8b6b32a03efdec51e745b579e68b19bacb73",
+      "bytes": 11474
+    },
+    "research-core/sim-helpers.ts": {
+      "sha256": "8913be50e45f64b254bcc2bc4bc9c0fd9dc5929eb16a93a62c45082d9a3ef2db",
+      "bytes": 29008
+    },
+    "research-core/strategies/gautam-sweep.ts": {
+      "sha256": "684b0b237409a1861366067c38fd45d080fb9d082e9820cb3496b31b063a879a",
+      "bytes": 15050
+    },
+    "research-core/strategies/gautam-turning-point.ts": {
+      "sha256": "b381c9face3cc08be257ec9f73ae27f7e15185763d8d648af8f490e4546c4a71",
+      "bytes": 5430
+    },
+    "research-core/strategies/research/stockguru-bb-rsi.ts": {
+      "sha256": "a906f96c4d5c18255203ce3c04a1849f93655585ee98919b0993a632416718bc",
+      "bytes": 6002
+    },
+    "research-core/strategies/sim-utils.ts": {
+      "sha256": "33089adc3c9c320d786e82cc4abe6b67ba2c5a3d627a4118335cc5bb4942479f",
+      "bytes": 27371
+    },
+    "research-core/structure.ts": {
+      "sha256": "dbef54c2176586ee3ff6d687b887012f575ad147e83082030644e30e02416ce0",
+      "bytes": 5060
+    },
+    "research-core/sweep-trigger.ts": {
+      "sha256": "e7aa17f41ff6e2b22810686cc64791bbfcc11a135286158f86aa16c27f89f38f",
+      "bytes": 24158
+    },
+    "research-core/trade-thesis.ts": {
+      "sha256": "7e46752f84f8d31180968f6bdae8a6514d5caa825db3182e45df1f22897de77c",
+      "bytes": 32348
+    },
+    "research-core/types.ts": {
+      "sha256": "ee09d2a9d3ffbfd6a8c8c328e495ccfc0f9fe96cb89113393e8bf59cf5f53caf",
+      "bytes": 40155
+    },
+    "research-core/v4-1-engine.ts": {
+      "sha256": "e73238ee4421496b88deb29a6516b3d7e73ba1b6c8c92120887252ffd8ee3484",
+      "bytes": 37211
+    },
+    "research-core/v4-playbook-engine.ts": {
+      "sha256": "43254a255fd9879aada3d6998b5e8ac3e899ff8c3fb61c81746802b4b8c12bfd",
+      "bytes": 92544
+    },
+    "research-core/v5-micro-engine.ts": {
+      "sha256": "7bb2d1450390bbd6f81d12750b0d1e66757d1300758d763fb6028baa651755f7",
+      "bytes": 29601
+    },
+    "research-core/v7-price-action.ts": {
+      "sha256": "d5018bf25a6e7f550f38dd73576910f91dd3b6de6ed2b5f3da7f82da163a65d8",
+      "bytes": 45016
+    },
+    "research-core/validation-splits.ts": {
+      "sha256": "d2003745cf88f192761fa62755fbb02635c78dc91bafc6472930128ed33e3208",
+      "bytes": 34626
+    },
+    "research-core/vwap.ts": {
+      "sha256": "9bacf306cbf85d2effbf9d37ae90432d8e227e3044dffae7e129254ed861fb2d",
+      "bytes": 4955
+    },
+    "research-runner.ts": {
+      "sha256": "3e52d97f5b1c85b6ebce8b5b0088bafe92b567884bce76f0ef7a5dff67c29e6e",
+      "bytes": 17282
+    },
+    "runner-summary.json": {
+      "sha256": "35b7327209f82563f61af5ee1034a9e3bc66220b7d4d464e5d0275b726d1b8da",
+      "bytes": 11201
+    },
+    "score-shadow.py": {
+      "sha256": "2052b5283e1153be79125cdbb69277e64301f00e1b926bfa04937d7e2030f9c8",
+      "bytes": 4690
+    },
+    "score-summary.md": {
+      "sha256": "6d8c0aa05a73f53d15a7f20bec7714e6f6e4f09b541ae22a9cf6f440c0f0fe68",
+      "bytes": 794
+    },
+    "selective-pending-contrasts.csv": {
+      "sha256": "98ba961839895a1c1dcfe48f092f467cb094ce0b6c84606defcc6419dd7dfc7b",
+      "bytes": 238
+    },
+    "session-comparison.csv": {
+      "sha256": "55e7838fae1f93ce1c9145761357c78d7abf97511bbc4a356f81fe701d930b48",
+      "bytes": 1504
+    },
+    "source-data/02_RAW_1M_CANDLES.csv": {
+      "sha256": "321c6cf67f9069d617472ff498224846a827031f6925f0b706a3d4f8676ffe80",
+      "bytes": 33017885
+    },
+    "statistical-results.csv": {
+      "sha256": "dc66b883722126bb8680824880b5842eaaa3d07005043503ab45f86393308ab5",
+      "bytes": 1073
+    },
+    "third-fourth-trades.csv": {
+      "sha256": "07e81e145800ac057851428cea5b887d229fff5cea3689e816485382aee974c1",
+      "bytes": 32816
+    },
+    "validate.py": {
+      "sha256": "beb2a654d607e98ff087ea994cf8f7143f836fe25a36f3ae1a8a648059973ebd",
+      "bytes": 5028
+    }
+  }
+}

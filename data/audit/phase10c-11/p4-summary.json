@@ -1,0 +1,17 @@
+{
+  "candidates": 0,
+  "overlapExistingSignals": 0,
+  "uniqueNewOpportunities": 0,
+  "executed": 0,
+  "wins": 0,
+  "losses": 0,
+  "netR": 0,
+  "wrPct": 0,
+  "avgPerDay": 0,
+  "rejects": {
+    "EXPIRED": 21,
+    "SESSION": 130,
+    "NO_ACCEPTANCE": 28,
+    "STOP_WIDTH": 27
+  }
+}

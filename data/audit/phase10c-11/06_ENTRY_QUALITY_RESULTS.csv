@@ -1,0 +1,6 @@
+experimentId,detected,uniqueOpportunities,generatedSignals,pending,approvedNonoverlap,overlapping,trades,wins,losses,breakevens,wrPct,fullTpRate,profitFactor,netR,averageR,maxDrawdownR,maxEquityDrawdownPct,maxConsecutiveLosses,averageTradesPerDay,days0,days1,days2,days3,days4,days3to4Pct,positiveMonths,netRExDec,originalWinnersRetained,originalWinnersLost,originalLossesAvoided,additionalWinners,additionalLosses,averageRawSignalsPerDay
+E00,1086,1086,536,136,336,64,336,166,169,1,49.4,49.11,1.22,36.84,0.1096,16.42,4.05,11,1.98,22,32,61,38,17,32.35,6,9.14,166,0,0,0,0,3.15
+E05,1076,1076,578,293,248,37,248,119,128,1,47.98,47.58,1.16,20.33,0.082,12.91,3.2,10,1.46,43,44,53,22,8,17.65,4,8.76,104,62,58,15,17,3.4
+E09,1065,1065,650,606,44,0,44,20,24,0,45.45,45.45,1.05,1.1,0.025,7.62,1.89,5,0.26,132,32,6,0,0,0,4,0.81,16,150,151,4,6,3.82
+E10,1065,1065,650,606,44,0,44,20,24,0,45.45,45.45,1.05,1.1,0.025,7.62,1.89,5,0.26,132,32,6,0,0,0,4,0.81,16,150,151,4,6,3.82
+E11,1067,1067,643,581,61,1,61,33,28,0,54.1,54.1,1.46,12.8,0.2098,9.3,2.3,6,0.36,117,45,8,0,0,0,5,8.89,16,150,151,17,10,3.78
